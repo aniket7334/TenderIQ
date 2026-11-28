@@ -49,7 +49,7 @@ async function logAction(userId, entityType, entityId, action, changes, ipAddres
  * "GEM/2026/B/123 · Supply of ...", "Template: Bid note". Items deleted since are named
  * from what the entry itself recorded, marked "(deleted)".
  */
-const LIVE_SOURCE_NAMES = { ted: 'Europe (TED)', fts: 'UK (Find a Tender)', worldbank: 'World Bank' };
+const LIVE_SOURCE_NAMES = { ted: 'Europe (TED)', fts: 'UK (Find a Tender)', worldbank: 'World Bank', mideast: 'Middle East' };
 const LOOKUPS = {
   user: ['SELECT id, user_code, full_name FROM users WHERE id IN (?)', (r) => ({ code: r.user_code, label: r.full_name })],
   tender: ['SELECT id, reference_no, title FROM tenders WHERE id IN (?)', (r) => ({ code: r.reference_no, label: r.title })],

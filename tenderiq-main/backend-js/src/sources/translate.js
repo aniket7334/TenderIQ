@@ -63,13 +63,65 @@ const PLACE_NAMES = /\b(porto[- ]alegre|porto[- ]novo|porto velho|puerto rico|pu
 /** Remove place names like "Porto Alegre" or "Port Moresby" before keyword matching. */
 const stripPlaceNames = (text) => String(text || '').replace(PLACE_NAMES, ' ');
 
+// Arabic (Middle East portals). Arabic glues "the" / "and" / "for" to the word (الميناء, والموانئ,
+// للسفن), so these match anywhere inside a word, not on word boundaries.
+const ARABIC_GLOSSARY = [
+    ['تجريف|كراكة|كراكات|الحفر البحري|تعميق (ال)?(قناة|قنوات|ممر|ممرات|حوض|أحواض|ميناء|مدخل|مجرى|مآخذ|مأخذ)', 'dredging'],
+    ['ميناء|موانئ|موانى|مرفأ|مرافئ', 'port'],
+    ['رصيف بحري|الرصيف البحري|رصيف الميناء|أرصفة الميناء|أرصفة بحرية|رصيف عائم|جسر عائم|مرسى|مراسي|مرابط', 'jetty berth quay'],
+    ['كاسر الأمواج|كواسر الأمواج|حاجز الأمواج|حواجز الأمواج|مصدات الأمواج|حواجز المياه', 'breakwater'],
+    ['بحري|بحرية|البحر', 'marine maritime'],
+    ['ساحل|سواحل|شاطئ|شواطئ|الواجهة البحرية', 'coastal'],
+    ['حماية الشواطئ|حماية السواحل|تآكل الشواطئ', 'coastal protection'],
+    ['سفن|سفينة|قوارب|قارب|زوارق|زورق|مراكب|العبارات البحرية', 'vessel boat'],
+    ['حوض جاف|أحواض السفن|بناء السفن|ترسانة', 'shipbuilding dry dock'],
+    ['إصلاح السفن|صيانة السفن', 'ship repair'],
+    ['قاطرة بحرية|قاطرات بحرية|سحب السفن', 'tugboat'],
+    ['منارة|منارات|فنار|علامات ملاحية|العلامات الملاحية|ملاحة|ملاحي', 'navigation lighthouse'],
+    ['هيدروغراف|مسح بحري|المسح البحري|أعماق البحر|قياس الأعماق', 'hydrographic survey'],
+    ['غوص|غواص', 'diving underwater'],
+    ['خط أنابيب|خطوط أنابيب|خطوط الأنابيب|خط الأنابيب|أنابيب بحرية', 'pipeline'],
+    ['مأخذ|مآخذ|مخرج مياه|مصب|مصبات', 'intake outfall'],
+    ['تحلية', 'desalination water'],
+    ['خوازيق|الخوازيق|دق الأوتاد', 'piling'],
+    ['نفق|أنفاق', 'tunnel'],
+    ['رافعة|رافعات|روافع|ونش', 'crane'],
+    ['حاويات|بضائع|شحن البضائع', 'cargo container'],
+    ['صرف صحي|الصرف|مياه الأمطار', 'sewage drainage'],
+    ['مياه|المياه', 'water supply'],
+    ['طرق|طريق|الطرق', 'road'],
+    ['جسر|جسور|كوبري', 'bridge'],
+    ['كهرب|محطة تحويل|محولات|الطاقة', 'electrical power'],
+    ['إنشاء|تشييد|بناء|أعمال مدنية|ترميم|إعادة تأهيل', 'construction civil work'],
+    ['صيانة|تشغيل', 'maintenance'],
+    ['أمن|حراسة|مراقبة', 'security'],
+    ['برامج|برمجيات|الحاسب|حاسب آلي|تقنية المعلومات|أنظمة معلومات|شبكات', 'it software computer'],
+    ['استشار|دراسة|دراسات|تصميم', 'consultancy design'],
+    ['توريد|شراء|تأمين احتياجات|معدات|أجهزة', 'procurement supply equipment'],
+];
+// "البحرين" (Bahrain) contains بحري (marine); "رصيف" alone is also a pavement / the town Russeifa
+const ARABIC_PLACE_NAMES = /البحرين|بحرين|الرصيفة/g;
+// Phrases read first and then removed, so their "بحري" doesn't also count as marine works:
+// the Navy and the Border Guard's "marine craft" (boat spare parts, engines …)
+const ARABIC_PHRASES = [
+    [/القوات البحرية|البحرية الملكية|القاعدة البحرية|قاعدة [^s]+( [^s]+)? البحرية/gu, 'navy'],
+    [/(ال)?وسائط (ال)?بحرية|(ب?ال)?واسطة (ال)?بحرية|وسائل بحرية/gu, 'vessel boat'],
+];
+const ARABIC_RX = ARABIC_GLOSSARY.map(([body, en]) => [new RegExp(`(${body})`, 'u'), en]);
+const hasArabic = (text) => /[؀-ۿ]/.test(String(text || ''));
+
 /** English keywords for a foreign-language text (for category matching). */
 function glossaryKeywords(text) {
     if (!text) return '';
     const s = stripPlaceNames(text);
     const out = [];
     for (const [rx, en] of GLOSSARY_RX) if (rx.test(s)) out.push(en);
-    return out.join(' ');
+    if (hasArabic(s)) {
+        let ar = s.replace(ARABIC_PLACE_NAMES, ' ');
+        for (const [rx, en] of ARABIC_PHRASES) { rx.lastIndex = 0; if (rx.test(ar)) { out.push(en); ar = ar.replace(rx, ' '); } }
+        for (const [rx, en] of ARABIC_RX) if (rx.test(ar)) out.push(en);
+    }
+    return [...new Set(out)].join(' ');
 }
 
 /* ------------------------------------------------------------------ */
@@ -172,4 +224,4 @@ async function translateText(key, text) {
 
 const isEnglish = (lang) => !lang || /^english/i.test(String(lang));
 
-module.exports = { glossaryKeywords, stripPlaceNames, translateTitles, translateText, isEnglish, translationEnabled: enabled, translationStats: () => ({ ...stats, cached: cache.size, enabled: enabled(), configured: !!process.env.OPENAI_API_KEY, paused_reason: Date.now() < pausedUntil ? pauseReason : null }) };
+module.exports = { glossaryKeywords, hasArabic, stripPlaceNames, translateTitles, translateText, isEnglish, translationEnabled: enabled, translationStats: () => ({ ...stats, cached: cache.size, enabled: enabled(), configured: !!process.env.OPENAI_API_KEY, paused_reason: Date.now() < pausedUntil ? pauseReason : null }) };

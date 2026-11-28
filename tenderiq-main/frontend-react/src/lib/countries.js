@@ -55,5 +55,12 @@ export const WORLD_BANK = 'World Bank';
 export const WORLD_BANK_PREFIX = 'World Bank: ';
 export const isWorldBankRegion = (v) => v === WORLD_BANK || String(v || '').startsWith(WORLD_BANK_PREFIX);
 
+/* Middle East: Etimad (Saudi Arabia), CAPT (Kuwait), Monaqasat (Qatar), Bahrain Tender Board,
+   shown live (not stored). 'Middle East' = all four; 'Middle East: <country>' = one portal.
+   Must match backend-js/src/sources/middleeast.js. */
+export const MIDDLE_EAST = 'Middle East';
+export const MIDDLE_EAST_PREFIX = 'Middle East: ';
+export const isMiddleEastRegion = (v) => v === MIDDLE_EAST || String(v || '').startsWith(MIDDLE_EAST_PREFIX);
+
 /** Regions served live by the API (not from the database). */
-export const isLiveRegion = (v) => isEuropeRegion(v) || isUkRegion(v) || isWorldBankRegion(v);
+export const isLiveRegion = (v) => isEuropeRegion(v) || isUkRegion(v) || isWorldBankRegion(v) || isMiddleEastRegion(v);

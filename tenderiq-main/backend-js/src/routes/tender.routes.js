@@ -177,6 +177,9 @@ router.get('/facets', auth_1.authenticate, async (_req, res) => {
             // World Bank (worldwide, kept in memory, not stored): total + countries with open notices
             worldbank_total: await live.count('worldbank'),
             worldbank_countries: live.isActive('worldbank') ? live.worldbank.countries() : [],
+            // Middle East portals (kept in memory, not stored): total + one entry per country
+            mideast_total: await live.count('mideast'),
+            mideast_countries: live.isActive('mideast') ? live.middleeast.countries() : [],
             // which live regions are switched on (Admin → Sources)
             live_active: live.activeMap(),
         });

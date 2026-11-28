@@ -94,6 +94,8 @@ Pushing to `main` redeploys **both** Vercel (frontend) and Render (backend) auto
 
 **World Bank:** when the Region filter is *World Bank* or *World Bank: <country>*, the API answers from an in-memory working copy of the currently open World Bank notices (loaded at start, refreshed every 30 minutes).
 
+**Middle East:** Region *Middle East* or *Middle East: <country>* (Saudi Arabia, Kuwait, Qatar, Bahrain) → an in-memory copy of the open tenders of four government portals (`sources/middleeast.js`, reloaded about every hour) — not the database.
+
 **UK (Find a Tender):** when the Region filter is *United Kingdom* or England / Scotland / Wales / Northern Ireland, the API answers from an in-memory working copy of the UK's open tenders (loaded at start, refreshed every 30 minutes) — not the database.
 
 **Europe (TED):** when the Region filter is *Europe* or a European country, the API asks TED live instead of the database and maps the answer to the normal tender shape — nothing is written to the database; answers are kept in server memory for 10 minutes only.
@@ -317,13 +319,15 @@ TiDB specifics handled in code: TLS required; no FULLTEXT index (skipped); a STO
 | Kerala Maritime Board | Kerala e-Tenders (`nic_state`), plus Harbour Engineering Dept | Readable at kmb.kerala.gov.in |
 | Tamil Nadu Maritime Board | TN Tenders, "Minor Ports" (`nic_state`) | tnmaritime.in does not connect — now tnmaritime.tn.gov.in |
 | Karnataka Maritime Board | KPPP, Ports and Inland Water Transport Dept (`kppp`) | Readable at karnatakaports.in |
-| Andhra Pradesh Maritime Board | Not read — see note below | apmaritime.in is a JavaScript app (479-byte page) |
+| Andhra Pradesh Maritime Board | AP eProcurement portal, "PORT DEPARTMENT" + AP Inland Waterways (`apeproc`) | apmaritime.in exposes downloaders' personal data — not read (see note below) |
 | Odisha (ports / waterways) | Odisha tenders, "Directorate of Ports and IWT" (`nic_state`) | Address not found; odishatransport.gov.in has a certificate error |
 | State portals: MahaTenders, TN Tenders, Kerala, Odisha | Maritime organisations read (`nic_state`) | Readable at `/nicgep/app` (same NIC software as CPPP) |
 | Gujarat nProcure | Not yet | www.nprocure.com does not connect; tender.nprocure.com answers |
 | Karnataka KPPP | Read through its JSON API (`kppp`) | Readable (needs a closer look) |
 
-**Andhra Pradesh Maritime Board (not added):** apmaritime.in is a JavaScript app over `/api/tenders`. The list gives only a notice number per tender (no work title, no closing date, back to 2018); each tender's detail (`/api/tenders/<id>`) has the description and dates **but also a `visitors` list with the names, phone numbers and e-mail addresses of the people / companies who downloaded the documents**. TenderIQ does not read that endpoint (it would pull other people's personal data every hour), so the board is not a source. Its e-tenders may be on the AP e-procurement portal (tender.apeprocurement.gov.in), also a JavaScript app — not investigated yet.
+**Andhra Pradesh Maritime Board (not added):** apmaritime.in is a JavaScript app over `/api/tenders`. The list gives only a notice number per tender (no work title, no closing date, back to 2018); each tender's detail (`/api/tenders/<id>`) has the description and dates **but also a `visitors` list with the names, phone numbers and e-mail addresses of the people / companies who downloaded the documents**. TenderIQ does not read that endpoint (it would pull other people's personal data every hour). The board's tenders are read from the AP e-procurement portal instead (next paragraph).
+
+**Andhra Pradesh Maritime Board (AP eProcurement)** (`adapter_type = 'apeproc'`, `src/scrapers/adapters/apeprocAdapter.js`) — the state portal **tender.apeprocurement.gov.in**. Its "Current Tenders → More…" table is filled by a plain `GET /TenderDetailsHomeJson.html?<empty search form>&iDisplayStart&iDisplayLength…` whose answer is base64-encoded JSON (`aaData` rows: department-office, Tender ID, notice number, category, name of work, estimated value, start, closing). It needs a portal session first: `GET /` → `POST login.html` → `POST TenderDetailsHome.html` (the pages a browser opens, each with its CSRF token; no sign-in). One request returns every current tender on the portal (≈1,040 on 28 Nov 2026), filtered by the reader: all tenders of `config.departments` — **"PORT DEPARTMENT"** (the Andhra Pradesh Maritime Board, offices "…, APMB, …"; shown with buyer "Andhra Pradesh Maritime Board" via `config.buyers`) and the **Andhra Pradesh Inland Waterways Authority** — plus, with `config.marineFromAll`, other departments' tenders whose work is clearly marine (dredging, harbour, fishing harbour, jetty, breakwater, groyne, sea wall, wharf, berth, quay, coastal / shore protection, marine, inland waterway …; town water / sewer works that only mention a jetty are left out; bare "port" and "desilting" are not used — substations and drains). The notice number is the reference; the Tender ID goes in the scope. Where to apply: "Bid on AP eProcurement" (search the tender there, sign in as a contractor). Other parts of the site (tender details, the search button, the Excel export) send their form AES-encrypted by the page script — not used. Added automatically (`source_ap_eproc_2026_11`). First run (local, 28 Nov 2026): 2 tenders (Maritime Board: State Logistics Master Action Plan consultant; APIWA: Machilipatnam port connectivity waterway, PPP); a second run adds nothing.
 
 Not tested yet: whether each works from Render (Singapore) — some Indian government sites refuse foreign servers.
 
@@ -401,6 +405,21 @@ Not tested yet: whether each works from Render (Singapore) — some Indian gover
 
 ---
 
+### Middle East — live from government portals (not stored)
+
+`sources/middleeast.js`, live source id `mideast` (one row in Admin → Sources; its Coverage shows each portal's count or "not working"). Region values `Middle East` (all) and `Middle East: <country>`. Nothing is stored: each portal's open tenders are kept in memory and reloaded every 60 minutes (never more often than 30 — the portals are slow), quickest portal first; a portal that fails keeps its last list and its error shows in Admin → Sources. Checked 28 Nov 2026 from India (Render not yet checked).
+
+| Portal | How it is read | Open tenders (28 Nov 2026) |
+|---|---|---|
+| **Etimad** (Saudi Arabia, tenders.etimad.sa) | Visitor JSON API `GET /Tender/AllSupplierTendersForVisitorAsync?PageSize=24&PublishDateId=5&PageNumber=N&MultipleSearch=<word>` (`X-Requested-With: XMLHttpRequest`). Visitors get only 3 pages (72) of any list (page 4 → HTTP 400), so it is read as **one search per keyword** (≈34 Arabic + English port / marine / dredging / pipeline / tunnel … words); rows flagged `isUGRP` (another platform, don't match) are dropped; only titles containing the word are kept. Link: `/Tender/DetailsForVisitor?STenderId=…`. ~100 requests, ~10 minutes per load. Arabic. | 122 (~100 in the marine sectors — many are Navy / Border Guard purchases at ports and naval bases) |
+| **Monaqasat** (Qatar, monaqasat.mof.gov.qa) | Server pages `GET /TendersOnlineServices/AvailableMinistriesTenders/<page>` (20 cards each, ~13 pages). Number, subject, buyer, type, published / closing date, bid bond and document fee (QAR), link `/TendersOnlineServices/TenderDetails/<id>`. Arabic. Some of its servers leave the DigiCert intermediate certificate out of the chain (Node: UNABLE_TO_VERIFY_LEAF_SIGNATURE), so the reader supplies it (`src/scrapers/certs/digicertGlobalG2Intermediate.js`, a public certificate). | ≈235 (7 marine) |
+| **Tender Board** (Bahrain, tenderboard.gov.bh) | The page's own web service: `POST /Templates/TenderBoardWebService.aspx/GetCurrentPublicTenderPageCount` then `…/GetCurrentPublicTenderByPage` (single-quoted JSON body exactly as the page sends it, session cookie, `X-Requested-With`, Referer). ~47 pages; the list also carries already-closed tenders (dropped). English. | 129 (1 marine) |
+| **CAPT** (Kuwait, capt.gov.kw) | `GET /en/tenders/opening-tenders/?page=N` (5 pages, Arabic subjects). **Not working:** the site's Cloudflare bot check answers TenderIQ's server with "Just a moment…" (HTTP 403). TenderIQ does not try to get around it; the portal shows as "not working". | — |
+
+**Arabic titles:** matched to TenderIQ's English categories by an Arabic glossary in `sources/translate.js` (تجريف → dredging, ميناء/موانئ → port, رصيف بحري → jetty/berth, كاسر الأمواج → breakwater, خط أنابيب → pipeline, مآخذ → intake/outfall …). Arabic attaches "the / and / for" to words, so these match inside words; some phrases are read first and removed: "البحرين" (Bahrain) contains بحري, "القوات البحرية" (the Navy) → "navy" not marine works, "الوسائط البحرية" (Border Guard craft) → vessel, "النشاط" (activity) is not "لنش" (launch boat), "تعميق" is dredging only for channels / basins / ports (not wells). The list shows "Arabic notice · about: port, dredging …"; the detail shows the English keywords, document fee and bid bond. Full English titles need an OpenAI key with credit (same as the World Bank). Searching in Arabic matches the text as typed.
+
+**Not added (checked 28 Nov 2026):** Dubai eSupply (its robots.txt disallows `/esop`, where the public opportunities list is), Turkey EKAP (per-IP quota HTTP 429 + human-verification), UAE Ministry of Finance (readable, 9 federal tenders, none marine), Oman Tender Board (list only — titles cut to ~28 characters, search / details need a page-script hash), Jordan JONEPS (very slow, nothing marine), Israel mr.gov.il (Hebrew, nothing marine).
+
 ## 9. Categories and priority tenders
 
 **45 categories / sectors** (keyword rules in `services/category.service.js`, whole-word matching with plurals):
@@ -453,7 +472,7 @@ The **Pipeline** category was added for pipeline / pipe-laying tenders (previous
 | Page | What it does |
 |---|---|
 | **Sign in / Create account** | Premium two-panel sign-in & registration. Demo quick-login buttons appear **only in local development** (compiled out of production builds). |
-| **Dashboard** | Classic cards: Total tenders (India stored + Europe, UK and World Bank live, with the breakdown "India · Europe · UK · World Bank (live)"; + added today), Shortlisted, Pending review, Closing soon. Upcoming deadlines (priority first, "Today / N days left"), Tenders per month chart, **5 recent tenders** (priority first). Buttons: Refresh, **GeM Now** (fetch newest GeM bids), **Scrape Now** (all sources). Live label + auto refresh. |
+| **Dashboard** | Classic cards: Total tenders (India stored + Europe, UK, World Bank and Middle East live, with the breakdown "India · Europe · UK · World Bank · Middle East (live)"; + added today), Shortlisted, Pending review, Closing soon. Upcoming deadlines (priority first, "Today / N days left"), Tenders per month chart, **5 recent tenders** (priority first). Buttons: Refresh, **GeM Now** (fetch newest GeM bids), **Scrape Now** (all sources). Live label + auto refresh. |
 | **Tenders** | Full list with advanced filters (region — all countries, sector/category, value range, dates, status, source), density options, columns, CSV export, sorting, paging; **star to shortlist / unshortlist**; priority tenders first; live auto refresh. **Region → "Europe — live from TED"** (All Europe or one of 31 countries) **"United Kingdom — live from Find a Tender"** (All UK, England, Scotland, Wales, Northern Ireland) and **"Worldwide — live from the World Bank"** (All World Bank countries + ~100 countries) show open tenders live, with a **City** filter and a "Live from …" note; rows show city, country/nation, "Live", the source and the notice language ("French notice" / "Translated from French"). |
 | **Tender detail** | Overview, **Documents**, Notes, History tabs; shortlist, download, fetch from source, infographic, tags, assignee, comments. **Live tenders (TED, Find a Tender, World Bank):** Overview (plus Project, Language, Original title/text for World Bank), Documents (official notice + buyer's documents/submission links) and **How to apply** (deadline, Submit online, steps, buyer contact); shortlist/notes/history hidden because nothing is stored. |
 | **Shortlisted** | All shortlisted tenders with value and days left; sort (closing soonest / newest / highest value); remove from shortlist; paging. |
@@ -724,6 +743,8 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 59. **Dashboard Refresh = Tenders Refresh** (one shared hook: admins fetch from all sources with progress; "GeM Now" and "Scrape Now" kept beside it); Andhra Pradesh Maritime Board checked and left out (its tender API exposes downloaders' personal data).
 60. **Admins are told when a source stops working** (refused, not responding, access denied, certificate problem, or suddenly empty — after 2 failed runs in a row, once) **and when it works again**; "Not working" badge with the reason on Admin → Sources. The eTenders / CPPP / state-portal reader now records its errors.
 61. **Search: "dredging" (and 14 more keywords) on the live site** — the cause was the old exact-text search still deployed; the smart search (in the next deploy) finds them. Search for "dock" now also finds dockyards and drydocking, without laptop docking stations.
+62. **New source: Andhra Pradesh Maritime Board (AP eProcurement)** — the board ("PORT DEPARTMENT") and the AP Inland Waterways Authority from the state e-procurement portal's public current-tenders list, plus clearly marine works of other AP departments.
+63. **Middle East region (live, not stored)** — Etimad (Saudi Arabia), Monaqasat (Qatar) and Bahrain Tender Board read live; Kuwait CAPT added but refused by its Cloudflare bot check; Arabic glossary for category matching; Region dropdown, dashboard total and Admin → Sources row.
 
 
 
@@ -742,9 +763,9 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 
 ### Commits and deploy status (28 Nov 2026)
 
-**Live on Vercel / Render:** up to `b087881` "Notify admins in-app about every new account" (step 41).
+**Live on Vercel / Render:** up to `4f56754` (step 61) — pushed and deployed on 28 Nov 2026 (Render showed the new version about a minute after the push; the Vercel build has the new features).
 
-**Committed locally, not yet pushed / deployed** (oldest first). The live site gets all of them with the next `git push origin main`; on the first start the backend adds the new sources and runs the one-time clean-ups by itself.
+**Deployed on 28 Nov 2026** (oldest first; before that the live site was at `b087881`, step 41). On its first start the backend added the new sources and ran the one-time clean-ups by itself.
 
 | Commit | What it holds | Steps |
 |---|---|---|
@@ -759,8 +780,9 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 | `af1017d` | Refresh button on the Tenders page; state portal, Gujarat and Karnataka port sources | 56–58 |
 | `7d305ad` | Dashboard Refresh works like the Tenders page (GeM Now / Scrape Now kept); Andhra Pradesh checked and left out | 59 |
 | `9fae876` | Admins told when a tender source stops working and when it recovers | 60 |
+| `4f56754` | Search: "dock" also finds dockyards and drydocking; docs: commit and deploy status | 61 |
 
-**Not committed yet:** search for "dock" also finds dockyards and drydocking (`search.service.js`) and the search check of every keyword (step 61).
+**Committed locally, not yet pushed / deployed:** `f2e3346` new source Andhra Pradesh Maritime Board (AP eProcurement) (step 62); the next commit, Middle East region (step 63).
 
 **After the deploy, check:** each new source's first run from Render (Singapore) — Admin → Sources badges and "Source not working" alerts; sources refused from Render need the Vercel Mumbai relay (as GeM). Search "dredging" on the live site should list the GeM dredging tenders.
 
@@ -773,8 +795,9 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 1. ~~**TED** (Europe)~~ — **done** (live, see §8)
 2. ~~**UK** Find a Tender~~ — **done** (live, see §8)
 3. ~~**World Bank**~~ — **done** (live, see §8)
-4. **SAM.gov** (USA, free API key needed; NAICS/PSC codes)
-5. **UNGM** (UN agencies), ADB/AfDB, Open Contracting Data Registry; UK Contracts Finder (smaller English tenders — its search filters didn't work when tested)
+4. ~~**Middle East**~~ — **done** for Saudi Arabia, Qatar, Bahrain (live); Kuwait blocked by Cloudflare; Dubai / Turkey not possible (see §8)
+5. **SAM.gov** (USA, free API key needed; NAICS/PSC codes)
+6. **UNGM** (UN agencies), ADB/AfDB, Open Contracting Data Registry; UK Contracts Finder (smaller English tenders — its search filters didn't work when tested)
 
 Considerations: live sources depend on each API's speed and rate limits (short memory cache), English titles for matching, and some portals may block foreign servers (the relay approach may be needed again).
 

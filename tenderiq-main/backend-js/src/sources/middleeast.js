@@ -1,0 +1,624 @@
+"use strict";
+/**
+ * Middle East tenders, live from four official government portals:
+ *   Saudi Arabia — Etimad (tenders.etimad.sa): visitor JSON API with a keyword search
+ *   Kuwait       — Central Agency for Public Tenders (capt.gov.kw): "Opening tenders" pages
+ *   Qatar        — Monaqasat (monaqasat.mof.gov.qa): ministries' available tenders pages
+ *   Bahrain      — Tender Board (tenderboard.gov.bh): current public tenders web service
+ *
+ * NOTHING IS STORED IN THE DATABASE. Each portal's open tenders are kept in server
+ * MEMORY and reloaded about once an hour (the portals are slow — Monaqasat takes
+ * minutes — and small). A portal that fails keeps its last list and shows its error in
+ * Admin → Sources; the others carry on.
+ *
+ * Titles are mostly Arabic. They are matched to TenderIQ's English categories through the
+ * Arabic glossary in translate.js (dredging, port, breakwater, pipeline …) and translated
+ * to English with OpenAI when a key with credits is configured.
+ *
+ * Etimad lets visitors read only 3 pages (72 tenders) of any list, so it is read as one
+ * search per keyword (port / marine / dredging … in Arabic) rather than as a whole list.
+ */
+const https = require('https');
+const tls = require('tls');
+const axios = require('axios');
+const cheerio = require('cheerio');
+const { AppError } = require('../middleware/errorHandler');
+const { detectCategories } = require('../services/category.service');
+const { isPriorityText } = require('../services/priority.service');
+const { glossaryKeywords, hasArabic, translateTitles, translationEnabled } = require('./translate');
+
+const ID_PREFIX = 'me-';
+const REGION = 'Middle East';
+const COUNTRY_PREFIX = 'Middle East: ';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+const MIN_MINUTES = 30; // these portals are slow; never more often than every 30 minutes
+let SYNC_MS = 60 * 60 * 1000;
+const PRIORITY_GROUP_CATS = new Set(['Dredging', 'Port', 'Jetty', 'Wharf', 'Breakwater', 'Harbour', 'Berth', 'Dock', 'Maritime',
+    'Coastal', 'Waterway', 'Navigation', 'Lighthouse', 'Pipeline', 'Shipping', 'Cargo', 'Vessel', 'Tugboat', 'Shipbuilding', 'Ship Repair']);
+
+const isMiddleEastRegion = (v) => v === REGION || String(v || '').startsWith(COUNTRY_PREFIX);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const clean = (s) => String(s || '').replace(/[ \s]+/g, ' ').trim();
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+
+/** Gulf time (UTC+3) date parts → ISO */
+function gulf(y, m, d, hh = 23, mm = 59) {
+    const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00+03:00`;
+    const t = new Date(iso);
+    return Number.isNaN(t.getTime()) ? null : t.toISOString();
+}
+/** "Jan. 10, 2027" / "14 Dec,2026" / "27, Nov,2026" → ISO (end of that day, Gulf time) */
+function monthDate(text) {
+    const s = clean(text).replace(/[.,]/g, ' ');
+    let m = s.match(/([A-Za-z]{3,5})\s+(\d{1,2})\s+(\d{4})/);
+    if (m && MONTHS[m[1].toLowerCase()]) return gulf(m[3], MONTHS[m[1].toLowerCase()], m[2]);
+    m = s.match(/(\d{1,2})\s+([A-Za-z]{3,5})\s+(\d{4})/);
+    if (m && MONTHS[m[2].toLowerCase()]) return gulf(m[3], MONTHS[m[2].toLowerCase()], m[1]);
+    return null;
+}
+/** "09/12/2026" → ISO */
+function dmy(text, hh, mm) {
+    const m = clean(text).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    return m ? gulf(m[3], m[2], m[1], hh, mm) : null;
+}
+// Monaqasat: some of its servers leave the DigiCert intermediate out of the chain → supply it
+const QATAR_AGENT = new https.Agent({ ca: [...tls.rootCertificates, require('../scrapers/certs/digicertGlobalG2Intermediate')], keepAlive: true });
+const num = (text) => { const n = Number(String(text || '').replace(/[^\d.]/g, '')); return n > 0 ? n : null; };
+const shortHash = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return h.toString(36); };
+
+async function http(health, config) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await httpOnce(health, config);
+        }
+        catch (err) {
+            // network errors and server errors: try again (the portals are slow and sometimes drop)
+            if (attempt >= 3 || /HTTP 4\d\d|Cloudflare/.test(err.message)) throw err;
+            await wait(5000 * attempt);
+        }
+    }
+}
+
+async function httpOnce(health, config) {
+    const started = Date.now();
+    health.calls++;
+    try {
+        const res = await axios({ timeout: 120000, responseType: 'text', ...config, headers: { 'User-Agent': UA, ...config.headers } });
+        health.ok_calls++;
+        health.last_ms = Date.now() - started;
+        return res;
+    }
+    catch (err) {
+        // Cloudflare's "Just a moment…" page: the portal's bot check refuses automated readers.
+        // TenderIQ does not try to get around it — the portal is reported as not working.
+        if (err.response && /Just a moment|cf-chl|challenge-platform/i.test(String(err.response.data || '').slice(0, 3000))) {
+            throw new Error(`Refused by the site's Cloudflare bot check (HTTP ${err.response.status})`);
+        }
+        throw new Error(err.response ? `HTTP ${err.response.status}` : `Unreachable (${err.code || err.message})`);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/*  The four portals                                                   */
+/* ------------------------------------------------------------------ */
+
+// Etimad keyword searches (Arabic, plus a few English titles). Etimad matches anywhere in the
+// title, so "بحري" also finds "بحرية" and "موانئ" finds "الموانئ".
+const ETIMAD_TERMS = ['تجريف', 'تعميق', 'ميناء', 'موانئ', 'مرفأ', 'بحري', 'سفن', 'سفينة', 'قوارب', 'زوارق', 'الأمواج',
+    'شاطئ', 'شواطئ', 'ساحل', 'سواحل', 'خط أنابيب', 'خطوط الأنابيب', 'مأخذ', 'مآخذ', 'مصب', 'تحلية', 'غوص',
+    'هيدروغراف', 'منارة', 'ملاحة', 'خوازيق', 'نفق', 'أنفاق', 'حوض جاف', 'مرسى', 'رصيف بحري', 'marine', 'dredging', 'offshore'];
+
+const PORTALS = {
+    etimad: {
+        country: 'Saudi Arabia',
+        name: 'Etimad (Saudi Arabia)',
+        website: 'https://tenders.etimad.sa/Tender/AllTendersForVisitor',
+        lang: 'Arabic',
+        currency: 'SAR',
+        coverage: 'searched by port / marine / dredging keywords',
+        async load(health) {
+            const API = 'https://tenders.etimad.sa/Tender/AllSupplierTendersForVisitorAsync';
+            const items = new Map();
+            const now = Date.now();
+            for (const term of ETIMAD_TERMS) {
+                for (let page = 1; page <= 3; page++) { // visitors get "unexpected error" from page 4
+                    const res = await http(health, {
+                        url: API, params: { PageSize: 24, PublishDateId: 5, PageNumber: page, MultipleSearch: term },
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
+                    });
+                    const data = JSON.parse(res.data);
+                    const rows = Array.isArray(data.data) ? data.data : [];
+                    const englishTerm = /^[a-z]+$/i.test(term) ? new RegExp(`\\b${term}`, 'i') : null;
+                    for (const t of rows) {
+                        const title = clean(t.tenderName);
+                        // isUGRP rows come from another platform and don't match the search
+                        if (t.isUGRP || !title || !(englishTerm ? englishTerm.test(title) : title.includes(term))) continue;
+                        const deadline = t.lastOfferPresentationDate ? new Date(`${t.lastOfferPresentationDate.slice(0, 19)}+03:00`).toISOString() : null;
+                        if (!deadline || new Date(deadline).getTime() < now) continue;
+                        items.set(String(t.tenderId), {
+                            id: `etimad-${t.tenderId}`,
+                            portal: 'etimad',
+                            title,
+                            reference: clean(t.referenceNumber) || null,
+                            buyer: clean(t.agencyName) || null,
+                            office: clean(t.branchName) || null,
+                            type: [clean(t.tenderTypeName), clean(t.tenderActivityName)].filter(Boolean).join(' · ') || null,
+                            date: t.submitionDate ? new Date(`${t.submitionDate.slice(0, 19)}+03:00`).toISOString() : null,
+                            deadline,
+                            opening: t.offersOpeningDate ? new Date(`${t.offersOpeningDate.slice(0, 19)}+03:00`).toISOString() : null,
+                            fee: Number(t.condetionalBookletPrice) > 0 ? Number(t.condetionalBookletPrice) : null,
+                            guarantee: null,
+                            link: t.tenderIdString ? `https://tenders.etimad.sa/Tender/DetailsForVisitor?STenderId=${encodeURIComponent(t.tenderIdString)}` : this.website,
+                        });
+                    }
+                    if (rows.length < 24) break;
+                    await wait(1200);
+                }
+                await wait(1200);
+            }
+            return [...items.values()];
+        },
+    },
+
+    capt: {
+        country: 'Kuwait',
+        name: 'Central Agency for Public Tenders (Kuwait)',
+        website: 'https://capt.gov.kw/en/tenders/opening-tenders/',
+        lang: 'Arabic',
+        currency: 'KWD',
+        coverage: 'all opening tenders',
+        async load(health) {
+            const items = [];
+            const now = Date.now();
+            for (let page = 1; page <= 30; page++) {
+                const res = await http(health, { url: this.website, params: { page } });
+                const $ = cheerio.load(res.data);
+                const boxes = $('.content-box.tender-info');
+                boxes.each((_, box) => {
+                    const f = {};
+                    $(box).find('.detail-list ul').each((__, ul) => {
+                        const li = $(ul).find('li');
+                        if (li.length >= 2) f[clean($(li[0]).text()).toLowerCase()] = clean($(li[1]).text());
+                    });
+                    const ref = f['tender no.'];
+                    const title = f['tender subject'];
+                    if (!ref || !title) return;
+                    const deadline = monthDate(f['last date']);
+                    if (deadline && new Date(deadline).getTime() < now) return;
+                    items.push({
+                        id: `capt-${shortHash(`${ref}|${f.organisation}`)}`,
+                        portal: 'capt',
+                        title,
+                        reference: ref,
+                        buyer: f.organisation || null,
+                        office: null,
+                        type: f['bidding type'] ? `${f['bidding type']} tender` : null,
+                        date: monthDate(f['request date']),
+                        deadline,
+                        opening: null,
+                        fee: num(f.price),
+                        guarantee: num(f.insurance),
+                        link: `${this.website}?page=${page}`,
+                    });
+                });
+                const more = $(`a[href*="page=${page + 1}"]`).length > 0;
+                if (!boxes.length || !more) break;
+                await wait(1500);
+            }
+            return items;
+        },
+    },
+
+    monaqasat: {
+        country: 'Qatar',
+        name: 'Monaqasat (Qatar)',
+        website: 'https://monaqasat.mof.gov.qa/TendersOnlineServices/AvailableMinistriesTenders/1',
+        lang: 'Arabic',
+        currency: 'QAR',
+        coverage: "all ministries' available tenders",
+        async load(health) {
+            const HOST = 'https://monaqasat.mof.gov.qa';
+            const items = [];
+            const now = Date.now();
+            for (let page = 1; page <= 40; page++) {
+                const res = await http(health, { url: `${HOST}/TendersOnlineServices/AvailableMinistriesTenders/${page}`, httpsAgent: QATAR_AGENT });
+                const $ = cheerio.load(res.data);
+                const cards = $('.row.custom-cards');
+                cards.each((_, card) => {
+                    const a = $(card).find('.card-title a[href*="TenderDetails/"]').first();
+                    const title = clean(a.text());
+                    const ref = clean($(card).find('.col-header .card-label').first().text());
+                    if (!title || !ref) return;
+                    const f = {};
+                    $(card).find('.cards-row, .col-header').each((__, row) => {
+                        const label = clean($(row).find('.card-label').first().text());
+                        const value = clean($(row).find('.card-title').first().text());
+                        if (label && value && !f[label]) f[label] = value;
+                    });
+                    const closeText = clean($(card).find('.circle-container .card-label').text());
+                    const deadline = dmy(closeText.replace(/^.*?(\d{1,2}\/\d{1,2}\/\d{4}).*$/, '$1'));
+                    if (deadline && new Date(deadline).getTime() < now) return;
+                    const id = (a.attr('href').match(/TenderDetails\/(\d+)/) || [])[1];
+                    items.push({
+                        id: `monaqasat-${id || shortHash(ref)}`,
+                        portal: 'monaqasat',
+                        title,
+                        reference: ref,
+                        buyer: f['الجهة'] || null,
+                        office: null,
+                        type: [f['النوع'], f['نوع القطاع المطلوب']].filter(Boolean).join(' · ') || null,
+                        date: dmy(f['تاريخ الطرح']),
+                        deadline,
+                        opening: null,
+                        fee: num(f['قيمة الوثائق (رق)']),
+                        guarantee: num(f['التأمين المؤقت (رق)']),
+                        link: id ? `${HOST}/TendersOnlineServices/TenderDetails/${id}` : this.website,
+                    });
+                });
+                // the pager links to the next page while there is one
+                if (!cards.length || !$(`a[href$="/AvailableMinistriesTenders/${page + 1}"]`).length) break;
+                await wait(1500);
+            }
+            return items;
+        },
+    },
+
+    bahrain: {
+        country: 'Bahrain',
+        name: 'Tender Board (Bahrain)',
+        website: 'https://www.tenderboard.gov.bh/Tenders/PublicTenders/',
+        lang: 'English',
+        currency: 'BHD',
+        coverage: 'all current public tenders',
+        async load(health) {
+            const HOST = 'https://www.tenderboard.gov.bh';
+            const home = await http(health, { url: this.website });
+            const cookie = (home.headers['set-cookie'] || []).map((c) => c.split(';')[0]).join('; ');
+            // the page's own request (single-quoted JSON, exactly as its script sends it)
+            const body = (page) => `{'tenderNumber':'','ministry':'0','category':'0', 'tendertype':'0','closingDate_filter':'','publicTenderOnly':'true','prequalificationOnly':'false','auctionOnly':'true','sortingType':'0','listPage':'mainList', 'Page': '${page}','smeTendersOnly':'false','sectionName':''}`;
+            const post = async (fn, page) => {
+                const res = await http(health, {
+                    method: 'post', url: `${HOST}/Templates/TenderBoardWebService.aspx/${fn}`, data: body(page),
+                    transformRequest: [(d) => d],
+                    headers: { Cookie: cookie, 'Content-Type': 'application/json; charset=UTF-8', Accept: 'application/json, text/javascript, */*; q=0.01', 'X-Requested-With': 'XMLHttpRequest', Referer: this.website, Origin: HOST },
+                });
+                const text = String(res.data);
+                if (!text.trim().startsWith('{')) throw new Error('the tender service answered with a web page instead of data');
+                return JSON.parse(text).d;
+            };
+            const pages = Math.min(Number(await post('GetCurrentPublicTenderPageCount', -1)) || 0, 80);
+            const items = new Map();
+            const now = Date.now();
+            for (let page = 1; page <= pages; page++) {
+                await wait(1200);
+                const $ = cheerio.load(String(await post('GetCurrentPublicTenderByPage', page) || ''));
+                $('.rows').each((_, row) => {
+                    const col = (label) => clean($(row).find(`[data-label="${label}"]`).text());
+                    const a = $(row).find('[data-label="No./Tender Subject"] a').first();
+                    const ref = clean(a.find('span').first().text());
+                    const title = clean(a.text().replace(a.find('span').first().text(), ''));
+                    if (!ref || !title) return;
+                    const deadline = monthDate(col('Closing Date'));
+                    if (deadline && new Date(deadline).getTime() < now) return;
+                    items.set(ref, {
+                        id: `bahrain-${shortHash(ref)}`,
+                        portal: 'bahrain',
+                        title,
+                        reference: ref,
+                        buyer: col('Purchasing Authority') || null,
+                        office: null,
+                        type: col('Tender Type') ? `${col('Tender Type')} tender` : null,
+                        date: monthDate(col('Publish Date')),
+                        deadline,
+                        opening: null,
+                        fee: null,
+                        guarantee: null,
+                        link: a.attr('href') ? `${HOST}${a.attr('href')}` : this.website,
+                    });
+                });
+            }
+            return [...items.values()];
+        },
+    },
+};
+
+/* ------------------------------------------------------------------ */
+/*  Memory snapshot                                                    */
+/* ------------------------------------------------------------------ */
+
+const state = Object.fromEntries(Object.keys(PORTALS).map((k) => [k, {
+    items: new Map(), loading: null, last_sync_at: null,
+    health: { last_ok_at: null, last_ms: null, last_error: null, last_error_at: null, calls: 0, ok_calls: 0 },
+}]));
+let timer = null;
+
+/** Categories + priority from English text (the glossary words of the Arabic title, or the English title). */
+function classify(c) {
+    const english = [c.title_en, hasArabic(c.title) ? '' : c.title, glossaryKeywords(c.title)].filter(Boolean).join(' ');
+    c.keywords_en = glossaryKeywords(c.title);
+    c.categories = detectCategories(english).map((x) => x.category).slice(0, 4);
+    c.is_priority = isPriorityText(english) || c.categories.some((x) => PRIORITY_GROUP_CATS.has(x));
+    c.search_text = `${c.title} ${c.title_en || ''} ${c.keywords_en} ${c.reference || ''} ${c.buyer || ''} ${PORTALS[c.portal].country}`.toLowerCase();
+}
+
+async function syncPortal(key) {
+    const st = state[key];
+    if (st.loading) return st.loading;
+    st.loading = (async () => {
+        const p = PORTALS[key];
+        try {
+            const list = await p.load(st.health);
+            const translated = await translateTitles(list.filter((c) => hasArabic(c.title)).map((c) => ({ key: `me-title-${c.id}`, text: c.title })));
+            st.items.clear();
+            for (const c of list) {
+                c.title_en = translated.get(`me-title-${c.id}`) || null;
+                classify(c);
+                st.items.set(c.id, c);
+            }
+            st.last_sync_at = new Date().toISOString();
+            st.health.last_ok_at = st.last_sync_at;
+            st.health.last_error = null;
+            console.log(`[Middle East] ${p.name}: ${st.items.size} open tenders (${[...st.items.values()].filter((c) => c.is_priority).length} in the marine sectors)`);
+        }
+        catch (err) {
+            // keep the last good list
+            st.health.last_error = err.message;
+            st.health.last_error_at = new Date().toISOString();
+            console.error(`[Middle East] ${p.name} failed: ${err.message}`);
+            // nothing loaded yet: try again in 10 minutes instead of waiting for the hourly reload
+            // (not for a bot-check refusal — that won't change in 10 minutes)
+            if (!st.last_sync_at && timer && !/Cloudflare/.test(err.message)) setTimeout(() => syncPortal(key).catch(() => {}), 10 * 60 * 1000).unref?.();
+        }
+    })().finally(() => { st.loading = null; });
+    return st.loading;
+}
+
+/** All four portals one after another (they are slow; no need to hit them at once). */
+let syncing = null;
+function sync() {
+    if (!syncing) {
+        // quickest first (Etimad's keyword searches take several minutes)
+        syncing = (async () => { for (const k of ['monaqasat', 'bahrain', 'capt', 'etimad']) await syncPortal(k); })().finally(() => { syncing = null; });
+    }
+    return syncing;
+}
+
+function warmUp() {
+    sync().catch(() => {});
+    if (!timer) {
+        timer = setInterval(() => sync().catch(() => {}), SYNC_MS);
+        timer.unref?.();
+    }
+}
+function stopSync() {
+    if (timer) clearInterval(timer);
+    timer = null;
+}
+function setSyncMinutes(minutes) {
+    const m = Number(minutes) || 60;
+    SYNC_MS = Math.min(180, Math.max(MIN_MINUTES, m < MIN_MINUTES ? 60 : m)) * 60 * 1000;
+    if (timer) { stopSync(); warmUp(); }
+}
+
+const anyLoaded = () => Object.values(state).some((s) => s.last_sync_at);
+async function ready(waitMs = 25000) {
+    if (anyLoaded()) return;
+    await Promise.race([sync(), wait(waitMs)]);
+    if (!anyLoaded()) throw new AppError('Middle East tenders are loading (first load after the server starts takes a few minutes). Please try again shortly.', 503);
+}
+
+const allItems = () => Object.values(state).flatMap((s) => [...s.items.values()]);
+
+/* ------------------------------------------------------------------ */
+/*  Filtering + mapping                                                */
+/* ------------------------------------------------------------------ */
+
+function openNotices({ region, city, category, search } = {}) {
+    const now = new Date().toISOString();
+    const country = String(region || '').startsWith(COUNTRY_PREFIX) ? region.slice(COUNTRY_PREFIX.length) : null;
+    const q = (search || '').trim();
+    // Arabic searches match as typed; English ones through the smart search (synonyms) on the
+    // English glossary words of each title
+    const matches = hasArabic(q) ? (s) => s.includes(q.toLowerCase()) : require('../services/search.service').matcher(q);
+    const cityQ = (city || '').trim().toLowerCase();
+    return allItems().filter((c) => (!c.deadline || c.deadline >= now)
+        && (!country || PORTALS[c.portal].country === country)
+        && (!cityQ || c.search_text.includes(cityQ))
+        && (category ? (category === 'Procurement' && /توريد|supply/i.test(c.title)) || c.categories.includes(category) : (q ? true : c.is_priority))
+        && (!q || matches(c.search_text)));
+}
+
+function toTender(c) {
+    const p = PORTALS[c.portal];
+    return {
+        id: `${ID_PREFIX}${c.id}`,
+        is_live: true,
+        live_source: p.name,
+        title: c.title_en || c.title,
+        original_title: c.title_en ? c.title : null,
+        original_language: p.lang === 'English' ? null : p.lang,
+        title_keywords: c.title_en || !hasArabic(c.title) ? null : c.keywords_en || null,
+        reference_number: c.reference || c.id,
+        reference_no: c.reference || c.id,
+        organization: c.buyer || '',
+        client_name: c.buyer || '',
+        issued_by: c.office || null,
+        category: c.categories[0] || 'General',
+        categories: c.categories,
+        tags: c.categories,
+        tender_type: c.type || 'open',
+        procedure: c.type || null,
+        status: 'new',
+        internal_status: 'new',
+        estimated_value: null,
+        currency: p.currency,
+        tender_fee: c.fee,
+        emd_amount: c.guarantee,
+        published_date: c.date,
+        submission_deadline: c.deadline || '',
+        submission_end_date: c.deadline,
+        closing_date: c.deadline,
+        city: null,
+        location: p.country,
+        country: p.country,
+        source_name: p.name,
+        source_label: `${p.name} — shown live`,
+        source_url: c.link,
+        is_priority: c.is_priority,
+        is_shortlisted: false,
+        created_at: c.date,
+    };
+}
+
+async function searchTenders({ region, city, category, search, page = 1, pageSize = 20, sortBy } = {}) {
+    await ready();
+    const list = openNotices({ region, city, category, search });
+    if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') list.sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)));
+    else list.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const size = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
+    const pageNo = Math.max(Number(page) || 1, 1);
+    const synced = Object.values(state).map((s) => s.last_sync_at).filter(Boolean).sort();
+    return {
+        items: list.slice((pageNo - 1) * size, pageNo * size).map(toTender),
+        total: list.length,
+        page: pageNo,
+        page_size: size,
+        total_pages: Math.max(1, Math.ceil(list.length / size)),
+        live_source: 'Middle East',
+        synced_at: synced[0] || null,
+        default_sectors: !category,
+    };
+}
+
+/** Countries with open tenders (for the Region dropdown). */
+function countries() {
+    return Object.entries(PORTALS).map(([k, p]) => {
+        const items = [...state[k].items.values()];
+        const st = state[k];
+        return {
+            value: `${COUNTRY_PREFIX}${p.country}`,
+            label: `${p.country} (${p.name.replace(/ \(.*\)$/, '')})`,
+            open: items.length,
+            priority: items.filter((c) => c.is_priority).length,
+            status: st.last_sync_at ? 'ok' : st.health.last_error ? 'not working' : 'loading',
+        };
+    });
+}
+
+function find(id) {
+    const key = String(id || '').slice(ID_PREFIX.length);
+    for (const s of Object.values(state)) if (s.items.has(key)) return s.items.get(key);
+    return null;
+}
+
+async function getTender(id) {
+    await ready();
+    const c = find(id);
+    if (!c) throw new AppError('This tender is no longer listed as open on its portal (or the list is reloading).', 404);
+    const p = PORTALS[c.portal];
+    const t = toTender(c);
+    const lines = [
+        c.title,
+        c.title_en ? `English: ${c.title_en}` : (t.title_keywords ? `Keywords (English): ${t.title_keywords}` : null),
+        c.buyer ? `Buyer: ${c.buyer}` : null,
+        c.type ? `Type: ${c.type}` : null,
+        c.fee ? `Tender documents fee: ${c.fee.toLocaleString()} ${p.currency}` : null,
+        c.guarantee ? `Bid bond / guarantee: ${c.guarantee.toLocaleString()} ${p.currency}` : null,
+        c.opening ? `Offers opening: ${c.opening.slice(0, 10)}` : null,
+    ].filter(Boolean).join('\n');
+    return {
+        ...t,
+        description: lines,
+        original_description: null,
+        translated: !!c.title_en,
+        translation_available: translationEnabled(),
+        scope_of_work: lines,
+        name_of_work: t.title,
+        how_to_apply: {
+            deadline: c.deadline,
+            procedure: c.type,
+            submission_url: p.website,
+            documents_url: c.link,
+            notice_url: c.link,
+            notice_pdf_url: null,
+            notice_label: `Tender on ${p.name}`,
+            submission_note: `Bids are submitted on ${p.name}. Register there as a supplier (foreign companies often need a local agent or registration), buy the tender documents, then submit before the deadline.`,
+            buyer: { name: c.buyer, contact_name: null, email: null, phone: null, website: p.website, address: p.country },
+            language_note: p.lang === 'English' ? `From ${p.name}.`
+                : c.title_en ? `Title translated from ${p.lang} automatically — check the original before bidding.`
+                    : `Listed in ${p.lang} (automatic translation not available — the English keywords come from TenderIQ's glossary).`,
+        },
+    };
+}
+
+async function getDocuments(id) {
+    const t = await getTender(id);
+    const items = [{ id: 'notice', file_name: `Tender on ${t.source_name}`, file_type: 'web', file_url: t.source_url, kind: 'bid' }];
+    if (t.how_to_apply.submission_url && t.how_to_apply.submission_url !== t.source_url) {
+        items.push({ id: 'portal', file_name: `${t.source_name} — tender list`, file_type: 'web', file_url: t.how_to_apply.submission_url, kind: 'buyer' });
+    }
+    return {
+        items,
+        required_documents: [],
+        details: {},
+        source: { name: t.source_name, type: 'middleeast', url: t.source_url, can_fetch: false, live: true },
+        fetched_at: null,
+        fetch_error: null,
+        notice_text: t.description,
+        notice_text_original: null,
+        note: {
+            text: `Shown live from ${t.source_name}, nothing is stored. Tender documents are sold / downloaded on the portal after registering as a supplier.`,
+            link: t.source_url,
+            link_label: `Open on ${t.source_name}`,
+        },
+    };
+}
+
+async function countMiddleEast() {
+    if (!anyLoaded()) return null;
+    return openNotices({ region: REGION }).length;
+}
+
+async function sourceInfo({ fresh = false, offline = false } = {}) {
+    if (fresh && !offline) await sync().catch(() => {});
+    const ok = anyLoaded();
+    const failing = Object.entries(state).filter(([, s]) => s.health.last_error).map(([k, s]) => `${PORTALS[k].name}: ${s.health.last_error}`);
+    const calls = Object.values(state).reduce((a, s) => a + s.health.calls, 0);
+    const okCalls = Object.values(state).reduce((a, s) => a + s.health.ok_calls, 0);
+    const lastOk = Object.values(state).map((s) => s.health.last_ok_at).filter(Boolean).sort().pop() || null;
+    return {
+        id: 'mideast',
+        short_name: 'Middle East',
+        adapter: 'middleeast',
+        name: 'Middle East portals (Etimad, CAPT Kuwait, Monaqasat, Bahrain Tender Board)',
+        type: 'live',
+        base_url: 'tenders.etimad.sa · capt.gov.kw · monaqasat.mof.gov.qa · tenderboard.gov.bh',
+        website: PORTALS.etimad.website,
+        open_path: `/tenders?country=${encodeURIComponent(REGION)}`,
+        region_label: 'Middle East',
+        coverage: Object.entries(PORTALS).map(([k, p]) => `${p.country}: ${state[k].last_sync_at ? `${state[k].items.size} open` : state[k].health.last_error ? 'not working' : 'loading'}`).join(' · '),
+        storage: `Not stored — kept in server memory, reloaded every ${SYNC_MS / 60000} minutes`,
+        api_key: 'Not needed',
+        status: ok ? (failing.length ? 'degraded' : 'online') : Object.values(state).some((s) => s.loading) ? 'loading' : 'unreachable',
+        open_tenders: await countMiddleEast(),
+        open_all: ok ? allItems().length : null,
+        response_ms: Object.values(state).map((s) => s.health.last_ms).filter(Boolean).pop() || null,
+        last_ok_at: lastOk,
+        last_sync_at: lastOk,
+        last_error: failing.join(' · ') || null,
+        calls_since_start: calls,
+        success_rate: calls ? Math.round((okCalls / calls) * 100) : null,
+        checked_at: new Date().toISOString(),
+    };
+}
+
+const status = async () => Object.fromEntries(Object.entries(state).map(([k, s]) => [k, {
+    open: s.items.size, priority: [...s.items.values()].filter((c) => c.is_priority).length,
+    last_sync_at: s.last_sync_at, last_error: s.health.last_error,
+}]));
+
+module.exports = {
+    REGION, COUNTRY_PREFIX, isMiddleEastRegion, isLiveId: (id) => String(id || '').startsWith(ID_PREFIX),
+    warmUp, stopSync, setSyncMinutes, sync, syncPortal, searchTenders, getTender, getDocuments, countMiddleEast, countries, sourceInfo, status,
+    PORTALS, state,
+};

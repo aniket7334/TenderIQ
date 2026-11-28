@@ -22,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import api from '@/lib/api';
-import { ALL_COUNTRIES, EUROPE, EUROPE_COUNTRY_NAMES, UK, UK_NATIONS, isUkRegion, isLiveRegion, WORLD_BANK, isWorldBankRegion } from '@/lib/countries';
+import { ALL_COUNTRIES, EUROPE, EUROPE_COUNTRY_NAMES, UK, UK_NATIONS, isUkRegion, isLiveRegion, WORLD_BANK, isWorldBankRegion, MIDDLE_EAST, isMiddleEastRegion } from '@/lib/countries';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useLiveTenders } from '@/hooks/useLiveTenders';
@@ -209,8 +209,10 @@ function TendersPageContent() {
   const [ukTotal, setUkTotal] = useState(null);
   const [wbTotal, setWbTotal] = useState(null);
   const [wbCountries, setWbCountries] = useState([]);
+  const [meTotal, setMeTotal] = useState(null);
+  const [meCountries, setMeCountries] = useState([]);
   // Which live regions are switched on in Admin → Sources
-  const [liveActive, setLiveActive] = useState({ ted: true, fts: true, worldbank: true });
+  const [liveActive, setLiveActive] = useState({ ted: true, fts: true, worldbank: true, mideast: true });
   const [sectorFacets, setSectorFacets] = useState([]);
   const [showFilters, setShowFilters] = useState(false);
 
@@ -222,6 +224,7 @@ function TendersPageContent() {
   const europeMode = isLiveRegion(selectedCountry);
   const ukMode = isUkRegion(selectedCountry);
   const wbMode = isWorldBankRegion(selectedCountry);
+  const meMode = isMiddleEastRegion(selectedCountry);
   const [selectedCity, setSelectedCity] = useState(searchParams.get('city') || '');
   const [cityInput, setCityInput] = useState(searchParams.get('city') || '');
   const [liveInfo, setLiveInfo] = useState(null);
@@ -374,6 +377,8 @@ function TendersPageContent() {
       setUkTotal(res.data.uk_total ?? null);
       setWbTotal(res.data.worldbank_total ?? null);
       setWbCountries(res.data.worldbank_countries || []);
+      setMeTotal(res.data.mideast_total ?? null);
+      setMeCountries(res.data.mideast_countries || []);
       if (res.data.live_active) setLiveActive(res.data.live_active);
       setSectorFacets(res.data.sectors || []);
     } catch {
@@ -768,6 +773,18 @@ function TendersPageContent() {
                 ))}
               </optgroup>
               )}
+              {liveActive.mideast !== false && (
+              <optgroup label="Middle East — live from government portals">
+                <option value={MIDDLE_EAST}>
+                  🕌 All Middle East{meTotal != null ? ` (${meTotal.toLocaleString()})` : ''}
+                </option>
+                {meCountries.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? 'loading…' : `${c.open} open`})
+                  </option>
+                ))}
+              </optgroup>
+              )}
               {/* No "United Nations" option: UNGM (where UN agencies publish) blocks automated access */}
               <optgroup label="All countries">
                 {ALL_COUNTRIES.filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && c.value !== UK).map((opt) => (
@@ -907,7 +924,14 @@ function TendersPageContent() {
         <div className="flex items-start gap-2.5 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-600">
           <Globe className="mt-0.5 h-4 w-4 flex-shrink-0 text-gray-400" />
           <p>
-            {wbMode ? (
+            {meMode ? (
+              <>
+                <span className="font-medium text-gray-900">Live from Middle East government portals</span> — Etimad (Saudi
+                Arabia), Monaqasat (Qatar), Bahrain Tender Board and CAPT (Kuwait); open tenders only, nothing is stored. Arabic
+                titles are matched to your categories through English keywords (titles translated when available). Bidding needs
+                registration on each portal.{' '}
+              </>
+            ) : wbMode ? (
               <>
                 <span className="font-medium text-gray-900">Live from the World Bank</span> — open notices for World Bank–financed
                 projects, nothing is stored. Notices in French, Spanish or Portuguese are matched to your categories in English
@@ -1234,6 +1258,7 @@ function TendersPageContent() {
                             {tender.original_language && (
                               <p className="mt-0.5 truncate text-[11px] text-gray-500">
                                 {tender.original_title ? `Translated from ${tender.original_language}` : `${tender.original_language} notice`}
+                                {tender.title_keywords ? ` · about: ${[...new Set(tender.title_keywords.split(' '))].slice(0, 6).join(', ')}` : ''}
                               </p>
                             )}
                           </Link>
@@ -1385,6 +1410,7 @@ function TendersPageContent() {
                     {tender.original_language && (
                       <p className="mt-0.5 text-[11px] text-gray-500">
                         {tender.original_title ? `Translated from ${tender.original_language}` : `${tender.original_language} notice`}
+                                {tender.title_keywords ? ` · about: ${[...new Set(tender.title_keywords.split(' '))].slice(0, 6).join(', ')}` : ''}
                       </p>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">

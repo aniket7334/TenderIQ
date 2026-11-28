@@ -4,6 +4,7 @@
  *   ted.js — Europe (TED)
  *   fts.js — United Kingdom (Find a Tender)
  *   worldbank.js — Worldwide (World Bank procurement notices)
+ *   middleeast.js — Middle East (Etimad, CAPT Kuwait, Monaqasat, Bahrain Tender Board)
  * The routes ask this registry which source serves a Region value or a
  * tender id, so adding a region means adding one module here.
  *
@@ -13,6 +14,7 @@
 const ted = require('./ted');
 const fts = require('./fts');
 const worldbank = require('./worldbank');
+const middleeast = require('./middleeast');
 const settings = require('./settings');
 
 const DEFAULT_MINUTES = Math.min(60, Math.max(2, Number(process.env.LIVE_SYNC_MINUTES) || 5));
@@ -21,6 +23,7 @@ const SOURCES = [
     { id: 'ted', module: ted, forRegion: ted.isEuropeRegion, forId: ted.isLiveId },
     { id: 'fts', module: fts, forRegion: fts.isUkRegion, forId: fts.isLiveId },
     { id: 'worldbank', module: worldbank, forRegion: worldbank.isWorldBankRegion, forId: worldbank.isLiveId },
+    { id: 'mideast', module: middleeast, forRegion: middleeast.isMiddleEastRegion, forId: middleeast.isLiveId },
 ];
 const byId = (id) => SOURCES.find((s) => s.id === id) || null;
 
@@ -79,6 +82,7 @@ async function count(id) {
     if (id === 'ted') return ted.countEurope();
     if (id === 'fts') return fts.countUk();
     if (id === 'worldbank') return worldbank.countWorldBank();
+    if (id === 'mideast') return middleeast.countMiddleEast();
     return null;
 }
 
@@ -103,7 +107,7 @@ async function sourceInfos({ fresh = false } = {}) {
 const activeMap = () => Object.fromEntries(SOURCES.map((s) => [s.id, isActive(s.id)]));
 
 module.exports = {
-    ted, fts, worldbank,
+    ted, fts, worldbank, middleeast,
     sourceForRegion, entryForRegion, sourceForId,
     init, updateSource, syncNow, count, sourceInfo, sourceInfos, activeMap, isActive,
 };
