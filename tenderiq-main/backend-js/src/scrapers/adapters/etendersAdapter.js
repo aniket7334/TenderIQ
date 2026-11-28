@@ -94,6 +94,13 @@ class EtendersAdapter extends baseAdapter_1.BaseAdapter {
                 this.sessionCookie = set ? (Array.isArray(set) ? set : [set]).map((c) => c.split(';')[0]).join('; ') : '';
             }
             const html = String(response.data);
+            // The portal's own maintenance notice (CPPP redirects every page to /Announcement.html)
+            const finalUrl = response.request?.res?.responseUrl || '';
+            if (/Announcement\.html|maintenance/i.test(finalUrl) || /Portal (is )?Under Maintenance|SERVICE TEMPORARILY UNAVAILABLE/i.test(html.slice(0, 5000))) {
+                this.lastError = 'MAINTENANCE: the portal shows its "Portal under maintenance" notice';
+                console.error(`[${this.portalName}] ${this.lastError}`);
+                return [];
+            }
             this.nextPage = new RegExp(`TablePages\\.linkPage[^"']*sp=${page + 1}["'&]`).test(html) ? page + 1 : null;
             const $ = cheerio.load(html);
             const tenders = [];
@@ -189,6 +196,10 @@ class EtendersAdapter extends baseAdapter_1.BaseAdapter {
         catch (err) {
             // Recorded so a run that read nothing is marked failed with the reason (and admins told)
             this.lastError = err.response ? `HTTP ${err.response.status}` : (err.code || err.message);
+            // NIC portals' own outage page: "Problem in accessing the portal …" (HTTP 503, every page)
+            if (err.response?.status === 503 && /Problem in accessing the portal/i.test(String(err.response.data || ''))) {
+                this.lastError = 'HTTP 503 PORTAL DOWN: the portal answers every page with "Problem in accessing the portal"';
+            }
             console.error(`[${this.portalName}] Scraper error: ${this.lastError}`);
             return [];
         }

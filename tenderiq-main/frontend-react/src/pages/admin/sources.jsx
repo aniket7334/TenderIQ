@@ -278,8 +278,9 @@ export default function SourcesPage() {
     // Failed several runs in a row (admins got an alert): say what's wrong on hover
     if (source.health?.failing) {
       return (
-        <span title={`This source ${source.health.reason}. Detail: ${source.health.error || '-'}`}>
+        <span title={`This source ${source.health.reason}. Detail: ${source.health.error || '-'}`} className="inline-flex flex-col items-start gap-0.5">
           <Badge variant="danger">Not working</Badge>
+          {source.health.label && <span className="text-[11px] leading-tight text-red-700">{source.health.label}</span>}
         </span>
       );
     }

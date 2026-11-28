@@ -148,19 +148,29 @@ const PORTALS = {
             };
             const searchTerm = async (term) => {
                 for (let page = 1; page <= 3; page++) { // visitors get "unexpected error" from page 4
-                    const res = await http(health, {
-                        url: API, params: { PageSize: 24, PublishDateId: 5, PageNumber: page, MultipleSearch: term },
-                        headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
-                    });
+                    let res;
+                    try {
+                        res = await http(health, {
+                            url: API, params: { PageSize: 24, PublishDateId: 5, PageNumber: page, MultipleSearch: term },
+                            headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
+                        });
+                    }
+                    catch (err) {
+                        // page 2 / 3 of a search sometimes answers HTTP 400 ("unexpected error"): no more pages
+                        if (page > 1 && /HTTP 400/.test(err.message)) break;
+                        throw err;
+                    }
                     const data = JSON.parse(res.data);
                     const rows = Array.isArray(data.data) ? data.data : [];
                     const englishTerm = /^[a-z]+$/i.test(term) ? new RegExp(`\\b${term}`, 'i') : null;
+                    let openHere = 0;
                     for (const t of rows) {
                         const title = clean(t.tenderName);
                         // isUGRP rows come from another platform and don't match the search
                         if (t.isUGRP || !title || !(englishTerm ? englishTerm.test(title) : title.includes(term))) continue;
                         const deadline = t.lastOfferPresentationDate ? new Date(`${t.lastOfferPresentationDate.slice(0, 19)}+03:00`).toISOString() : null;
                         if (!deadline || new Date(deadline).getTime() < now) continue;
+                        openHere++;
                         items.set(String(t.tenderId), {
                             id: `etimad-${t.tenderId}`,
                             portal: 'etimad',
@@ -177,10 +187,14 @@ const PORTALS = {
                             link: t.tenderIdString ? `https://tenders.etimad.sa/Tender/DetailsForVisitor?STenderId=${encodeURIComponent(t.tenderIdString)}` : this.website,
                         });
                     }
-                    if (rows.length < 24) break;
-                    await wait(1000);
+                    // Every page is filled with old, closed matches. A word with nothing open on page 1
+                    // has nothing open on pages 2–3 either, so those are skipped (most words find
+                    // nothing on a given day: ~60 requests a load instead of ~100). Words that do find
+                    // open tenders are read in full (stopping at the first empty page lost ~10%).
+                    if (rows.length < 24 || (page === 1 && !openHere)) break;
+                    await wait(500);
                 }
-                await wait(1000);
+                await wait(500);
             };
             await worker();
             // a few keywords failing still gives a useful list; most failing means the portal isn't working
@@ -408,7 +422,11 @@ const PORTALS = {
             const now = Date.now();
             let cookie = '';
             const seenRows = new Set();
+            // Open tenders sit in the first ~18 pages; after that only closed ones (back to 2018).
+            // Reading stops after 3 pages in a row with nothing open (~21 pages instead of ~43).
+            let closedRun = 0;
             for (let page = 1; page <= 80; page++) {
+                const before = items.size;
                 const res = await http(health, { url: `${this.website}&pageNo=${page}`, headers: cookie ? { Cookie: cookie } : {} });
                 if (res.headers['set-cookie']) cookie = res.headers['set-cookie'].map((x) => x.split(';')[0]).join('; ');
                 const $ = cheerio.load(res.data);
@@ -443,8 +461,9 @@ const PORTALS = {
                     });
                 });
                 onPartial?.([...items.values()]); // first load: show each page as it comes
-                if (!rows) break;
-                await wait(1500);
+                closedRun = items.size > before ? 0 : closedRun + 1;
+                if (!rows || closedRun >= 3) break;
+                await wait(800);
             }
             return [...items.values()];
         },
@@ -597,6 +616,70 @@ function classify(c) {
     c.search_text = `${c.title} ${c.title_en || ''} ${c.keywords_en} ${c.reference || ''} ${c.buyer || ''} ${PORTALS[c.portal].country}`.toLowerCase();
 }
 
+/* ------------------------------------------------------------------ */
+/*  Disk cache: the last good lists, so a restart shows tenders at once */
+/* ------------------------------------------------------------------ */
+// Not the database: a small gzip file on the server's own disk (LIVE_CACHE_DIR, default the
+// system temp folder). After a restart the lists are shown from it immediately and replaced
+// by fresh ones as each portal finishes. Lists older than 24 hours are not used. Hosts with a
+// disk that is wiped on every start (Render's free plan after sleeping) start empty as before.
+const zlib = require('zlib');
+const fs = require('fs');
+const path = require('path');
+const CACHE_FILE = path.join(process.env.LIVE_CACHE_DIR || path.join(require('os').tmpdir(), 'tenderiq-live-cache'), 'middleeast.json.gz');
+const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const SAVED_FIELDS = ['id', 'portal', 'title', 'title_en', 'reference', 'buyer', 'office', 'type', 'date', 'deadline', 'opening', 'fee', 'guarantee', 'link'];
+let saveTimer = null;
+
+function saveCacheSoon() {
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+        saveTimer = null;
+        try {
+            const portals = {};
+            for (const [k, st] of Object.entries(state)) {
+                if (!st.last_sync_at || st.from_cache) continue; // only lists read fresh from the portal
+                portals[k] = { at: st.last_sync_at, items: [...st.items.values()].map((c) => Object.fromEntries(SAVED_FIELDS.map((f) => [f, c[f] ?? null]))) };
+            }
+            // keep portals that weren't refreshed yet from the previous file
+            const old = readCacheFile();
+            for (const [k, v] of Object.entries(old?.portals || {})) if (!portals[k] && PORTALS[k]) portals[k] = v;
+            fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true });
+            fs.writeFileSync(CACHE_FILE, zlib.gzipSync(JSON.stringify({ v: 1, portals })));
+        }
+        catch (err) {
+            console.warn('[Middle East] could not save the cache:', err.message);
+        }
+    }, 5000);
+    saveTimer.unref?.();
+}
+
+function readCacheFile() {
+    try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(CACHE_FILE)).toString('utf8')); }
+    catch { return null; }
+}
+
+/** Fill memory from the cache file (portals still empty only). */
+function loadCache() {
+    const data = readCacheFile();
+    if (!data?.portals) return;
+    const now = Date.now();
+    let n = 0;
+    for (const [k, v] of Object.entries(data.portals)) {
+        const st = state[k];
+        if (!st || st.items.size || st.last_sync_at || now - new Date(v.at).getTime() > CACHE_MAX_AGE_MS) continue;
+        for (const c of v.items || []) {
+            if (c.deadline && new Date(c.deadline).getTime() < now) continue; // closed since
+            classify(c);
+            st.items.set(c.id, c);
+        }
+        st.last_sync_at = v.at;
+        st.from_cache = true;
+        n += st.items.size;
+    }
+    if (n) console.log(`[Middle East] ${n} tenders shown from the cache while the portals are read again`);
+}
+
 async function syncPortal(key) {
     const st = state[key];
     if (st.loading) return st.loading;
@@ -617,9 +700,11 @@ async function syncPortal(key) {
                 st.items.set(c.id, c);
             }
             st.last_sync_at = new Date().toISOString();
+            st.from_cache = false;
             st.health.last_ok_at = st.last_sync_at;
             st.health.last_error = null;
             console.log(`[Middle East] ${p.name}: ${st.items.size} open tenders (${[...st.items.values()].filter((c) => c.is_priority).length} in the marine sectors)`);
+            saveCacheSoon();
         }
         catch (err) {
             // keep the last good list
@@ -634,24 +719,19 @@ async function syncPortal(key) {
     return st.loading;
 }
 
-/** All four portals one after another (they are slow; no need to hit them at once). */
+/** Read every portal again. */
 let syncing = null;
 function sync() {
     if (!syncing) {
-        // Three chains side by side: Etimad (the slowest — keyword searches), the Gulf portals one
-        // after another, and Israel + Jordan. Each portal is a different site, so this doesn't
-        // load any one of them more.
-        const chain = (keys) => (async () => { for (const k of keys) await syncPortal(k); })();
-        syncing = Promise.all([
-            syncPortal('etimad'),
-            chain(['uae', 'monaqasat', 'bahrain', 'oman', 'capt']),
-            chain(['israel', 'joneps']),
-        ]).finally(() => { syncing = null; });
+        // Every portal in parallel: each is a different site, so this doesn't load any one of them
+        // more, and a quick portal (UAE, Kuwait's refusal) never waits behind a slow one (Etimad, Oman)
+        syncing = Promise.all(Object.keys(PORTALS).map((k) => syncPortal(k))).finally(() => { syncing = null; });
     }
     return syncing;
 }
 
 function warmUp() {
+    loadCache(); // last good lists at once, replaced as each portal is read again
     sync().catch(() => {});
     if (!timer) {
         timer = setInterval(() => sync().catch(() => {}), SYNC_MS);

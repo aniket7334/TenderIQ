@@ -37,6 +37,10 @@ function ensureTable() {
 /** The technical error → what happened, in plain words. */
 function explain(error) {
     const e = String(error || '');
+    // the portal's own notices: nothing to fix on our side, it comes back by itself
+    if (/^MAINTENANCE:/.test(e)) return 'is under maintenance (the portal shows its own "Portal under maintenance" notice) — it will work again when the maintenance ends';
+    if (/PORTAL DOWN/.test(e)) return 'is down on its side (it answers every page, even its home page, with "Problem in accessing the portal") — it will work again when the portal is back';
+    if (/Cloudflare/i.test(e)) return 'refuses automated readers (Cloudflare bot check)';
     if (/ECONNREFUSED/i.test(e)) return 'refused our connection — the website may be blocking servers outside India';
     if (/ECONNRESET|socket hang up/i.test(e)) return 'dropped the connection';
     if (/ETIMEDOUT|ECONNABORTED|UND_ERR_CONNECT_TIMEOUT|timeout|TimeoutError|aborted/i.test(e)) return 'is not responding (the request timed out)';
@@ -48,6 +52,24 @@ function explain(error) {
     if (/\b5\d\d\b/.test(e)) return 'has a server error on its side';
     if (/^EMPTY:/.test(e)) return 'returned no tenders although it had some before — the website may have changed';
     return 'is not working';
+}
+
+/** A few words for the Sources table ("Portal under maintenance", "Site not responding" …). */
+function shortLabel(error) {
+    const e = String(error || '');
+    if (/^MAINTENANCE:/.test(e)) return 'Portal under maintenance';
+    if (/PORTAL DOWN/.test(e)) return 'Portal down on its side';
+    if (/Cloudflare/i.test(e)) return 'Blocked by bot check';
+    if (/ECONNREFUSED/i.test(e)) return 'Connection refused';
+    if (/ETIMEDOUT|ECONNABORTED|timeout|aborted/i.test(e)) return 'Site not responding';
+    if (/ENOTFOUND|EAI_AGAIN/i.test(e)) return 'Address not found';
+    if (/CERT|SSL|TLS|LEAF_SIGNATURE/i.test(e)) return 'Certificate problem';
+    if (/\b(401|403)\b/.test(e)) return 'Access denied';
+    if (/\b429\b/.test(e)) return 'Too many requests';
+    if (/\b404\b/.test(e)) return 'Page not found';
+    if (/\b5\d\d\b/.test(e)) return 'Server error on its side';
+    if (/^EMPTY:/.test(e)) return 'No tenders read';
+    return 'Error';
 }
 
 async function alertAdmins(type, message) {
@@ -118,6 +140,7 @@ async function healthBySource() {
             failing: Number(r.consecutive_failures) >= FAIL_THRESHOLD,
             failures: Number(r.consecutive_failures),
             since: r.failing_since, error: r.last_error, reason: r.last_error ? explain(r.last_error) : null,
+            label: r.last_error ? shortLabel(r.last_error) : null,
             last_ok_at: r.last_ok_at,
         };
     }
