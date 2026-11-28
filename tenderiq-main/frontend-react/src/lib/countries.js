@@ -61,7 +61,7 @@ export const isWorldBankRegion = (v) => v === WORLD_BANK || String(v || '').star
 export const MIDDLE_EAST = 'Middle East';
 export const MIDDLE_EAST_PREFIX = 'Middle East: ';
 // the plain country names (full country list) are read live too
-export const MIDDLE_EAST_COUNTRY_NAMES = ['Saudi Arabia', 'Kuwait', 'Qatar', 'Bahrain', 'United Arab Emirates', 'UAE', 'Oman'];
+export const MIDDLE_EAST_COUNTRY_NAMES = ['Saudi Arabia', 'Kuwait', 'Qatar', 'Bahrain', 'United Arab Emirates', 'UAE', 'Oman', 'Jordan', 'Israel'];
 export const isMiddleEastRegion = (v) => v === MIDDLE_EAST || String(v || '').startsWith(MIDDLE_EAST_PREFIX) || MIDDLE_EAST_COUNTRY_NAMES.includes(v);
 
 /** Regions served live by the API (not from the database). */

@@ -925,7 +925,7 @@ function TendersPageContent() {
       {!europeMode && liveInfo?.source === 'Middle East' && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
           Your search names a Middle East country, so these are <span className="font-medium">live Middle East tenders</span>{' '}
-          (Saudi Arabia, Qatar, Bahrain, UAE, Oman) — they are not stored with the Indian tenders. Pick a country under
+          (Saudi Arabia, Qatar, Bahrain, UAE, Oman, Jordan, Israel) — they are not stored with the Indian tenders. Pick a country under
           "Middle East" in Region to browse all of them.
         </div>
       )}
@@ -945,8 +945,8 @@ function TendersPageContent() {
             {meMode ? (
               <>
                 <span className="font-medium text-gray-900">Live from Middle East government portals</span> — Etimad (Saudi
-                Arabia), Monaqasat (Qatar), Bahrain Tender Board, UAE Ministry of Finance, Oman Tender Board and CAPT (Kuwait); open tenders only, nothing is stored. Arabic
-                titles are matched to your categories through English keywords (titles translated when available). Bidding needs
+                Arabia), Monaqasat (Qatar), Bahrain Tender Board, UAE Ministry of Finance, Oman Tender Board, JONEPS (Jordan), Israel's Government Procurement Administration and CAPT
+                (Kuwait); open tenders only, nothing is stored. Arabic and Hebrew titles are matched to your categories through English keywords (titles translated when available). Bidding needs
                 registration on each portal.{' '}
               </>
             ) : wbMode ? (

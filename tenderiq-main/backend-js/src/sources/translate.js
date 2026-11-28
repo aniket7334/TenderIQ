@@ -86,7 +86,7 @@ const ARABIC_GLOSSARY = [
     ['خوازيق|الخوازيق|دق الأوتاد', 'piling'],
     ['نفق|أنفاق', 'tunnel'],
     ['رافعة|رافعات|روافع|ونش', 'crane'],
-    ['حاويات|بضائع|شحن البضائع', 'cargo container'],
+    ['حاويات الشحن|محطة حاويات|محطة الحاويات|رصيف الحاويات|بضائع|شحن البضائع', 'cargo container'],
     ['صرف صحي|الصرف|مياه الأمطار', 'sewage drainage'],
     ['مياه|المياه', 'water supply'],
     ['طرق|طريق|الطرق', 'road'],
@@ -104,11 +104,51 @@ const ARABIC_PLACE_NAMES = /البحرين|بحرين|الرصيفة/g;
 // Phrases read first and then removed, so their "بحري" doesn't also count as marine works:
 // the Navy and the Border Guard's "marine craft" (boat spare parts, engines …)
 const ARABIC_PHRASES = [
-    [/القوات البحرية|البحرية الملكية|القاعدة البحرية|قاعدة [^s]+( [^s]+)? البحرية/gu, 'navy'],
+    [/القوات البحرية|البحرية الملكية|القاعدة البحرية|قاعدة [^\s]+( [^\s]+)? البحرية/gu, 'navy'],
     [/(ال)?وسائط (ال)?بحرية|(ب?ال)?واسطة (ال)?بحرية|وسائل بحرية/gu, 'vessel boat'],
 ];
 const ARABIC_RX = ARABIC_GLOSSARY.map(([body, en]) => [new RegExp(`(${body})`, 'u'), en]);
 const hasArabic = (text) => /[؀-ۿ]/.test(String(text || ''));
+
+// Hebrew (Israel's mr.gov.il). Hebrew glues "the / and / in / to / from / that" (ה ו ב ל מ ש כ)
+// to the front of words, so each word may carry up to two of those letters; the word itself
+// must end there (Hebrew "ימים" = days is not "ימית" = marine).
+const HEBREW_GLOSSARY = [
+    ['גריפה|גריפת|חפירה ימית|חפירה תת ימית|העמקת (ה)?(נמל|תעלה|ערוץ|מעגן|אגן)', 'dredging'],
+    ['נמל|נמלים|נמלי', 'port'],
+    ['מרינה|מרינות|מעגן|מעגנה|מזח|מזחים|רציף ימי', 'jetty berth quay'],
+    ['שובר גלים|שוברי גלים|שובר הגלים', 'breakwater'],
+    ['ימית|ימיים|ימיות|תת ימי|תת ימית|מי ים', 'marine maritime'],
+    ['חוף|חופים|חופי|קו החוף|רצועת החוף', 'coastal'],
+    ['הגנת חופים|הגנת החוף|מצוק החוף|מצוק חופי', 'coastal protection'],
+    ['אוניה|אוניות|אנייה|ספינה|ספינות|כלי שיט|סירה|סירות', 'vessel boat'],
+    ['מספנה|מספנות|מבדוק', 'shipbuilding dry dock'],
+    ['מגדלור|ניווט ימי|סימון ימי', 'navigation lighthouse'],
+    ['הידרוגרפי|הידרוגרפית|מיפוי ימי|באתימטרי|באתימטרית', 'hydrographic survey'],
+    ['צלילה|צוללים', 'diving underwater'],
+    ['צנרת|צינור|צינורות|קו צינור|קווי צנרת', 'pipeline'],
+    ['התפלה|מתקן התפלה', 'desalination water'],
+    ['מוצא ימי|קו מוצא|יניקה', 'intake outfall'],
+    ['מנהרה|מנהרות', 'tunnel'],
+    ['כלונס|כלונסאות|כלונסים', 'piling'],
+    ['עגורן|עגורנים', 'crane'],
+    ['מכולות|מסוף מכולות', 'cargo container'],
+    ['ביוב|שפכים|ניקוז', 'sewage drainage'],
+    ['מים|אספקת מים', 'water supply'],
+    ['כביש|כבישים|סלילה', 'road'],
+    ['גשר|גשרים', 'bridge'],
+    ['חשמל|חשמלי|חשמלית', 'electrical power'],
+    ['בנייה|בניה|הקמה|הקמת|שיפוץ|שיפוצים|עבודות בניה|עבודות בנייה', 'construction civil work'],
+    ['אחזקה|תחזוקה|תחזוקת', 'maintenance'],
+    ['אבטחה|שמירה', 'security'],
+    ['מחשוב|תוכנה|מערכות מידע|מערכת מידע|סייבר', 'it software computer'],
+    ['ייעוץ|יועץ|יועצים|תכנון|סקר|סקרים', 'consultancy design'],
+    ['אספקה|אספקת|רכש|רכישת|ציוד', 'procurement supply equipment'],
+];
+// "נמל תעופה" is an airport: read first and removed so it isn't counted as a port
+const HEBREW_PHRASES = [[/(^|[^֐-׿])[הובלמש]{0,2}(נמל|נמלי) (ה)?תעופה/gu, 'airport']];
+const HEBREW_RX = HEBREW_GLOSSARY.map(([body, en]) => [new RegExp(`(^|[^\\u0590-\\u05FF])[הובלמש]{0,2}(${body})(?=[^\\u0590-\\u05FF]|$)`, 'u'), en]);
+const hasHebrew = (text) => /[֐-׿]/.test(String(text || ''));
 
 /** English keywords for a foreign-language text (for category matching). */
 function glossaryKeywords(text) {
@@ -120,6 +160,11 @@ function glossaryKeywords(text) {
         let ar = s.replace(ARABIC_PLACE_NAMES, ' ');
         for (const [rx, en] of ARABIC_PHRASES) { rx.lastIndex = 0; if (rx.test(ar)) { out.push(en); ar = ar.replace(rx, ' '); } }
         for (const [rx, en] of ARABIC_RX) if (rx.test(ar)) out.push(en);
+    }
+    if (hasHebrew(s)) {
+        let he = s;
+        for (const [rx, en] of HEBREW_PHRASES) { rx.lastIndex = 0; if (rx.test(he)) { out.push(en); he = he.replace(rx, ' '); } }
+        for (const [rx, en] of HEBREW_RX) if (rx.test(he)) out.push(en);
     }
     return [...new Set(out)].join(' ');
 }
@@ -224,4 +269,4 @@ async function translateText(key, text) {
 
 const isEnglish = (lang) => !lang || /^english/i.test(String(lang));
 
-module.exports = { glossaryKeywords, hasArabic, stripPlaceNames, translateTitles, translateText, isEnglish, translationEnabled: enabled, translationStats: () => ({ ...stats, cached: cache.size, enabled: enabled(), configured: !!process.env.OPENAI_API_KEY, paused_reason: Date.now() < pausedUntil ? pauseReason : null }) };
+module.exports = { glossaryKeywords, hasArabic, hasHebrew, stripPlaceNames, translateTitles, translateText, isEnglish, translationEnabled: enabled, translationStats: () => ({ ...stats, cached: cache.size, enabled: enabled(), configured: !!process.env.OPENAI_API_KEY, paused_reason: Date.now() < pausedUntil ? pauseReason : null }) };

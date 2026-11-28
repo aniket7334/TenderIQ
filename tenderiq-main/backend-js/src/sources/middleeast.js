@@ -25,7 +25,9 @@ const cheerio = require('cheerio');
 const { AppError } = require('../middleware/errorHandler');
 const { detectCategories } = require('../services/category.service');
 const { isPriorityText } = require('../services/priority.service');
-const { glossaryKeywords, hasArabic, translateTitles, translationEnabled } = require('./translate');
+const { glossaryKeywords, hasArabic, hasHebrew, translateTitles, translationEnabled } = require('./translate');
+// Arabic or Hebrew text (not matched as English; glossary words + translation instead)
+const isForeign = (text) => hasArabic(text) || hasHebrew(text);
 
 const ID_PREFIX = 'me-';
 const REGION = 'Middle East';
@@ -37,7 +39,7 @@ const PRIORITY_GROUP_CATS = new Set(['Dredging', 'Port', 'Jetty', 'Wharf', 'Brea
     'Coastal', 'Waterway', 'Navigation', 'Lighthouse', 'Pipeline', 'Shipping', 'Cargo', 'Vessel', 'Tugboat', 'Shipbuilding', 'Ship Repair']);
 
 // "Middle East", "Middle East: Qatar", and the plain country names from the full country list
-const ME_COUNTRIES = ['Saudi Arabia', 'Kuwait', 'Qatar', 'Bahrain', 'United Arab Emirates', 'UAE', 'Oman'];
+const ME_COUNTRIES = ['Saudi Arabia', 'Kuwait', 'Qatar', 'Bahrain', 'United Arab Emirates', 'UAE', 'Oman', 'Jordan', 'Israel'];
 const isMiddleEastRegion = (v) => v === REGION || String(v || '').startsWith(COUNTRY_PREFIX) || ME_COUNTRIES.includes(v);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clean = (s) => String(s || '').replace(/[ \s]+/g, ' ').trim();
@@ -447,6 +449,133 @@ const PORTALS = {
             return [...items.values()];
         },
     },
+
+    joneps: {
+        country: 'Jordan',
+        name: 'JONEPS (Jordan)',
+        website: 'https://www.joneps.gov.jo/ep/invt/selectListTendInvitAL.do?menuId=EP03000000&upperMenuId=EP03020000&subMenuId=EP03020100',
+        lang: 'Arabic',
+        currency: 'JOD',
+        coverage: 'all tender invitations with a future deadline',
+        async load(health, onPartial) {
+            // The public "Tender invitations" list: a session page (cookie + _csrf), then a form POST
+            // with a deadline window (today … +1 year) and 100 rows a page (~4 pages). Use www. —
+            // the bare host is very slow. Tender details open through the page's own form, so links
+            // go to the list. Mostly Arabic titles.
+            const H = 'https://www.joneps.gov.jo';
+            let cookie = '';
+            const get = async (url, data) => {
+                const res = await http(health, {
+                    method: data ? 'post' : 'get', url: H + url, data, timeout: 180000,
+                    headers: { ...(cookie ? { Cookie: cookie } : {}), ...(data ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) },
+                });
+                if (res.headers['set-cookie']) cookie = res.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ');
+                return String(res.data);
+            };
+            const first = await get(this.website.slice(H.length));
+            const csrf = (first.match(/name="_csrf" value="([^"]+)"/) || [])[1];
+            if (!csrf) throw new Error('the tender list page had no form token');
+            const pad = (n) => String(n).padStart(2, '0');
+            const d = new Date();
+            const from = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+            const to = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear() + 1}`;
+            const items = new Map();
+            const now = Date.now();
+            for (let page = 1; page <= 20; page++) {
+                await wait(1500);
+                const html = await get('/ep/invt/selectListTendInvitAL.do', new URLSearchParams({
+                    _csrf: csrf, searchTendNm: '', recordCountPerPage: '100', currentPageNo: String(page),
+                    searchStartSubmDlineDt: from, searchEndSubmDlineDt: to,
+                }).toString());
+                const $ = cheerio.load(html);
+                let rows = 0;
+                $('tr').each((_, tr) => {
+                    const td = $(tr).find('td');
+                    if (td.length !== 6 || !/fn_goDetail/.test($(td[0]).html() || '')) return;
+                    rows++;
+                    // tender no. | title | buyer | type | published | submission deadline
+                    const [ref, title, buyer, type, published, closing] = td.toArray().map((x) => clean($(x).text()));
+                    const deadline = dmy(closing, 23, 59, '+03:00');
+                    if (!ref || !title || (deadline && new Date(deadline).getTime() < now)) return;
+                    items.set(ref, {
+                        id: `joneps-${ref.replace(/[^\w-]/g, '')}`,
+                        portal: 'joneps',
+                        title,
+                        reference: ref,
+                        buyer: buyer || null,
+                        office: null,
+                        type: type || null,
+                        date: dmy(published, 12, 0, '+03:00'),
+                        deadline,
+                        opening: null,
+                        fee: null,
+                        guarantee: null,
+                        link: this.website,
+                    });
+                });
+                onPartial?.([...items.values()]);
+                const lastPage = Math.max(1, ...[...html.matchAll(/fn_pageview\((\d+)\)/g)].map((m) => Number(m[1])));
+                if (!rows || page >= lastPage) break;
+            }
+            return [...items.values()];
+        },
+    },
+
+    israel: {
+        country: 'Israel',
+        name: 'Government Procurement Administration (Israel)',
+        website: 'https://mr.gov.il/ilgstorefront/he/search/?q=%3AupdateDate%3Aarchive%3Afalse&s=TENDER',
+        lang: 'Hebrew',
+        currency: 'ILS',
+        coverage: 'newest public tenders (open ones)',
+        async load(health, onPartial) {
+            // Server pages of 20 tender notices, newest update first (`&page=N`, from 0). The list
+            // holds ~9,000 notices including closed ones, so it is read until 4 pages in a row have
+            // nothing still open (max 40 pages). Hebrew; each notice has its own page.
+            const HOST = 'https://mr.gov.il';
+            const items = new Map();
+            const now = Date.now();
+            let emptyRun = 0;
+            for (let page = 0; page < 40; page++) {
+                const res = await http(health, { url: `${this.website}&page=${page}` });
+                const $ = cheerio.load(res.data);
+                const cards = $('.result-container');
+                let open = 0;
+                cards.each((_, el) => {
+                    const e = $(el);
+                    const a = e.find('a[href*="/p/"]').first();
+                    const title = clean(a.text());
+                    const field = (label) => { let v = ''; e.find('span').each((__, sp) => { if (!v && $(sp).text().includes(label)) v = clean($(sp).next().text()); }); return v; };
+                    const m = clean(e.find('span.number.last-date').text()).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+                    const deadline = m ? gulf(m[3], m[2], m[1], m[4] ?? 23, m[5] ?? 59, '+02:00') : null;
+                    if (!title || !a.attr('href') || (deadline && new Date(deadline).getTime() < now)) return;
+                    open++;
+                    const no = (a.attr('href').match(/\/p\/(\w+)/) || [])[1];
+                    const procedure = field('הליך');
+                    items.set(no, {
+                        id: `israel-${no}`,
+                        portal: 'israel',
+                        title,
+                        reference: procedure ? `${no} (procedure ${procedure})` : no,
+                        buyer: field('שם המפרסם') || null,
+                        office: null,
+                        type: clean(e.find('h3').first().text()) || null,
+                        date: dmy(field('תאריך פרסום'), 12, 0, '+02:00'),
+                        deadline,
+                        opening: null,
+                        fee: null,
+                        guarantee: null,
+                        link: `${HOST}${a.attr('href')}`,
+                    });
+                });
+                onPartial?.([...items.values()]);
+                emptyRun = open ? 0 : emptyRun + 1;
+                if (!cards.length || emptyRun >= 4) break;
+                await wait(1500);
+            }
+            return [...items.values()];
+        },
+    },
 };
 
 /* ------------------------------------------------------------------ */
@@ -461,7 +590,7 @@ let timer = null;
 
 /** Categories + priority from English text (the glossary words of the Arabic title, or the English title). */
 function classify(c) {
-    const english = [c.title_en, hasArabic(c.title) ? '' : c.title, glossaryKeywords(c.title)].filter(Boolean).join(' ');
+    const english = [c.title_en, isForeign(c.title) ? '' : c.title, glossaryKeywords(c.title)].filter(Boolean).join(' ');
     c.keywords_en = glossaryKeywords(c.title);
     c.categories = detectCategories(english).map((x) => x.category).slice(0, 4);
     c.is_priority = isPriorityText(english) || c.categories.some((x) => PRIORITY_GROUP_CATS.has(x));
@@ -480,7 +609,7 @@ async function syncPortal(key) {
                 for (const c of partial) if (!st.items.has(c.id)) { c.title_en = null; classify(c); st.items.set(c.id, c); }
             };
             const list = await p.load(st.health, onPartial);
-            const translated = await translateTitles(list.filter((c) => hasArabic(c.title)).map((c) => ({ key: `me-title-${c.id}`, text: c.title })));
+            const translated = await translateTitles(list.filter((c) => isForeign(c.title)).map((c) => ({ key: `me-title-${c.id}`, text: c.title })));
             st.items.clear();
             for (const c of list) {
                 c.title_en = translated.get(`me-title-${c.id}`) || null;
@@ -509,11 +638,14 @@ async function syncPortal(key) {
 let syncing = null;
 function sync() {
     if (!syncing) {
-        // Etimad (the slowest — keyword searches) runs alongside the other three, which go one
-        // after another; each portal is a different site, so this doesn't load any one of them more
+        // Three chains side by side: Etimad (the slowest — keyword searches), the Gulf portals one
+        // after another, and Israel + Jordan. Each portal is a different site, so this doesn't
+        // load any one of them more.
+        const chain = (keys) => (async () => { for (const k of keys) await syncPortal(k); })();
         syncing = Promise.all([
             syncPortal('etimad'),
-            (async () => { for (const k of ['uae', 'monaqasat', 'bahrain', 'oman', 'capt']) await syncPortal(k); })(),
+            chain(['uae', 'monaqasat', 'bahrain', 'oman', 'capt']),
+            chain(['israel', 'joneps']),
         ]).finally(() => { syncing = null; });
     }
     return syncing;
@@ -558,6 +690,8 @@ const COUNTRY_WORDS = {
     Qatar: ['qatar', 'قطر'],
     Bahrain: ['bahrain', 'البحرين'],
     'United Arab Emirates': ['united arab emirates', 'uae', 'emirates', 'الإمارات'],
+    Jordan: ['jordan', 'الأردن', 'الاردن'],
+    Israel: ['israel', 'ישראל'],
     Oman: ['oman', 'sultanate of oman'], // (not Arabic عمان: also Amman and "workers")
 };
 const COUNTRY_RX = Object.entries(COUNTRY_WORDS).map(([country, words]) => [country, new RegExp(`(^|[^\\p{L}])(${words.join('|')})(?=[^\\p{L}]|$)`, 'iu')]);
@@ -592,7 +726,7 @@ function openNotices({ region, city, category, search } = {}) {
     if (inCity && (!country || country === inCity.country)) { country = inCity.country; cityQ = inCity.rest; }
     // Arabic searches match as typed; English ones through the smart search (synonyms) on the
     // English glossary words of each title
-    const matches = hasArabic(q) ? (s) => s.includes(q.toLowerCase()) : require('../services/search.service').matcher(q);
+    const matches = isForeign(q) ? (s) => s.includes(q.toLowerCase()) : require('../services/search.service').matcher(q);
     // Every open tender is listed (marine-sector ones first, see searchTenders), so the
     // "All Middle East" total is the sum of the countries
     return allItems().filter((c) => (!c.deadline || c.deadline >= now)
@@ -611,7 +745,7 @@ function toTender(c) {
         title: c.title_en || c.title,
         original_title: c.title_en ? c.title : null,
         original_language: p.lang === 'English' ? null : p.lang,
-        title_keywords: c.title_en || !hasArabic(c.title) ? null : c.keywords_en || null,
+        title_keywords: c.title_en || !isForeign(c.title) ? null : c.keywords_en || null,
         reference_number: c.reference || c.id,
         reference_no: c.reference || c.id,
         organization: c.buyer || '',
@@ -769,9 +903,9 @@ async function sourceInfo({ fresh = false, offline = false } = {}) {
         id: 'mideast',
         short_name: 'Middle East',
         adapter: 'middleeast',
-        name: 'Middle East portals (Etimad, Monaqasat, Bahrain, UAE, Oman, CAPT Kuwait)',
+        name: 'Middle East portals (Etimad, Monaqasat, Bahrain, UAE, Oman, Jordan, Israel, CAPT Kuwait)',
         type: 'live',
-        base_url: 'tenders.etimad.sa · monaqasat.mof.gov.qa · tenderboard.gov.bh · mof.gov.ae · etendering.tenderboard.gov.om · capt.gov.kw',
+        base_url: 'tenders.etimad.sa · monaqasat.mof.gov.qa · tenderboard.gov.bh · mof.gov.ae · etendering.tenderboard.gov.om · joneps.gov.jo · mr.gov.il · capt.gov.kw',
         website: PORTALS.etimad.website,
         open_path: `/tenders?country=${encodeURIComponent(REGION)}`,
         region_label: 'Middle East',
