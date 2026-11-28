@@ -765,22 +765,71 @@ const allItems = () => Object.values(state).flatMap((s) => [...s.items.values()]
 
 // Country words people type in the search or City box ("saudi", "qatar", "ksa", "قطر" …)
 const COUNTRY_WORDS = {
-    'Saudi Arabia': ['saudi arabia', 'saudi', 'ksa', 'السعودية'],
-    Kuwait: ['kuwait', 'الكويت'],
-    Qatar: ['qatar', 'قطر'],
-    Bahrain: ['bahrain', 'البحرين'],
-    'United Arab Emirates': ['united arab emirates', 'uae', 'emirates', 'الإمارات'],
-    Jordan: ['jordan', 'الأردن', 'الاردن'],
-    Israel: ['israel', 'ישראל'],
+    'Saudi Arabia': ['saudi arabia', 'saudi', 'saudia', 'ksa', 'السعودية'],
+    Kuwait: ['kuwait', 'kuwet', 'kuwayt', 'الكويت'],
+    Qatar: ['qatar', 'katar', 'qater', 'قطر'],
+    Bahrain: ['bahrain', 'baharain', 'bahrein', 'behrain', 'البحرين'],
+    'United Arab Emirates': ['united arab emirates', 'uae', 'u.a.e', 'emirates', 'الإمارات'],
+    Jordan: ['jordan', 'jorden', 'jordon', 'الأردن', 'الاردن'],
+    Israel: ['israel', 'isreal', 'israil', 'ישראל'],
     Oman: ['oman', 'sultanate of oman'], // (not Arabic عمان: also Amman and "workers")
 };
-const COUNTRY_RX = Object.entries(COUNTRY_WORDS).map(([country, words]) => [country, new RegExp(`(^|[^\\p{L}])(${words.join('|')})(?=[^\\p{L}]|$)`, 'iu')]);
+// Main cities and ports → their country; the other spellings are looked for in the tender text
+// (a city typed in the search or City box shows that country's tenders, the ones naming the
+// city first — titles are mostly Arabic / Hebrew, so the city's own spellings are included).
+const CITY_WORDS = {
+    'Saudi Arabia': [['riyadh', 'riyad', 'الرياض'], ['jeddah', 'jedda', 'jiddah', 'جدة', 'جده'], ['dammam', 'الدمام'], ['mecca', 'makkah', 'مكة'],
+        ['medina', 'madinah', 'المدينة'], ['jubail', 'الجبيل'], ['yanbu', 'ينبع'], ['jazan', 'jizan', 'جازان'], ['khobar', 'الخبر'], ['neom', 'نيوم'], ['tabuk', 'تبوك'], ['ras al-khair', 'ras al khair', 'رأس الخير']],
+    Kuwait: [['kuwait city', 'مدينة الكويت'], ['shuwaikh', 'الشويخ'], ['shuaiba', 'الشعيبة'], ['subiya', 'الصبية'], ['doha port']],
+    Qatar: [['doha', 'الدوحة'], ['hamad port', 'ميناء حمد'], ['ras laffan', 'راس لفان', 'رأس لفان'], ['mesaieed', 'مسيعيد'], ['lusail', 'لوسيل'], ['al khor', 'الخور']],
+    Bahrain: [['manama', 'المنامة'], ['muharraq', 'المحرق'], ['sitra', 'سترة'], ['khalifa bin salman port', 'ميناء خليفة'], ['mina salman', 'ميناء سلمان']],
+    'United Arab Emirates': [['abu dhabi', 'أبوظبي', 'أبو ظبي'], ['dubai', 'دبي'], ['sharjah', 'الشارقة'], ['ajman', 'عجمان'], ['fujairah', 'الفجيرة'], ['ras al khaimah', 'رأس الخيمة'], ['umm al quwain', 'أم القيوين']],
+    Oman: [['muscat', 'مسقط'], ['sohar', 'صحار'], ['duqm', 'الدقم'], ['salalah', 'صلالة'], ['suwaiq', 'السويق'], ['nizwa', 'نزوى']],
+    Jordan: [['amman', 'عمان', 'عمّان'], ['aqaba', 'العقبة'], ['irbid', 'اربد', 'إربد'], ['zarqa', 'الزرقاء'], ['madaba', 'مادبا'], ['mafraq', 'المفرق']],
+    Israel: [['tel aviv', 'תל אביב'], ['jerusalem', 'ירושלים'], ['haifa', 'חיפה'], ['ashdod', 'אשדוד'], ['eilat', 'אילת'], ['beersheba', 'beer sheva', 'באר שבע'], ['hadera', 'חדרה']],
+};
+const wordRx = (words) => new RegExp(`(^|[^\\p{L}])(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?=[^\\p{L}]|$)`, 'iu');
+const COUNTRY_RX = Object.entries(COUNTRY_WORDS).map(([country, words]) => [country, wordRx(words)]);
+const CITY_RX = Object.entries(CITY_WORDS).flatMap(([country, cities]) => cities.map((names) => ({ country, rx: wordRx([names[0]]), names })));
 
-/** { country, rest } when the text names one of the Middle East countries, else null. */
+/** Edit distance (small words only) — "jorden" / "qattar" still find the country. */
+function editDistance(a, b) {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        // two letters swapped ("bahrian", "kuwiat") count as one mistake
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+    return d[a.length][b.length];
+}
+const COUNTRY_NAMES = Object.keys(COUNTRY_WORDS).map((c) => [c, c.toLowerCase()]).concat([['Saudi Arabia', 'saudi'], ['Bahrain', 'bahrain']]);
+
+/**
+ * { country, rest, city } when the text names one of the Middle East countries or cities, else null.
+ * city: the spellings to look for in the tender text (when a city was named).
+ */
 function countryInText(text) {
     const s = String(text || '');
     for (const [country, rx] of COUNTRY_RX) {
-        if (rx.test(s)) return { country, rest: s.replace(rx, ' ').replace(/\s+/g, ' ').trim() };
+        if (rx.test(s)) return { country, rest: s.replace(rx, ' ').replace(/\s+/g, ' ').trim(), city: null };
+    }
+    for (const c of CITY_RX) {
+        if (c.rx.test(s)) return { country: c.country, rest: s.replace(c.rx, ' ').replace(/\s+/g, ' ').trim(), city: c.names };
+    }
+    // one wrong / missing / extra letter in a country name of 5+ letters ("jorden", "baharain",
+    // "qattar"). Not "oman": "woman" / "roman" are one letter away.
+    const words = s.split(/\s+/).filter(Boolean);
+    for (const w of words) {
+        const lw = w.toLowerCase();
+        if (lw.length < 4 || !/^[a-z]+$/.test(lw)) continue;
+        if (/^(woman|women|roman|brain|drain|train)$/.test(lw)) continue;
+        for (const [country, name] of COUNTRY_NAMES) {
+            if (name.includes(' ') || name.length < 5) continue;
+            if (editDistance(lw, name) <= 1) {
+                return { country, rest: words.filter((x) => x !== w).join(' '), city: null };
+            }
+        }
     }
     return null;
 }
@@ -798,22 +847,27 @@ function openNotices({ region, city, category, search } = {}) {
     let country = regionCountry(region);
     let q = (search || '').trim();
     // "qatar", "saudi port", "dredging bahrain" → that country (+ the other words as the search)
+    // A named city ("amman", "jeddah") picks its country; tenders mentioning the city come first
+    let cityNames = null;
     const inSearch = countryInText(q);
-    if (inSearch && (!country || country === inSearch.country)) { country = inSearch.country; q = inSearch.rest; }
-    // The City box: a country name picks the country; anything else is looked for in the text
+    if (inSearch && (!country || country === inSearch.country)) { country = inSearch.country; q = inSearch.rest; cityNames = inSearch.city; }
+    // The City box: a country or city name picks the country; anything else is looked for in the text
     let cityQ = (city || '').trim().toLowerCase();
     const inCity = countryInText(cityQ);
-    if (inCity && (!country || country === inCity.country)) { country = inCity.country; cityQ = inCity.rest; }
+    if (inCity && (!country || country === inCity.country)) { country = inCity.country; cityQ = inCity.rest; cityNames = inCity.city || cityNames; }
     // Arabic searches match as typed; English ones through the smart search (synonyms) on the
     // English glossary words of each title
     const matches = isForeign(q) ? (s) => s.includes(q.toLowerCase()) : require('../services/search.service').matcher(q);
     // Every open tender is listed (marine-sector ones first, see searchTenders), so the
     // "All Middle East" total is the sum of the countries
-    return allItems().filter((c) => (!c.deadline || c.deadline >= now)
+    const list = allItems().filter((c) => (!c.deadline || c.deadline >= now)
         && (!country || PORTALS[c.portal].country === country)
         && (!cityQ || c.search_text.includes(cityQ))
         && (!category || (category === 'Procurement' && /توريد|supply/i.test(c.title)) || c.categories.includes(category))
         && (!q || matches(c.search_text)));
+    // tenders that name the city (in any of its spellings) are sorted first in searchTenders
+    const cityHit = cityNames ? new Set(list.filter((c) => cityNames.some((n) => c.search_text.includes(n.toLowerCase()))).map((c) => c.id)) : null;
+    return Object.assign(list, { cityHit });
 }
 
 function toTender(c) {
@@ -861,8 +915,9 @@ function toTender(c) {
 async function searchTenders({ region, city, category, search, page = 1, pageSize = 20, sortBy } = {}) {
     await ready();
     const list = openNotices({ region, city, category, search });
-    // Marine-sector (priority) tenders first, then the rest
-    const pri = (a, b) => Number(b.is_priority) - Number(a.is_priority);
+    // Tenders naming the searched city first, then marine-sector (priority) ones, then the rest
+    const cityFirst = (a, b) => (list.cityHit ? Number(list.cityHit.has(b.id)) - Number(list.cityHit.has(a.id)) : 0);
+    const pri = (a, b) => cityFirst(a, b) || Number(b.is_priority) - Number(a.is_priority);
     if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') list.sort((a, b) => pri(a, b) || String(a.deadline).localeCompare(String(b.deadline)));
     else list.sort((a, b) => pri(a, b) || String(b.date).localeCompare(String(a.date)));
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
