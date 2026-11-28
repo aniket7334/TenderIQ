@@ -72,6 +72,8 @@ async function http(health, config) {
             return await httpOnce(health, config);
         }
         catch (err) {
+            // "too many requests": slow down and try again
+            if (/HTTP 429/.test(err.message) && attempt < 4) { await wait(30000 * attempt); continue; }
             // network errors and server errors: try again (the portals are slow and sometimes drop)
             if (attempt >= 3 || /HTTP 4\d\d|Cloudflare/.test(err.message)) throw err;
             await wait(5000 * attempt);
@@ -116,11 +118,23 @@ const PORTALS = {
         lang: 'Arabic',
         currency: 'SAR',
         coverage: 'searched by port / marine / dredging keywords',
-        async load(health) {
+        // onPartial(list): called after each keyword, so the first load shows tenders as they come
+        async load(health, onPartial) {
             const API = 'https://tenders.etimad.sa/Tender/AllSupplierTendersForVisitorAsync';
             const items = new Map();
             const now = Date.now();
-            for (const term of ETIMAD_TERMS) {
+            // One search at a time: Etimad answers HTTP 429 (too many requests) to parallel searches.
+            // A whole load takes several minutes; onPartial shows the tenders found so far.
+            let failed = 0;
+            let lastError = null;
+            const worker = async () => {
+                for (const term of ETIMAD_TERMS) {
+                    try { await searchTerm(term); }
+                    catch (err) { failed++; lastError = err; console.warn(`[Middle East] Etimad "${term}": ${err.message}`); }
+                    onPartial?.([...items.values()]);
+                }
+            };
+            const searchTerm = async (term) => {
                 for (let page = 1; page <= 3; page++) { // visitors get "unexpected error" from page 4
                     const res = await http(health, {
                         url: API, params: { PageSize: 24, PublishDateId: 5, PageNumber: page, MultipleSearch: term },
@@ -152,10 +166,13 @@ const PORTALS = {
                         });
                     }
                     if (rows.length < 24) break;
-                    await wait(1200);
+                    await wait(1000);
                 }
-                await wait(1200);
-            }
+                await wait(1000);
+            };
+            await worker();
+            // a few keywords failing still gives a useful list; most failing means the portal isn't working
+            if (failed > ETIMAD_TERMS.length / 2) throw lastError;
             return [...items.values()];
         },
     },
@@ -347,7 +364,12 @@ async function syncPortal(key) {
     st.loading = (async () => {
         const p = PORTALS[key];
         try {
-            const list = await p.load(st.health);
+            // First load after a start: show tenders while the rest are still being read
+            const onPartial = (partial) => {
+                if (st.last_sync_at) return; // a reload keeps showing the previous full list instead
+                for (const c of partial) if (!st.items.has(c.id)) { c.title_en = null; classify(c); st.items.set(c.id, c); }
+            };
+            const list = await p.load(st.health, onPartial);
             const translated = await translateTitles(list.filter((c) => hasArabic(c.title)).map((c) => ({ key: `me-title-${c.id}`, text: c.title })));
             st.items.clear();
             for (const c of list) {
@@ -377,8 +399,12 @@ async function syncPortal(key) {
 let syncing = null;
 function sync() {
     if (!syncing) {
-        // quickest first (Etimad's keyword searches take several minutes)
-        syncing = (async () => { for (const k of ['monaqasat', 'bahrain', 'capt', 'etimad']) await syncPortal(k); })().finally(() => { syncing = null; });
+        // Etimad (the slowest — keyword searches) runs alongside the other three, which go one
+        // after another; each portal is a different site, so this doesn't load any one of them more
+        syncing = Promise.all([
+            syncPortal('etimad'),
+            (async () => { for (const k of ['monaqasat', 'bahrain', 'capt']) await syncPortal(k); })(),
+        ]).finally(() => { syncing = null; });
     }
     return syncing;
 }
@@ -400,7 +426,9 @@ function setSyncMinutes(minutes) {
     if (timer) { stopSync(); warmUp(); }
 }
 
-const anyLoaded = () => Object.values(state).some((s) => s.last_sync_at);
+const anyLoaded = () => Object.values(state).some((s) => s.last_sync_at || s.items.size);
+/** Countries whose first load is still running (shown on the Tenders page). */
+const stillLoading = () => Object.entries(state).filter(([, s]) => !s.last_sync_at && s.loading).map(([k]) => PORTALS[k].country);
 async function ready(waitMs = 25000) {
     if (anyLoaded()) return;
     await Promise.race([sync(), wait(waitMs)]);
@@ -486,6 +514,8 @@ async function searchTenders({ region, city, category, search, page = 1, pageSiz
         total_pages: Math.max(1, Math.ceil(list.length / size)),
         live_source: 'Middle East',
         synced_at: synced[0] || null,
+        // e.g. ['Saudi Arabia']: first load after a server start still running — the list grows
+        loading_countries: stillLoading(),
         default_sectors: !category,
     };
 }
@@ -500,7 +530,7 @@ function countries() {
             label: `${p.country} (${p.name.replace(/ \(.*\)$/, '')})`,
             open: items.length,
             priority: items.filter((c) => c.is_priority).length,
-            status: st.last_sync_at ? 'ok' : st.health.last_error ? 'not working' : 'loading',
+            status: st.last_sync_at ? 'ok' : st.loading ? 'loading' : st.health.last_error ? 'not working' : 'loading',
         };
     });
 }
@@ -596,7 +626,7 @@ async function sourceInfo({ fresh = false, offline = false } = {}) {
         website: PORTALS.etimad.website,
         open_path: `/tenders?country=${encodeURIComponent(REGION)}`,
         region_label: 'Middle East',
-        coverage: Object.entries(PORTALS).map(([k, p]) => `${p.country}: ${state[k].last_sync_at ? `${state[k].items.size} open` : state[k].health.last_error ? 'not working' : 'loading'}`).join(' · '),
+        coverage: Object.entries(PORTALS).map(([k, p]) => `${p.country}: ${state[k].last_sync_at ? `${state[k].items.size} open` : state[k].loading ? `loading (${state[k].items.size} so far)` : state[k].health.last_error ? 'not working' : 'loading'}`).join(' · '),
         storage: `Not stored — kept in server memory, reloaded every ${SYNC_MS / 60000} minutes`,
         api_key: 'Not needed',
         status: ok ? (failing.length ? 'degraded' : 'online') : Object.values(state).some((s) => s.loading) ? 'loading' : 'unreachable',

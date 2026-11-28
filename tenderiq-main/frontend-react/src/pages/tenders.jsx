@@ -347,7 +347,7 @@ function TendersPageContent() {
 
       const res = await api.get('/tenders', { params });
       setTenders(res.data.items);
-      setLiveInfo(res.data.live_source ? { source: res.data.live_source, defaultSectors: res.data.default_sectors, syncedAt: res.data.synced_at, inactive: !!res.data.inactive, detail: res.data.detail } : null);
+      setLiveInfo(res.data.live_source ? { source: res.data.live_source, defaultSectors: res.data.default_sectors, syncedAt: res.data.synced_at, inactive: !!res.data.inactive, detail: res.data.detail, loadingCountries: res.data.loading_countries || [] } : null);
       setTotal(res.data.total);
       setSearchUnderstood(res.data.search_understood || null);
       setOpenTotal(typeof res.data.open_total === 'number' ? res.data.open_total : null);
@@ -397,10 +397,15 @@ function TendersPageContent() {
   useEffect(() => {
     seenLiveIds.current = null;
     if (!europeMode) return undefined;
-    const tick = () => document.visibilityState === 'visible' && fetchTenders(true);
+    const tick = () => {
+      if (document.visibilityState !== 'visible') return;
+      fetchTenders(true);
+      // Middle East portals still loading after a server start: keep the dropdown counts current too
+      if (meMode) fetchFacets();
+    };
     const timer = setInterval(tick, 60 * 1000);
     return () => clearInterval(timer);
-  }, [europeMode, fetchTenders]);
+  }, [europeMode, meMode, fetchTenders, fetchFacets]);
   useEffect(() => {
     if (!europeMode || !liveInfo) return;
     const ids = new Set(tenders.map((t) => t.id));
@@ -780,7 +785,7 @@ function TendersPageContent() {
                 </option>
                 {meCountries.map((c) => (
                   <option key={c.value} value={c.value}>
-                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? 'loading…' : `${c.open} open`})
+                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…') : `${c.open} open`})
                   </option>
                 ))}
               </optgroup>
@@ -917,6 +922,12 @@ function TendersPageContent() {
         </div>
       </div>
 
+      {europeMode && liveInfo?.loadingCountries?.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          Still loading {liveInfo.loadingCountries.join(', ')} — the server reads these portals again after every restart (nothing is
+          stored), which takes a few minutes. Tenders appear here as they come in; the list refreshes by itself.
+        </div>
+      )}
       {europeMode && liveInfo?.inactive && (
         <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700">{liveInfo.detail}</div>
       )}
