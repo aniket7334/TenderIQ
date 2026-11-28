@@ -55,7 +55,10 @@ router.use((req, res, next) => {
 // GET / - List tenders
 router.get('/', auth_1.authenticate, async (req, res) => {
     // Region "Europe" or a European country → live from TED, nothing stored
-    const entry = live.entryForRegion(req.query.country);
+    // No region picked but the search names a Middle East country ("qatar", "saudi port") →
+    // the live Middle East list (those tenders are not in the database)
+    const region = req.query.country || (req.query.search && live.middleeast.countryInText(req.query.search) ? live.middleeast.REGION : undefined);
+    const entry = live.entryForRegion(region);
     if (entry && !entry.active) {
         // Source switched off in Admin → Sources
         return res.json({ items: [], total: 0, page: 1, page_size: 20, total_pages: 1, live_source: entry.id, inactive: true,
@@ -65,7 +68,7 @@ router.get('/', auth_1.authenticate, async (req, res) => {
     if (liveSource) {
         try {
             return res.json(await liveSource.searchTenders({
-                region: req.query.country,
+                region,
                 city: req.query.city,
                 category: req.query.category,
                 search: req.query.search,

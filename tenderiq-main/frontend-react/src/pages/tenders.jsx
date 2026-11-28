@@ -22,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import api from '@/lib/api';
-import { ALL_COUNTRIES, EUROPE, EUROPE_COUNTRY_NAMES, UK, UK_NATIONS, isUkRegion, isLiveRegion, WORLD_BANK, isWorldBankRegion, MIDDLE_EAST, isMiddleEastRegion } from '@/lib/countries';
+import { ALL_COUNTRIES, EUROPE, EUROPE_COUNTRY_NAMES, UK, UK_NATIONS, isUkRegion, isLiveRegion, WORLD_BANK, isWorldBankRegion, MIDDLE_EAST, isMiddleEastRegion, MIDDLE_EAST_COUNTRY_NAMES } from '@/lib/countries';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useLiveTenders } from '@/hooks/useLiveTenders';
@@ -792,7 +792,7 @@ function TendersPageContent() {
               )}
               {/* No "United Nations" option: UNGM (where UN agencies publish) blocks automated access */}
               <optgroup label="All countries">
-                {ALL_COUNTRIES.filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && c.value !== UK).map((opt) => (
+                {ALL_COUNTRIES.filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.value) && c.value !== UK).map((opt) => (
                   <option key={opt.code} value={opt.value}>
                     {opt.flag} {opt.label}
                   </option>
@@ -922,6 +922,13 @@ function TendersPageContent() {
         </div>
       </div>
 
+      {!europeMode && liveInfo?.source === 'Middle East' && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          Your search names a Middle East country, so these are <span className="font-medium">live Middle East tenders</span>{' '}
+          (Saudi Arabia, Qatar, Bahrain, UAE, Oman) — they are not stored with the Indian tenders. Pick a country under
+          "Middle East" in Region to browse all of them.
+        </div>
+      )}
       {europeMode && liveInfo?.loadingCountries?.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           Still loading {liveInfo.loadingCountries.join(', ')} — the server reads these portals again after every restart (nothing is
@@ -938,7 +945,7 @@ function TendersPageContent() {
             {meMode ? (
               <>
                 <span className="font-medium text-gray-900">Live from Middle East government portals</span> — Etimad (Saudi
-                Arabia), Monaqasat (Qatar), Bahrain Tender Board and CAPT (Kuwait); open tenders only, nothing is stored. Arabic
+                Arabia), Monaqasat (Qatar), Bahrain Tender Board, UAE Ministry of Finance, Oman Tender Board and CAPT (Kuwait); open tenders only, nothing is stored. Arabic
                 titles are matched to your categories through English keywords (titles translated when available). Bidding needs
                 registration on each portal.{' '}
               </>
@@ -959,7 +966,7 @@ function TendersPageContent() {
                 calls for tender only, nothing is stored.{' '}
               </>
             )}
-            {(!selectedCategory) && 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. '}
+            {(!selectedCategory) && (meMode ? 'Showing every open tender, dredging / marine / pipeline / shipping ones first — pick a Sector to narrow it. ' : 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. ')}
             Open a tender for its documents and how to apply.
           </p>
         </div>

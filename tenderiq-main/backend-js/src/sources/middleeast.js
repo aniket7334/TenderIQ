@@ -36,14 +36,16 @@ let SYNC_MS = 60 * 60 * 1000;
 const PRIORITY_GROUP_CATS = new Set(['Dredging', 'Port', 'Jetty', 'Wharf', 'Breakwater', 'Harbour', 'Berth', 'Dock', 'Maritime',
     'Coastal', 'Waterway', 'Navigation', 'Lighthouse', 'Pipeline', 'Shipping', 'Cargo', 'Vessel', 'Tugboat', 'Shipbuilding', 'Ship Repair']);
 
-const isMiddleEastRegion = (v) => v === REGION || String(v || '').startsWith(COUNTRY_PREFIX);
+// "Middle East", "Middle East: Qatar", and the plain country names from the full country list
+const ME_COUNTRIES = ['Saudi Arabia', 'Kuwait', 'Qatar', 'Bahrain', 'United Arab Emirates', 'UAE', 'Oman'];
+const isMiddleEastRegion = (v) => v === REGION || String(v || '').startsWith(COUNTRY_PREFIX) || ME_COUNTRIES.includes(v);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clean = (s) => String(s || '').replace(/[ \s]+/g, ' ').trim();
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
 
 /** Gulf time (UTC+3) date parts → ISO */
-function gulf(y, m, d, hh = 23, mm = 59) {
-    const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00+03:00`;
+function gulf(y, m, d, hh = 23, mm = 59, tz = '+03:00') {
+    const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00${tz}`;
     const t = new Date(iso);
     return Number.isNaN(t.getTime()) ? null : t.toISOString();
 }
@@ -57,9 +59,17 @@ function monthDate(text) {
     return null;
 }
 /** "09/12/2026" → ISO */
-function dmy(text, hh, mm) {
-    const m = clean(text).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-    return m ? gulf(m[3], m[2], m[1], hh, mm) : null;
+function dmy(text, hh, mm, tz) {
+    const m = clean(text).match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+    return m ? gulf(m[3], m[2], m[1], hh, mm, tz) : null;
+}
+/** "22/12/2026 10:00:00 AM" → ISO in that time zone */
+function dmyTime(text, tz) {
+    const m = clean(text).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?/i);
+    if (!m) return dmy(text, 23, 59, tz);
+    let h = Number(m[4]);
+    if (m[6]) { const pm = m[6].toUpperCase() === 'PM'; if (h === 12) h = pm ? 12 : 0; else if (pm) h += 12; }
+    return gulf(m[3], m[2], m[1], h, m[5], tz);
 }
 // Monaqasat: some of its servers leave the DigiCert intermediate out of the chain → supply it
 const QATAR_AGENT = new https.Agent({ ca: [...tls.rootCertificates, require('../scrapers/certs/digicertGlobalG2Intermediate')], keepAlive: true });
@@ -337,6 +347,106 @@ const PORTALS = {
             return [...items.values()];
         },
     },
+
+    uae: {
+        country: 'United Arab Emirates',
+        name: 'UAE Ministry of Finance',
+        website: 'https://mof.gov.ae/en/public-finance/government-procurement/current-business-opportunities/',
+        lang: 'English',
+        currency: 'AED',
+        coverage: 'federal tenders (current business opportunities)',
+        async load(health) {
+            // One plain table of the federal government's current tenders (titles English or Arabic);
+            // each links to the Digital Procurement Platform (procurement.gov.ae), where bids are made
+            const res = await http(health, { url: this.website });
+            const $ = cheerio.load(res.data);
+            const items = [];
+            const now = Date.now();
+            $('table tr').each((_, tr) => {
+                const td = $(tr).find('td');
+                if (td.length < 5) return;
+                const ref = clean($(td[0]).text());
+                const title = clean($(td[2]).text());
+                if (!ref || !title) return;
+                const deadline = dmyTime($(td[4]).text(), '+04:00');
+                if (deadline && new Date(deadline).getTime() < now) return;
+                items.push({
+                    id: `uae-${ref.replace(/[^\w-]/g, '')}`,
+                    portal: 'uae',
+                    title,
+                    reference: `RFQ ${ref}`,
+                    buyer: clean($(td[1]).text()).replace(/\s*-\s*\([\d/]+\)\s*$/, '') || null,
+                    office: null,
+                    type: null,
+                    date: dmyTime($(td[3]).text(), '+04:00'),
+                    deadline,
+                    opening: null,
+                    fee: null,
+                    guarantee: null,
+                    link: $(td[5]).find('a').attr('href') || this.website,
+                });
+            });
+            return items;
+        },
+    },
+
+    oman: {
+        country: 'Oman',
+        name: 'Oman Tender Board',
+        website: 'https://etendering.tenderboard.gov.om/product/publicDash?viewFlag=NewTenders&CTRL_STRDIRECTION=LTR',
+        lang: 'English',
+        currency: 'OMR',
+        coverage: 'new tenders list',
+        async load(health, onPartial) {
+            // "New Tenders" list in English, ~52 rows a page (~41 pages; it also carries old, closed
+            // tenders — dropped). The cut-off title in the table is complete in each row's hidden
+            // "tendDesc" field. Search, filters and tender details need a hash the page script makes,
+            // so they are not used: links go to the list.
+            const items = new Map();
+            const now = Date.now();
+            let cookie = '';
+            const seenRows = new Set();
+            for (let page = 1; page <= 80; page++) {
+                const res = await http(health, { url: `${this.website}&pageNo=${page}`, headers: cookie ? { Cookie: cookie } : {} });
+                if (res.headers['set-cookie']) cookie = res.headers['set-cookie'].map((x) => x.split(';')[0]).join('; ');
+                const $ = cheerio.load(res.data);
+                let rows = 0;
+                $('table.display tbody tr').each((_, tr) => {
+                    const cells = $(tr).find('td').map((__, x) => clean($(x).text())).get();
+                    if (cells.length < 7 || !/^\d+\.$/.test(cells[0])) return;
+                    // past the last page the portal repeats it: only rows not seen before count
+                    if (seenRows.has(`${cells[0]}|${cells[1]}`)) return;
+                    seenRows.add(`${cells[0]}|${cells[1]}`);
+                    rows++;
+                    const ref = cells[1];
+                    const full = clean($(tr).find('input[id^="tendDesc"]').attr('value'));
+                    const title = full || cells[2].replace(/\.{3,}$/, '');
+                    const closing = (cells[6].match(/Bid Closing Date:\s*(\d{2}-\d{2}-\d{4})/) || [])[1];
+                    const deadline = closing ? dmy(closing, 23, 59, '+04:00') : null;
+                    if (!ref || !title || (deadline && new Date(deadline).getTime() < now)) return;
+                    items.set(ref, {
+                        id: `oman-${shortHash(ref)}`,
+                        portal: 'oman',
+                        title,
+                        reference: ref,
+                        buyer: cells[3] || null,
+                        office: null,
+                        type: [cells[5], cells[4].replace(/\s*\[.*\]\s*$/, '')].filter(Boolean).join(' · ') || null,
+                        date: null,
+                        deadline,
+                        opening: null,
+                        fee: num(cells[7]),
+                        guarantee: num(cells[8]),
+                        link: this.website,
+                    });
+                });
+                onPartial?.([...items.values()]); // first load: show each page as it comes
+                if (!rows) break;
+                await wait(1500);
+            }
+            return [...items.values()];
+        },
+    },
 };
 
 /* ------------------------------------------------------------------ */
@@ -403,7 +513,7 @@ function sync() {
         // after another; each portal is a different site, so this doesn't load any one of them more
         syncing = Promise.all([
             syncPortal('etimad'),
-            (async () => { for (const k of ['monaqasat', 'bahrain', 'capt']) await syncPortal(k); })(),
+            (async () => { for (const k of ['uae', 'monaqasat', 'bahrain', 'oman', 'capt']) await syncPortal(k); })(),
         ]).finally(() => { syncing = null; });
     }
     return syncing;
@@ -441,18 +551,54 @@ const allItems = () => Object.values(state).flatMap((s) => [...s.items.values()]
 /*  Filtering + mapping                                                */
 /* ------------------------------------------------------------------ */
 
+// Country words people type in the search or City box ("saudi", "qatar", "ksa", "قطر" …)
+const COUNTRY_WORDS = {
+    'Saudi Arabia': ['saudi arabia', 'saudi', 'ksa', 'السعودية'],
+    Kuwait: ['kuwait', 'الكويت'],
+    Qatar: ['qatar', 'قطر'],
+    Bahrain: ['bahrain', 'البحرين'],
+    'United Arab Emirates': ['united arab emirates', 'uae', 'emirates', 'الإمارات'],
+    Oman: ['oman', 'sultanate of oman'], // (not Arabic عمان: also Amman and "workers")
+};
+const COUNTRY_RX = Object.entries(COUNTRY_WORDS).map(([country, words]) => [country, new RegExp(`(^|[^\\p{L}])(${words.join('|')})(?=[^\\p{L}]|$)`, 'iu')]);
+
+/** { country, rest } when the text names one of the Middle East countries, else null. */
+function countryInText(text) {
+    const s = String(text || '');
+    for (const [country, rx] of COUNTRY_RX) {
+        if (rx.test(s)) return { country, rest: s.replace(rx, ' ').replace(/\s+/g, ' ').trim() };
+    }
+    return null;
+}
+
+/** Country of a Region value: "Middle East: Qatar" or plain "Qatar" (the country list). */
+function regionCountry(region) {
+    const r = String(region || '');
+    if (r.startsWith(COUNTRY_PREFIX)) return r.slice(COUNTRY_PREFIX.length);
+    if (Object.keys(COUNTRY_WORDS).includes(r)) return r;
+    return r === 'UAE' ? 'United Arab Emirates' : null;
+}
+
 function openNotices({ region, city, category, search } = {}) {
     const now = new Date().toISOString();
-    const country = String(region || '').startsWith(COUNTRY_PREFIX) ? region.slice(COUNTRY_PREFIX.length) : null;
-    const q = (search || '').trim();
+    let country = regionCountry(region);
+    let q = (search || '').trim();
+    // "qatar", "saudi port", "dredging bahrain" → that country (+ the other words as the search)
+    const inSearch = countryInText(q);
+    if (inSearch && (!country || country === inSearch.country)) { country = inSearch.country; q = inSearch.rest; }
+    // The City box: a country name picks the country; anything else is looked for in the text
+    let cityQ = (city || '').trim().toLowerCase();
+    const inCity = countryInText(cityQ);
+    if (inCity && (!country || country === inCity.country)) { country = inCity.country; cityQ = inCity.rest; }
     // Arabic searches match as typed; English ones through the smart search (synonyms) on the
     // English glossary words of each title
     const matches = hasArabic(q) ? (s) => s.includes(q.toLowerCase()) : require('../services/search.service').matcher(q);
-    const cityQ = (city || '').trim().toLowerCase();
+    // Every open tender is listed (marine-sector ones first, see searchTenders), so the
+    // "All Middle East" total is the sum of the countries
     return allItems().filter((c) => (!c.deadline || c.deadline >= now)
         && (!country || PORTALS[c.portal].country === country)
         && (!cityQ || c.search_text.includes(cityQ))
-        && (category ? (category === 'Procurement' && /توريد|supply/i.test(c.title)) || c.categories.includes(category) : (q ? true : c.is_priority))
+        && (!category || (category === 'Procurement' && /توريد|supply/i.test(c.title)) || c.categories.includes(category))
         && (!q || matches(c.search_text)));
 }
 
@@ -501,8 +647,10 @@ function toTender(c) {
 async function searchTenders({ region, city, category, search, page = 1, pageSize = 20, sortBy } = {}) {
     await ready();
     const list = openNotices({ region, city, category, search });
-    if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') list.sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)));
-    else list.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    // Marine-sector (priority) tenders first, then the rest
+    const pri = (a, b) => Number(b.is_priority) - Number(a.is_priority);
+    if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') list.sort((a, b) => pri(a, b) || String(a.deadline).localeCompare(String(b.deadline)));
+    else list.sort((a, b) => pri(a, b) || String(b.date).localeCompare(String(a.date)));
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
     const pageNo = Math.max(Number(page) || 1, 1);
     const synced = Object.values(state).map((s) => s.last_sync_at).filter(Boolean).sort();
@@ -516,7 +664,8 @@ async function searchTenders({ region, city, category, search, page = 1, pageSiz
         synced_at: synced[0] || null,
         // e.g. ['Saudi Arabia']: first load after a server start still running — the list grows
         loading_countries: stillLoading(),
-        default_sectors: !category,
+        default_sectors: false, // every open tender is listed, marine-sector ones first
+        priority_total: list.filter((c) => c.is_priority).length,
     };
 }
 
@@ -620,9 +769,9 @@ async function sourceInfo({ fresh = false, offline = false } = {}) {
         id: 'mideast',
         short_name: 'Middle East',
         adapter: 'middleeast',
-        name: 'Middle East portals (Etimad, CAPT Kuwait, Monaqasat, Bahrain Tender Board)',
+        name: 'Middle East portals (Etimad, Monaqasat, Bahrain, UAE, Oman, CAPT Kuwait)',
         type: 'live',
-        base_url: 'tenders.etimad.sa · capt.gov.kw · monaqasat.mof.gov.qa · tenderboard.gov.bh',
+        base_url: 'tenders.etimad.sa · monaqasat.mof.gov.qa · tenderboard.gov.bh · mof.gov.ae · etendering.tenderboard.gov.om · capt.gov.kw',
         website: PORTALS.etimad.website,
         open_path: `/tenders?country=${encodeURIComponent(REGION)}`,
         region_label: 'Middle East',
@@ -648,7 +797,7 @@ const status = async () => Object.fromEntries(Object.entries(state).map(([k, s])
 }]));
 
 module.exports = {
-    REGION, COUNTRY_PREFIX, isMiddleEastRegion, isLiveId: (id) => String(id || '').startsWith(ID_PREFIX),
+    REGION, COUNTRY_PREFIX, isMiddleEastRegion, countryInText, ME_COUNTRIES, isLiveId: (id) => String(id || '').startsWith(ID_PREFIX),
     warmUp, stopSync, setSyncMinutes, sync, syncPortal, searchTenders, getTender, getDocuments, countMiddleEast, countries, sourceInfo, status,
     PORTALS, state,
 };
