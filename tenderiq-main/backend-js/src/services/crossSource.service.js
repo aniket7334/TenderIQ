@@ -322,6 +322,10 @@ async function whereToApply(tender) {
             add({ source: `${name} — kppp.karnataka.gov.in`, role: 'apply', label: 'Bid on KPPP', url: 'https://kppp.karnataka.gov.in/portal/searchTender/live', id: ref || null,
                 how: 'Search this tender number in "Live Tenders" on the Karnataka Public Procurement Portal, then sign in as a bidder.' });
         }
+        else if (adapter === 'apeproc') {
+            add({ source: `${name} — tender.apeprocurement.gov.in`, role: 'apply', label: 'Bid on AP eProcurement', url: 'https://tender.apeprocurement.gov.in/', id: ref || null,
+                how: 'Open "Current Tenders → More…" on the AP eProcurement portal and search this tender (its Tender ID is in the details), then sign in as a contractor to bid.' });
+        }
         else if (adapter === 'gmb') {
             add({ source: 'Gujarat Maritime Board — nProcure', role: 'apply', label: 'Bid on nProcure', url: 'https://gmbtender.nprocure.com/', id: null,
                 how: "The board takes bids on its nProcure portal: find this tender in the board's list there, then sign in to bid." });

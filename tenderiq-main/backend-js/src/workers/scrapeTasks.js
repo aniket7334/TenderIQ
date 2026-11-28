@@ -482,6 +482,22 @@ const BUILT_IN_SOURCES = [
         config: { org: 'Infrastructure Development Ports And Inland Water Transport Department', deptIds: [43] },
     },
     {
+        // Andhra Pradesh Maritime Board ("PORT DEPARTMENT" on the portal) and the AP Inland
+        // Waterways Authority, plus clearly marine works of any AP department
+        migration: 'source_ap_eproc_2026_11',
+        name: 'Andhra Pradesh Maritime Board (AP eProcurement)',
+        base_url: 'https://tender.apeprocurement.gov.in',
+        adapter_type: 'apeproc',
+        scrape_interval_minutes: 60,
+        priority: 7,
+        config: {
+            org: 'Andhra Pradesh Maritime Board',
+            departments: ['PORT DEPARTMENT', 'Andhra Pradesh Inland Waterways Authority'],
+            buyers: [{ match: '^PORT DEPARTMENT', name: 'Andhra Pradesh Maritime Board' }],
+            marineFromAll: true,
+        },
+    },
+    {
         migration: 'source_gmb_2026_11',
         name: 'Gujarat Maritime Board',
         base_url: 'https://gmbports.org',
