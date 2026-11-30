@@ -1,0 +1,239 @@
+"use strict";
+/**
+ * European languages → English keywords, so national tenders (French, German, Dutch,
+ * Norwegian, Finnish, Polish titles) can be matched against the company keyword list
+ * (Admin → Keywords, all in English). Nothing is translated for display — these words only
+ * decide whether a tender matches and which sectors it shows under.
+ *
+ * Three kinds of entries:
+ *  - "word" entries are whole words ("port" is not "transport" or "portage").
+ *  - "start" entries start a word ("portow…", "hydrographi…").
+ *  - "part" entries may sit inside a longer word: German / Dutch / Norwegian / Finnish glue
+ *    words together ("Nassbaggerarbeiten", "kademuur", "sjøledning", "satamalaituri").
+ * A few phrases are removed first so they don't count ("Flughafen" / "luchthaven" /
+ * "lufthavn" = airport, not port; "Satamakatu" = a street name).
+ *
+ * Also: EU CPV codes → English words (every national portal gives CPV codes on most tenders;
+ * the code says more than the title).
+ */
+
+// [regex body, English words, kind]  kind: 'word' (starts a word) | 'part' (anywhere)
+const ENTRIES = [
+    /* ---------------- French ---------------- */
+    ['dragage|désenvasement|desenvasement|curage portuaire', 'dredging', 'word'],
+    ['ports?|portuaires?', 'port', 'word'],
+    ['quais?\\b', 'quay berth', 'word'],
+    ['pontons?|appontements?|jetées?|estacades?', 'jetty', 'word'],
+    ['digues?|brise-lames|épis|enrochements?', 'breakwater coastal protection', 'word'],
+    ['travaux maritimes|ouvrages? maritimes?|maritimes?', 'marine maritime', 'word'],
+    ['littoral|côtier|côtière|trait de côte|protection du littoral', 'coastal', 'word'],
+    ['voies? navigables?|écluses?|canal|canaux', 'waterway navigation', 'word'],
+    ['phares?', 'lighthouse', 'word'],
+    ['navires?|bateaux?|vedettes?|remorqueurs?', 'vessel', 'word'],
+    ['chantier naval|réparation navale', 'shipbuilding ship repair', 'word'],
+    ['émissaires?|emissaires?|prises? d.eau', 'outfall pipeline intake pipeline', 'word'],
+    ['canalisations?|conduites?|réseaux? d.eau|adduction', 'pipeline water supply', 'word'],
+    ['eau potable|alimentation en eau', 'water supply', 'word'],
+    ['assainissement|eaux usées', 'water supply', 'word'],
+    ['plomberie|sanitaires?', 'plumbing', 'word'],
+    ['pieux|pieu|fondations? profondes?|palplanches?', 'piling marine foundation', 'word'],
+    ['forage dirigé|forages? horizonta', 'hdd horizontal directional drilling', 'start'],
+    ['tunnels?|souterrain', 'tunnelling', 'word'],
+    ['ponts?|passerelles?|ouvrages? d.art', 'bridge', 'word'],
+    ['voirie|routes?|routières?|chaussées?', 'road', 'word'],
+    ['autoroutes?', 'highway', 'word'],
+    ['ferroviaires?|voies? ferrées?', 'railway', 'word'],
+    ['métro|tramway', 'metro', 'word'],
+    ['construction|constructions|travaux de construction|travaux de bâtiment|bâtiments?|réhabilitation|rénovation|extension|gros œuvre|gros-œuvre|génie civil|restructuration', 'construction building', 'word'],
+    ['bathymétri|hydrographi|levés? topo', 'hydrographic survey bathymetric survey', 'start'],
+    ['câbles? sous-marins?', 'subsea cable', 'word'],
+    ['tranchées?', 'trenching', 'word'],
+
+    /* ---------------- German ---------------- */
+    ['nassbagger|baggerung|baggergut|unterhaltungsbagger|baggerarbeiten|sedimentmanagement|entschlammung', 'dredging', 'part'],
+    ['hafen|häfen|hafenanlage', 'port', 'part'],
+    ['kaimauer|kaianlage|kaje|uferwand', 'quay', 'part'],
+    ['anleger|anlegestelle|steganlage|bootssteg|fähranleger|schiffsanleger', 'jetty', 'part'],
+    ['wellenbrecher|mole\\b|molen\\b|buhne', 'breakwater', 'part'],
+    ['küstenschutz|deich|deckwerk|uferschutz|uferbefestigung|ufersicherung|sturmflut', 'coastal protection', 'part'],
+    // (not "Wehr": inside Feuerwehr / Bundeswehr; a weir is "Wehranlage")
+    ['wasserbau|wasserstraße|wasserstrasse|schleuse|schifffahrt|binnenschiff|wehranlage|stauanlage', 'waterway navigation', 'part'],
+    ['spundwand|rammarbeiten|bohrpfahl|pfahlgründung|pfähle|gründungsarbeiten', 'piling marine foundation', 'part'],
+    ['rohrleitung|leitungsbau|pipeline|düker|druckleitung|transportleitung', 'pipeline', 'part'],
+    ['horizontalbohr|spülbohr|hdd-', 'hdd horizontal directional drilling', 'part'],
+    ['tunnel', 'tunnelling', 'part'],
+    ['brücke|brücken|überführung', 'bridge', 'part'],
+    ['straßenbau|fahrbahn|straßensanierung|straßenerneuerung|gehweg|radweg|verkehrsanlage', 'road', 'part'],
+    ['autobahn|bundesstraße|bundesstrasse', 'highway', 'part'],
+    ['eisenbahn|gleis|bahnstrecke|stellwerk|bahnübergang', 'railway', 'part'],
+    ['u-bahn|stadtbahn|straßenbahn', 'metro', 'part'],
+    ['neubau|umbau|sanierung|hochbau|tiefbau|gebäude|errichtung|erweiterung|rohbau|bauleistung|bauarbeiten', 'construction building', 'part'],
+    ['trinkwasser|wasserversorgung|wasserleitung|wasserwerk', 'water supply', 'part'],
+    ['sanitär|heizung, lüftung|sanitärinstallation', 'plumbing', 'part'],
+    ['schiff|schiffe|fahrgastschiff|fähre|barkasse|schute|klappschute', 'vessel', 'part'],
+    ['werft', 'shipbuilding ship repair', 'part'],
+    ['schlepper', 'tug tugboat', 'part'],
+    ['leuchtturm|seezeichen|tonnen', 'lighthouse navigation', 'part'],
+    ['peilung|hydrograph|echolot|vermessung', 'hydrographic survey', 'part'],
+    ['seekabel|offshore', 'subsea cable offshore', 'part'],
+    ['kabelgraben|grabenarbeiten', 'trenching cable trenching', 'part'],
+    ['baugrund|geotechni', 'marine geotechnical', 'part'],
+
+    /* ---------------- Dutch ---------------- */
+    // Dutch forms only: German "Bagger" alone is an excavator ("Baggerfahrer")
+    ['baggeren|baggerwerk|baggerwerkzaamheden|onderhoudsbagger|baggerspecie|baggerdepot', 'dredging', 'part'],
+    ['haven', 'port', 'part'],
+    ['kademuur|kaden\\b|kade\\b', 'quay', 'part'],
+    ['aanlegsteiger|aanlegplaats|ligplaats', 'jetty berth', 'part'],
+    ['golfbreker|strekdam', 'breakwater', 'part'],
+    ['kustverdediging|dijkversterking|dijk|oeverbescherming|oeververdediging|zandsuppletie', 'coastal protection', 'part'],
+    ['waterbouw|vaarweg|vaarwegen|sluis|sluizen|kanaal|watergang', 'waterway navigation', 'part'],
+    ['damwand|heiwerk|funderingspalen|palen\\b', 'piling', 'part'],
+    ['pijpleiding|persleiding|transportleiding|leidingwerk', 'pipeline', 'part'],
+    ['gestuurde boring', 'hdd horizontal directional drilling', 'part'],
+    ['brug|bruggen|viaduct', 'bridge', 'part'],
+    ['wegonderhoud|wegreconstructie|asfalt|verharding|rijbaan', 'road', 'part'],
+    ['snelweg|rijksweg', 'highway', 'part'],
+    ['spoor|spoorweg', 'railway', 'part'],
+    ['nieuwbouw|renovatie|gebouw|verbouw|bouwkundig|aanbouw', 'construction building', 'part'],
+    ['drinkwater|waterleiding', 'water supply', 'part'],
+    ['schip|schepen|vaartuig|veerboot|veerpont', 'vessel', 'part'],
+    ['scheepswerf|scheepsreparatie', 'shipbuilding ship repair', 'part'],
+    ['sleepboot', 'tug tugboat', 'part'],
+    ['vuurtoren|vuurtorens|betonning', 'lighthouse navigation', 'word'],
+
+    /* ---------------- Norwegian ---------------- */
+    ['mudring|mudre', 'dredging', 'part'],
+    ['havn|havne', 'port', 'part'],
+    ['kai\\b|kaier|kaien|kaifront|kaianlegg|kaikonstruksjon', 'quay', 'part'],
+    ['molo|bølgebryter', 'breakwater', 'part'],
+    ['brygge|flytebrygge|ferjekai|ferjeleie|tilleggskai', 'jetty berth', 'part'],
+    ['sjøarbeid|marin\\b|marine', 'marine', 'part'],
+    ['sjøledning|sjøledninger|undervannsledning', 'marine pipeline subsea pipeline', 'part'],
+    ['utslippsledning|utslipp', 'outfall pipeline', 'part'],
+    ['inntaksledning|sjøvannsinntak', 'intake pipeline cooling water intake', 'part'],
+    ['ledningsanlegg|vann- og avløp|vann og avløp|va-anlegg|vannledning', 'pipeline water supply', 'part'],
+    ['peling|peler\\b|spuntvegg|spunt', 'piling', 'part'],
+    ['tunnel', 'tunnelling', 'part'],
+    ['bru\\b|bruer|brua|broen|bro\\b', 'bridge', 'part'],
+    ['vegbygging|veianlegg|veganlegg|fylkesveg|riksveg|asfalt|gang- og sykkelveg', 'road', 'part'],
+    ['jernbane|sporveg|banenor', 'railway', 'part'],
+    ['nybygg|ombygging|rehabilitering|totalentreprise|byggearbeid|tilbygg', 'construction building', 'part'],
+    ['vannforsyning|vannverk', 'water supply', 'part'],
+    // whole words: "Båtsfjord" is a town, "Vikingskipet" a stadium
+    ['fartøy|fartøyer|fartøyet|båt|båter|båten|skip|skipet|skipene|ferje|ferjer|ferjen|arbeidsbåt|redningsbåt', 'vessel', 'word'],
+    ['verft', 'shipbuilding ship repair', 'part'],
+    ['slepebåt', 'tug tugboat', 'part'],
+    ['fyr\\b|fyrlykt|navigasjonsinnretning', 'lighthouse navigation', 'part'],
+    ['kystverket|farled|farvann', 'navigation waterway', 'part'],
+    ['sjøkabel', 'subsea cable', 'part'],
+    ['dybdemåling|sjømåling|hydrograf', 'hydrographic survey', 'part'],
+
+    /* ---------------- Finnish ---------------- */
+    ['ruoppa|ruoppaus', 'dredging', 'part'],
+    ['satama', 'port', 'part'],
+    ['laituri|laiturin|laiturit', 'quay jetty', 'part'],
+    ['aallonmurtaja', 'breakwater', 'part'],
+    ['rantarakenne|rantamuuri|rantojen|eroosiosuojaus', 'coastal protection', 'part'],
+    // (not "kanava": also a TV / communication channel; not "väylä" alone: "pyöräilyväylä" is a cycle path)
+    ['vesiväylä|väylänhoito|meriväylä|kanavan ruoppaus|sulun|sulkuportti', 'waterway navigation', 'part'],
+    ['paalutus|paalu', 'piling', 'part'],
+    ['putkisto|putkilinja|siirtoviemäri|siirtolinja|vesijohto|runkolinja', 'pipeline', 'part'],
+    ['vesihuolto|talousvesi|vedenotto', 'water supply', 'part'],
+    ['tunneli', 'tunnelling', 'part'],
+    ['silta|sillan|siltojen', 'bridge', 'part'],
+    ['katu|kadun|päällyste|tiesuunnitel|tieosuu|kevyen liikenteen', 'road', 'part'],
+    ['moottoritie|valtatie', 'highway', 'part'],
+    ['rautatie|ratapiha|raide|raitiotie', 'railway', 'part'],
+    ['uudisrakennus|peruskorjaus|saneeraus|rakennusurakka|rakentaminen|laajennus', 'construction building', 'part'],
+    ['putkiurakka|lvi-', 'plumbing', 'part'],
+    // whole words only: "alus" is inside "alustava" (preliminary) and "alusta" (platform)
+    ['alus|aluksen|alukset|aluksia|laiva|laivan|laivat|lautta|lautan|vene|veneen|veneet', 'vessel', 'word'],
+    ['telakka', 'shipbuilding ship repair', 'part'],
+    ['hinaaja', 'tug tugboat', 'part'],
+    ['majakka|turvalaite', 'lighthouse navigation', 'part'],
+    ['merikaapeli', 'subsea cable', 'part'],
+    ['luotaus|syvyysmittaus|hydrografi', 'hydrographic survey', 'part'],
+
+    /* ---------------- Polish (words keep their start, endings change: "start") ---------------- */
+    ['pogłębian|bagrowan|odmulan', 'dredging desilting', 'start'],
+    ['portu|port|porty|portach|porcie', 'port', 'word'],
+    ['portow', 'port', 'start'],
+    ['nabrzeż', 'quay', 'start'],
+    ['falochron|ostrog', 'breakwater', 'start'],
+    ['pomost|pirs|molo\\b|przystań|przystani', 'jetty', 'start'],
+    ['umocnien|ochrona brzegu|ochrony brzegu|wybrzeż|opaska brzegowa', 'coastal protection', 'start'],
+    // (not "morsk" alone: "Uniwersytet Morski" / "Morski Instytut" are names, not marine works)
+    ['hydrotechniczn|budowli morskich|robót morskich|infrastruktury morskiej|portu morskiego|portów morskich|brzegu morskiego', 'marine maritime', 'start'],
+    ['śródlądow|droga wodna|drogi wodnej|tor wodny|toru wodnego|śluza|śluzy|kanał', 'waterway navigation', 'start'],
+    ['palowan|pale fundament|ścianka szczelna|ścianki szczelnej', 'piling', 'start'],
+    ['rurociąg|przewód tłoczny|magistral', 'pipeline', 'start'],
+    ['wodociąg|sieci wodociągow|stacji uzdatniania|ujęcie wody|ujęcia wody', 'water supply', 'start'],
+    ['kanalizac', 'water supply', 'start'],
+    // directional drilling only (not core drilling "przewierty rdzeniowe")
+    ['przewiert sterowan|przewiertem sterowanym|przewiertu sterowanego|przewiertem horyzontaln|wiercenie kierunkow', 'hdd horizontal directional drilling', 'start'],
+    // whole words: "zmywarka tunelowa" is a dishwasher
+    ['tunel|tunelu|tunele|tunelów|tunelem|tunelach', 'tunnelling', 'word'],
+    ['most\\b|mostu|mostów|wiadukt|kładk', 'bridge', 'start'],
+    ['drog|ulic|jezdni|nawierzchni', 'road', 'start'],
+    ['autostrad|ekspresow', 'highway', 'start'],
+    ['kolej|torowisk|tramwaj', 'railway', 'start'],
+    ['metra\\b|metro\\b', 'metro', 'start'],
+    ['budow|przebudow|rozbudow|remont|termomodernizac|modernizac', 'construction building', 'start'],
+    ['instalacji wod-kan|instalacja sanitarn|instalacji sanitarn', 'plumbing', 'start'],
+    ['statek|statku|jednostk[ai] pływając', 'vessel', 'start'],
+    ['stoczni', 'shipbuilding ship repair', 'start'],
+    ['holownik', 'tug tugboat', 'start'],
+    ['latarni|oznakowania nawigac', 'lighthouse navigation', 'start'],
+    ['hydrograf|batymetr|sondaż', 'hydrographic survey', 'start'],
+    ['kabla podmorsk|kabel podmorski', 'subsea cable', 'start'],
+];
+
+// Removed before matching: airports / street names that contain a "port" word
+// (and city names ending in -haven / -hafen: Bremerhaven, Ludwigshafen … say nothing about the work)
+const REMOVE = /flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
+
+const RX = ENTRIES.map(([body, en, kind]) => [
+    kind === 'word' ? new RegExp(`(^|[^\\p{L}])(${body})(?![\\p{L}])`, 'iu')
+        : kind === 'start' ? new RegExp(`(^|[^\\p{L}])(${body})`, 'iu')
+            : new RegExp(`(${body})`, 'iu'),
+    en,
+]);
+
+// CPV code (start of the code) → English words. Longest prefixes are checked first.
+const CPV_WORDS = [
+    ['45252124', 'dredging'], ['4524131', 'quay'], ['4524132', 'quay'], ['452413', 'jetty'], ['452414', 'dock'], ['452415', 'wharf'],
+    ['45241', 'port harbour'], ['45242', 'marine'], ['45243', 'coastal protection breakwater'], ['45244', 'marine maritime'],
+    ['45245', 'dredging'], ['45246', 'waterway coastal protection'], ['45247', 'waterway'], ['45248', 'marine'], ['45240', 'marine waterway'],
+    ['452311', 'pipeline'], ['452312', 'pipeline'], ['452313', 'pipeline water supply'], ['45231', 'pipeline'],
+    ['45232', 'pipeline water supply'], ['452212', 'tunnelling'], ['45221', 'bridge'], ['45233', 'road'], ['4523311', 'highway'],
+    ['45234', 'railway'], ['452341', 'railway'], ['4523412', 'metro'], ['4526221', 'piling'], ['452622', 'piling marine foundation'],
+    ['45332', 'plumbing'], ['45330', 'plumbing'], ['45210', 'building'], ['45220', 'infrastructure'], ['45200', 'construction'],
+    ['45000', 'construction'], ['45', 'construction'], ['65100', 'water supply'], ['34500', 'vessel'], ['34510', 'vessel'],
+    ['34520', 'vessel'], ['34512', 'vessel'], ['34513', 'tug tugboat'], ['50240', 'ship repair'], ['63720', 'shipping port'],
+    ['63724', 'navigation'], ['63721', 'port'], ['63726', 'shipping'], ['60600', 'shipping'], ['71353', 'hydrographic survey'],
+    ['713322', 'marine geotechnical'], ['71351', 'marine geotechnical'], ['3452', 'vessel'], ['35513', 'vessel'],
+];
+CPV_WORDS.sort((a, b) => b[0].length - a[0].length);
+
+/** English words for CPV codes ("45241000-1", "45252124"). */
+function cpvWords(codes) {
+    const out = new Set();
+    for (const raw of codes || []) {
+        const code = String(raw || '').replace(/\D/g, '');
+        if (!code) continue;
+        const hit = CPV_WORDS.find(([prefix]) => code.startsWith(prefix));
+        if (hit) hit[1].split(' ').forEach((w) => out.add(w));
+    }
+    return [...out].join(' ');
+}
+
+/** English keywords for a European-language text. */
+function europeKeywords(text) {
+    const s = String(text || '').replace(REMOVE, ' ');
+    const out = new Set();
+    for (const [rx, en] of RX) if (rx.test(s)) out.add(en);
+    return [...out].join(' ');
+}
+
+module.exports = { europeKeywords, cpvWords };

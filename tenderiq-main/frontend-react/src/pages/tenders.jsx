@@ -214,6 +214,8 @@ function TendersPageContent() {
   // Which live regions are switched on in Admin → Sources
   const [liveActive, setLiveActive] = useState({ ted: true, fts: true, worldbank: true, mideast: true });
   const [sectorFacets, setSectorFacets] = useState([]);
+  // Live regions: { complete, total, default_label, counts: { sector: n } } for the Sector dropdown
+  const [liveSectors, setLiveSectors] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
 
   const [selectedCategory, setSelectedCategory] = useState(searchParams.get('category') || '');
@@ -389,6 +391,28 @@ function TendersPageContent() {
   useEffect(() => {
     fetchTenders();
   }, [fetchTenders]);
+
+  // Live region chosen: every sector's count for it (asked again every few seconds until
+  // the server has counted them all — TED needs one small request per sector)
+  useEffect(() => {
+    setLiveSectors(null);
+    if (!europeMode || !selectedCountry) return undefined;
+    let stopped = false;
+    let timer = null;
+    let tries = 0;
+    const load = async () => {
+      try {
+        const res = await api.get('/tenders/sector-counts', { params: { country: selectedCountry, wait: 1500 } });
+        if (stopped || res.data?.database) return;
+        setLiveSectors(res.data);
+        if (!res.data.complete && tries++ < 20) timer = setTimeout(load, 4000);
+      } catch {
+        // non-critical: the dropdown just shows no counts
+      }
+    };
+    load();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [europeMode, selectedCountry]);
 
   // Live: new GeM tenders show up in the list by themselves
   // Live regions (TED / Find a Tender / World Bank): re-check every minute while the page
@@ -814,19 +838,26 @@ function TendersPageContent() {
             >
               <option value="">
                 {europeMode
-                  ? `Marine, dredging & pipelines${!selectedCategory && !loading ? ` (${total.toLocaleString()})` : ''}`
+                  ? `${liveSectors?.default_label || 'Marine, dredging & pipelines'}${
+                    liveSectors?.total != null ? ` (${liveSectors.total.toLocaleString()})` : !selectedCategory && !loading ? ` (${total.toLocaleString()})` : ''}`
                   : 'All Categories'}
                 {!europeMode && sectorFacets.length > 0 &&
                   ` (${sectorFacets.reduce((s, x) => s + x.count, 0)})`}
               </option>
               {sectorFacets.length > 0
                 ? (() => {
+                    // Live regions: every sector's count for the chosen region (counted by the
+                    // server; "…" while TED's counts are still coming in)
+                    const liveCount = (sector) => {
+                      const n = liveSectors?.counts?.[sector];
+                      if (n != null) return ` (${n.toLocaleString()})`;
+                      if (selectedCategory === sector && !loading) return ` (${total.toLocaleString()})`;
+                      return !liveSectors || !liveSectors.complete ? ' (…)' : '';
+                    };
                     const renderOption = (s) => (
                       <option key={s.sector} value={s.sector}>
                         {s.sector}
-                        {europeMode
-                          ? selectedCategory === s.sector && !loading ? ` (${total.toLocaleString()})` : ''
-                          : ` (${s.count})`}
+                        {europeMode ? liveCount(s.sector) : ` (${s.count})`}
                       </option>
                     );
                     // The company's focus sectors (its keyword list) on top, then every other sector
@@ -963,7 +994,9 @@ function TendersPageContent() {
             ) : (
               <>
                 <span className="font-medium text-gray-900">Live from TED</span>, the EU's official tender journal — open
-                calls for tender only, nothing is stored.{' '}
+                calls for tender only, nothing is stored. Listed first: smaller <span className="font-medium text-gray-900">national
+                tenders</span> (not on TED) from BOAMP (France), Öffentliche Vergabe (Germany), Doffin (Norway), HILMA (Finland),
+                TenderNed (Netherlands) and e-Zamówienia (Poland) that match your company keywords.{' '}
               </>
             )}
             {(!selectedCategory) && (meMode ? 'Showing every open tender, dredging / marine / pipeline / shipping ones first — pick a Sector to narrow it. ' : 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. ')}
@@ -1279,6 +1312,12 @@ function TendersPageContent() {
                                 {tender.title_keywords ? ` · about: ${[...new Set(tender.title_keywords.split(' '))].slice(0, 6).join(', ')}` : ''}
                               </p>
                             )}
+                            {/* Europe's national portals: national tender (not on TED) + the company keywords it matched */}
+                            {!tender.original_language && tender.title_keywords && (
+                              <p className="mt-0.5 truncate text-[11px] text-gray-500">
+                                National tender · matches: {tender.title_keywords}
+                              </p>
+                            )}
                           </Link>
                         </td>
                         <td className={`px-4 ${rowPad}`}>
@@ -1430,6 +1469,9 @@ function TendersPageContent() {
                         {tender.original_title ? `Translated from ${tender.original_language}` : `${tender.original_language} notice`}
                                 {tender.title_keywords ? ` · about: ${[...new Set(tender.title_keywords.split(' '))].slice(0, 6).join(', ')}` : ''}
                       </p>
+                    )}
+                    {!tender.original_language && tender.title_keywords && (
+                      <p className="mt-0.5 text-[11px] text-gray-500">National tender · matches: {tender.title_keywords}</p>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
                       {tender.priority_level === 3 && <FocusLabel />}

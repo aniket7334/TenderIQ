@@ -191,6 +191,20 @@ router.get('/facets', auth_1.authenticate, async (_req, res) => {
         res.status(500).json({ detail: 'Failed to load facets' });
     }
 });
+// GET /sector-counts?country=<live region> — how many open tenders each sector has in a live
+// region (Europe, a TED country, UK, World Bank, Middle East), for the Sector dropdown.
+// { complete, total, default_label, counts: { Dredging: 12, … } }; complete=false → ask again soon.
+// A database region (India, All Regions) → { database: true } (the /facets counts apply).
+router.get('/sector-counts', auth_1.authenticate, async (req, res) => {
+    try {
+        const waitMs = Math.min(8000, Math.max(0, Number(req.query.wait) || 8000));
+        const out = await live.sectorCounts(req.query.country, { waitMs });
+        res.json(out || { database: true });
+    }
+    catch (err) {
+        res.status(500).json({ detail: 'Failed to count sectors' });
+    }
+});
 router.get('/:tender_id', auth_1.authenticate, async (req, res) => {
     if (live.sourceForId(req.params.tender_id)) {
         try {

@@ -15,6 +15,8 @@ const ted = require('./ted');
 const fts = require('./fts');
 const worldbank = require('./worldbank');
 const middleeast = require('./middleeast');
+// Europe's national portals (France, Germany, Norway …): merged into the TED Europe views
+const europe = require('./europe');
 const settings = require('./settings');
 
 const DEFAULT_MINUTES = Math.min(60, Math.max(2, Number(process.env.LIVE_SYNC_MINUTES) || 5));
@@ -24,6 +26,8 @@ const SOURCES = [
     { id: 'fts', module: fts, forRegion: fts.isUkRegion, forId: fts.isLiveId },
     { id: 'worldbank', module: worldbank, forRegion: worldbank.isWorldBankRegion, forId: worldbank.isLiveId },
     { id: 'mideast', module: middleeast, forRegion: middleeast.isMiddleEastRegion, forId: middleeast.isLiveId },
+    // never answers a Region itself (TED's Europe views include it); its own tender ids, Sources row, on/off
+    { id: 'eunational', module: europe, forRegion: () => false, forId: europe.isLiveId },
 ];
 const byId = (id) => SOURCES.find((s) => s.id === id) || null;
 
@@ -103,11 +107,64 @@ async function sourceInfos({ fresh = false } = {}) {
     return Promise.all(SOURCES.map((s) => sourceInfo(s.id, { fresh })));
 }
 
+/* ------------------------------------------------------------------ */
+/*  Sector counts for a live region (the Sector dropdown, like India)  */
+/* ------------------------------------------------------------------ */
+// Each sector is counted by asking the region's own list for one row (its total). In-memory
+// sources answer at once; TED makes one small count request per sector, so the counts are
+// worked out in the background (3 at a time) and kept 30 minutes per region.
+const SECTOR_TTL_MS = 30 * 60 * 1000;
+const sectorCache = new Map(); // region → { at, done, counts: {sector: n}, total, defaultSectors, running }
+
+function sectorCountsJob(region, module) {
+    const { CATEGORY_NAMES } = require('../services/category.service');
+    const job = { at: Date.now(), done: false, counts: {}, total: null, defaultSectors: true, running: null };
+    sectorCache.set(region, job);
+    job.running = (async () => {
+        try {
+            const base = await module.searchTenders({ region, page: 1, pageSize: 1 });
+            job.total = base.total;
+            job.defaultSectors = base.default_sectors !== false;
+        }
+        catch { /* total stays unknown */ }
+        const queue = [...CATEGORY_NAMES];
+        const worker = async () => {
+            for (let s = queue.shift(); s; s = queue.shift()) {
+                try { job.counts[s] = (await module.searchTenders({ region, category: s, page: 1, pageSize: 1 })).total; }
+                catch { job.counts[s] = null; }
+            }
+        };
+        await Promise.all([worker(), worker(), worker()]);
+        job.done = true;
+        job.at = Date.now();
+    })().finally(() => { job.running = null; });
+    return job;
+}
+
+/**
+ * { complete, total, default_label, counts } for a live Region value, or null (database region).
+ * Waits up to waitMs for the counts; the page asks again while complete is false.
+ */
+async function sectorCounts(region, { waitMs = 8000 } = {}) {
+    const entry = entryForRegion(region);
+    if (!entry || !entry.active) return null;
+    let job = sectorCache.get(region);
+    if (!job || (job.done && Date.now() - job.at > SECTOR_TTL_MS)) job = sectorCountsJob(region, entry.module);
+    if (job.running) await Promise.race([job.running, new Promise((r) => setTimeout(r, waitMs))]);
+    return {
+        complete: job.done,
+        total: job.total,
+        // TED / Find a Tender / World Bank open on the marine sectors; the Middle East on all tenders
+        default_label: job.defaultSectors ? 'Marine, dredging & pipelines' : 'All Categories',
+        counts: { ...job.counts },
+    };
+}
+
 /** Which live regions are switched on (for the Region dropdown). */
 const activeMap = () => Object.fromEntries(SOURCES.map((s) => [s.id, isActive(s.id)]));
 
 module.exports = {
-    ted, fts, worldbank, middleeast,
+    ted, fts, worldbank, middleeast, europe,
     sourceForRegion, entryForRegion, sourceForId,
-    init, updateSource, syncNow, count, sourceInfo, sourceInfos, activeMap, isActive,
+    init, updateSource, syncNow, count, sourceInfo, sourceInfos, activeMap, isActive, sectorCounts,
 };

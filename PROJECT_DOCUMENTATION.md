@@ -435,6 +435,23 @@ Not tested yet: whether each works from Render (Singapore) — some Indian gover
 
 **Not added (checked 28 Nov 2026):** Dubai eSupply (its robots.txt disallows `/esop`, where the public opportunities list is), Turkey EKAP (per-IP quota HTTP 429 + human-verification, needs sign-in).
 
+### Europe — national portals, merged with TED (not stored)
+
+`sources/europe.js` (live source id `eunational`, one row in Admin → Sources) + `sources/europeGlossary.js`. TED has every tender above the EU thresholds; these portals add the **smaller national tenders that never go to TED**. Each portal marks which of its notices are on TED and those are left out, so every tender appears once (TED's entry is the reference). Kept in memory, reloaded every 60 minutes (all portals in parallel), with a disk cache like the Middle East (`europe-national.json.gz`). Checked 28 Nov 2026 from India.
+
+**Only tenders that match the company keyword list are kept** — every active "include" keyword in Admin → Keywords (marine ones and broad ones: building, construction, road, bridge, railway, metro, water supply, plumbing, tunnelling, piling …; re-read every 10 minutes), using the smart search (synonyms); an "exclude" keyword (cancelled, corrigendum, withdrawn) drops a tender. Titles are in French / German / Dutch / Norwegian / Finnish / Polish: `europeGlossary.js` turns their words and the tenders' CPV codes into English keywords for the matching (whole words for short / French / Norwegian words, word starts for Polish, word parts for German / Dutch / Finnish compounds; airports, street names, town names such as Bremerhaven / Båtsfjord, "transport", "Feuerwehr", "alustava", "Uniwersytet Morski" … are not read as port / weir / vessel / marine). Each tender shows "National tender · matches: <your keywords>".
+
+| Portal | How it is read | Open national (28 Nov 2026) | Match the keywords |
+|---|---|---|---|
+| **BOAMP** (France) | Official open-data API, one export call: `boamp-datadila.opendatasoft.com/api/explore/v2.1/catalog/datasets/boamp/exports/json?where=datelimitereponse>=now() and nature="APPEL_OFFRE" and famille!="JOUE"` ("JOUE" = the TED notices). Title, buyer, département, deadline, descriptors, link. | 2,760 | 1,069 |
+| **Öffentliche Vergabe** (Germany, oeffentlichevergabe.de) | The site's search `POST /bkmk/searches` (lots, 500 a page), national legal bases only (UVgO / VOB/A / other — EU-directive procedures go to TED); one tender per notice; CPV, city. The buyer field sometimes carries a contact's phone / e-mail after the name — only the name is kept. | 2,978 lots | 2,664 |
+| **Doffin** (Norway) | The web app's search API (`api.doffin.no/webclient/api/v2/search-api/search`), all ACTIVE notices, `sentToTed` ones left out. It serves only the top 1,000 hits of a sort order, so the newest 1,000 are read newest-first and the rest oldest-first. | 266 | 104 |
+| **HILMA** (Finland) | Public notice search `hankintailmoitukset.fi/search/eformnotices` with `isNationalProcurement eq true`; CPV codes; link to the notice. | 400 | 51 |
+| **TenderNed** (Netherlands) | Public API `tenderned.nl/papi/tenderned-rs-tns/v2/publicaties?publicatieType=AAO&sluitingsDatumVanaf=…` (100 a page, ~29 pages — the API has no national filter), `europees` ones left out. | 154 | 54 |
+| **e-Zamówienia BZP** (Poland) | `ezamowienia.gov.pl/mo-board/api/v1/notice` (below-EU-threshold notices). Every answer carries the full notice HTML (~40 KB each), so the reader asks for the company's subjects instead of everything: ~23 Polish words + 8 CPV codes, last 60 days, up to 100 per subject (~70 requests, ~6 minutes). No fixed public page per notice: links go to the board (search the BZP number). | 223 | 156 |
+
+**On the Tenders page:** Region *Europe* or a country (France, Germany, Norway, Finland, Netherlands, Poland) lists the matching national tenders **first**, then TED's; one combined total and paging (`ted.js` `searchTenders` merges them; the TED part keeps TED's own paging). Search, City and Sector filters apply to both. Switching the "Europe national portals" source off in Admin → Sources shows TED only. **Not added:** Spain PLACSP (its firewall refuses every page from India, even in a real browser), Italy (Acquisti in Rete shows a maintenance page; ANAC "Pubblicità Legale" is readable but slow with few open marine calls), Switzerland SIMAP (needs a session cookie and one extra request per tender for its deadline; TED already has 672 Swiss tenders).
+
 ## 9. Categories and priority tenders
 
 **45 categories / sectors** (keyword rules in `services/category.service.js`, whole-word matching with plurals):
@@ -765,6 +782,8 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 66. **Middle East: Jordan and Israel** — JONEPS (361 open) and Israel's Government Procurement Administration (179 open) read live; Hebrew keyword glossary; "jordan" / "israel" in the search or City box; Turkey EKAP re-checked and still refused (quota + human check, needs sign-in).
 67. **Faster Middle East and clearer "Not working" reasons** — portals read in parallel, a disk cache shows the last lists at once after a restart, Oman and Etimad read fewer pages; the Sources tab shows a short reason under each "Not working" badge. On 28 Nov 2026 the 13 CPPP sources showed CPPP's own "Portal Under Maintenance" notice (every page redirected to `/Announcement.html`) and the eTenders / state NIC portals (Vizag, VOC, Cochin Shipyard, Indian Port Rail, Vadhvan, Kerala ×5, Tamil Nadu, Odisha) answered every page with HTTP 503 "Problem in accessing the portal"; MahaTenders did not answer at all. Nothing to fix on TenderIQ's side — those sources recover by themselves when the portals are back (admins get a "recovered" alert).
 68. **Middle East search: misspellings and cities** — "jorden", "baharain" and other small spelling mistakes find the country; Middle East city and port names (Amman, Aqaba, Jeddah, Doha, Dubai, Muscat, Haifa …) find their country with the tenders naming that city first.
+69. **Europe: national portals with TED** — France (BOAMP), Germany (Öffentliche Vergabe), Norway (Doffin), Finland (HILMA), Netherlands (TenderNed) and Poland (e-Zamówienia) read live; only national tenders (not on TED) that match the company keywords, merged into the Europe / country views before TED's; European-language keyword glossary + CPV codes.
+70. **Sector counts in every region** — the Sector dropdown shows each sector's number of open tenders for the chosen region, live regions too (Europe, a TED country, UK, World Bank, Middle East), like India. `GET /tenders/sector-counts?country=…` counts each sector by asking the region's own list for its total (in-memory sources at once; TED one small count request per sector, 3 at a time, kept 30 minutes per region; the page asks again every 4 s and shows "(…)" until a count is in). TED now maps every focus sector (Quay, Reclamation, Marine Structures, Terminal, Offshore, Piling & Foundations, Desilting, Intake & Outfall, Tunnelling, Trenching, HDD, Subsea Cable, Marine Survey, MLD → CPV codes / text; Procurement → contract nature "supplies") — before, choosing one of these filtered nothing ("Quay" showed all 33,624 open TED tenders; now 414 in Europe). The same table fixes the UK (Find a Tender) sectors.
 
 
 
@@ -783,7 +802,7 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 
 ### Commits and deploy status (28 Nov 2026)
 
-**Live on Vercel / Render:** up to `4f56754` (step 61) — pushed and deployed on 28 Nov 2026 (Render showed the new version about a minute after the push; the Vercel build has the new features).
+**Live on Vercel / Render:** up to `4ef69ed` (step 68) — pushed and deployed on 30 Nov 2026 (Render ran the new code about a minute after the push; the new Vercel build has the Middle East texts). Before that: up to `4f56754` (step 61), deployed 28 Nov 2026.
 
 **Deployed on 28 Nov 2026** (oldest first; before that the live site was at `b087881`, step 41). On its first start the backend added the new sources and ran the one-time clean-ups by itself.
 
@@ -802,7 +821,9 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 | `9fae876` | Admins told when a tender source stops working and when it recovers | 60 |
 | `4f56754` | Search: "dock" also finds dockyards and drydocking; docs: commit and deploy status | 61 |
 
-**Committed locally, not yet pushed / deployed:** `f2e3346` new source Andhra Pradesh Maritime Board (AP eProcurement) (step 62); the next commit, Middle East region (step 63).
+**Deployed on 30 Nov 2026:** `f2e3346` AP Maritime Board source (62) · `618ba31` Middle East region (63) · `11d17e2` tenders while portals load (64) · `b450a91` country search, full totals, UAE, Oman (65) · `66a3227` Jordan, Israel, Hebrew glossary (66) · `fe07fb0` faster Middle East, clear "Not working" reasons (67) · `4ef69ed` misspellings and city names (68).
+
+**Not committed yet:** Europe national portals merged with TED (step 69); sector counts in every region (step 70).
 
 **After the deploy, check:** each new source's first run from Render (Singapore) — Admin → Sources badges and "Source not working" alerts; sources refused from Render need the Vercel Mumbai relay (as GeM). Search "dredging" on the live site should list the GeM dredging tenders.
 
@@ -816,8 +837,9 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 2. ~~**UK** Find a Tender~~ — **done** (live, see §8)
 3. ~~**World Bank**~~ — **done** (live, see §8)
 4. ~~**Middle East**~~ — **done** for Saudi Arabia, Qatar, Bahrain, UAE (federal), Oman, Jordan, Israel (live); Kuwait blocked by Cloudflare; Dubai / Turkey not possible (see §8)
-5. **SAM.gov** (USA, free API key needed; NAICS/PSC codes)
-6. **UNGM** (UN agencies), ADB/AfDB, Open Contracting Data Registry; UK Contracts Finder (smaller English tenders — its search filters didn't work when tested)
+5. ~~**Europe national portals**~~ — **done** for France, Germany, Norway, Finland, Netherlands, Poland (merged with TED); Spain blocked from India; Italy / Switzerland not added (see §8)
+6. **SAM.gov** (USA, free API key needed; NAICS/PSC codes)
+7. **UNGM** (UN agencies), ADB/AfDB, Open Contracting Data Registry; UK Contracts Finder (smaller English tenders — its search filters didn't work when tested)
 
 Considerations: live sources depend on each API's speed and rate limits (short memory cache), English titles for matching, and some portals may block foreign servers (the relay approach may be needed again).
 

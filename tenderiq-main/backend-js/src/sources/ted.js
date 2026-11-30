@@ -76,7 +76,24 @@ const CATEGORY_CPV = {
     Security: { cpv: ['79710000', '35120000'] },
     'IT/Software': { cpv: ['72000000', '48000000', '30200000'] },
     Consultancy: { cpv: ['71000000', '79400000'] },
-    // Procurement (general supplies) has no single CPV family → no filter
+    // The company's other focus sectors (Nov 2026). Before these were listed, choosing one of
+    // them filtered nothing (e.g. "Quay" showed every open TED tender, 33,624).
+    Quay: { cpv: ['45241100'], text: ['quay'] },
+    Reclamation: { text: ['land reclamation', 'reclamation works'] },
+    'Marine Structures': { cpv: ['45240000', '45241000', '45243000', '45244000'], text: ['marine structure'] },
+    Terminal: { cpv: ['45241200'], text: ['container terminal', 'cargo terminal', 'ferry terminal', 'cruise terminal', 'passenger terminal'] },
+    Offshore: { cpv: ['45241200'], text: ['offshore'] },
+    'Piling & Foundations': { cpv: ['45262200'], text: ['piling', 'sheet pile'] },
+    Desilting: { text: ['desilting', 'desludging', 'sediment removal'] },
+    'Intake & Outfall': { text: ['outfall', 'water intake', 'seawater intake'] },
+    Tunnelling: { cpv: ['45221240', '45221200'], text: ['tunnelling', 'tunneling'] },
+    Trenching: { cpv: ['45112100'], text: ['trenching'] },
+    HDD: { text: ['directional drilling', 'trenchless'] },
+    'Subsea Cable': { text: ['subsea cable', 'submarine cable'] },
+    'Marine Survey': { cpv: ['71354500', '71353100'], text: ['hydrographic', 'bathymetric'] },
+    MLD: { cpv: ['45252127', '45252100', '45232430'], text: ['water treatment plant', 'desalination'] },
+    // general supplies: TED's contract nature (a query, not a CPV family)
+    Procurement: { query: 'contract-nature=supplies' },
 };
 
 // First-priority group (same idea as priority.service.js): used when no
@@ -88,13 +105,15 @@ const PRIORITY_GROUP = ['Dredging', 'Port', 'Harbour', 'Jetty', 'Wharf', 'Berth'
 function categoryClause(categories) {
     const cpv = new Set();
     const text = new Set();
+    const queries = new Set();
     for (const c of categories) {
         const m = CATEGORY_CPV[c];
         if (!m) continue;
         (m.cpv || []).forEach((x) => cpv.add(x));
         (m.text || []).forEach((x) => text.add(x));
+        if (m.query) queries.add(m.query);
     }
-    const parts = [];
+    const parts = [...queries];
     if (cpv.size) parts.push(`classification-cpv IN (${[...cpv].join(' ')})`);
     for (const t of text) parts.push(`FT~"${t}"`);
     return parts.length ? `(${parts.join(' OR ')})` : '';
@@ -282,7 +301,7 @@ const quote = (s) => String(s).replace(/["\\]/g, ' ').trim();
  * Live list for the Tenders page.
  * opts: { region, city, category, search, page, pageSize, sortBy }
  */
-async function searchTenders({ region, city, category, search, page = 1, pageSize = 20, sortBy } = {}) {
+async function tedSearchTenders({ region, city, category, search, page = 1, pageSize = 20, sortBy } = {}) {
     // Open calls for tender, deadline not passed
     const parts = [`notice-type IN (cn-standard cn-social cn-desg)`, `deadline-receipt-tender-date-lot>=${todayStamp()}`];
     parts.push(region === EUROPE
@@ -309,6 +328,57 @@ async function searchTenders({ region, city, category, search, page = 1, pageSiz
         live_source: 'TED',
         synced_at: data?._fetchedAt || null,
         default_sectors: !category, // true → showing the priority group
+    };
+}
+
+/**
+ * The Europe views: national-portal tenders (europe.js — below the EU threshold, so never on
+ * TED, filtered by the company keywords) first, then TED's. One combined list and total;
+ * the TED part keeps TED's own paging (an offset into it is read from the two TED pages that
+ * cover it).
+ */
+async function searchTenders(opts = {}) {
+    const national = require('./europe');
+    const size = Math.min(Math.max(Number(opts.pageSize) || 20, 1), 100);
+    const pageNo = Math.max(Number(opts.page) || 1, 1);
+    // (switched off in Admin → Sources → TED's tenders only)
+    const natList = require('./index').isActive('eunational') ? national.list(opts) : [];
+    const N = natList.length;
+    const start = (pageNo - 1) * size;
+    const items = natList.slice(start, start + size).map(national.toTender);
+    const need = size - items.length;
+    const tedOffset = Math.max(0, start - N);
+    const tedPage = Math.floor(tedOffset / size) + 1;
+    const within = tedOffset % size;
+    let ted;
+    try {
+        ted = await tedSearchTenders({ ...opts, page: tedPage, pageSize: size });
+        if (need > 0) {
+            let tedItems = ted.items.slice(within);
+            if (tedItems.length < need && within > 0 && tedPage * size < ted.total) {
+                const next = await tedSearchTenders({ ...opts, page: tedPage + 1, pageSize: size });
+                tedItems = tedItems.concat(next.items);
+            }
+            items.push(...tedItems.slice(0, need));
+        }
+    }
+    catch (err) {
+        // TED not answering: still show the national tenders
+        if (!N) throw err;
+        ted = { total: 0, synced_at: null };
+    }
+    const total = N + Number(ted.total || 0);
+    return {
+        items,
+        total,
+        page: pageNo,
+        page_size: size,
+        total_pages: Math.max(1, Math.ceil(total / size)),
+        live_source: 'TED',
+        synced_at: ted.synced_at || null,
+        default_sectors: !opts.category,
+        national_total: N,
+        ted_total: Number(ted.total || 0),
     };
 }
 
