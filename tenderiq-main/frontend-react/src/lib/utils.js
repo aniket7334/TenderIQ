@@ -36,6 +36,7 @@ const TO_USD = {
   CHF: 1.12,
   NOK: 0.094,
   SGD: 0.74,
+  PHP: 0.017,
   MYR: 0.21,
   IDR: 0.000062,
   THB: 0.028,

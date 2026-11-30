@@ -353,6 +353,77 @@ Not tested yet: whether each works from Render (Singapore) — some Indian gover
 
 **Scrape pipeline (all sources):** a listing may carry `detailUrl` (details fetched from there when `sourceUrl` is the human-facing page) and `alsoKnownAs` (other official numbers, e.g. a GeM bid number shown on a port's site). Scraped documents are saved as **source** documents (`storage_key = 'source'`, shown under "Buyer's attachments", not "Uploaded by your team") with `ocr_status = 'skipped'`, so the AI extraction job (paid API calls) doesn't process them.
 
+### India — national portals checked against the project (30 Nov 2026)
+
+| # | Portal | In the project? | Status |
+|---|---|---|---|
+| 1 | CPPP eProcure (eprocure.gov.in) | ✅ 15 organisations (JNPA, Kolkata, Paradip / DCI / Kamarajar, IWAI, DG Shipping, DG Lighthouses …) **+ new: all organisations, keyword-filtered** | NIC "Portal Under Maintenance" today — reads again when back |
+| 2 | GeM (gem.gov.in / bidplus) | ✅ Full sync (~17,900 bids, ~12,000 open) | Working (through the Vercel Mumbai relay in production) |
+| 3 | IREPS (Indian Railways) | ⛔ Was added, **now switched off** | robots.txt forbids all robots; it read nothing |
+| 4 | Defence eProcurement (defproc.gov.in) | ✅ **New**, keyword-filtered | HTTP 500 today |
+| 5 | eTenders for CPSEs (etenders.gov.in) | ✅ 7 organisations (Vizag, VOC, Cochin Shipyard, IPRCL, Vadhvan …) **+ new: all organisations, keyword-filtered** | Did not answer today |
+| 6 | Coal India (coalindiatenders.nic.in) | ✅ **New**, keyword-filtered | NIC maintenance today |
+| 7 | NTPC (eprocurentpc.nic.in) | ✅ **New**, keyword-filtered | NIC maintenance today |
+| 8 | Indian Oil (iocletenders.nic.in) | ✅ **New**, keyword-filtered | NIC maintenance today |
+| 9 | Maharashtra eTendering (mahatenders.gov.in) | ✅ Maharashtra Maritime Board **+ new: all departments, keyword-filtered** | Did not answer today |
+| 10 | Karnataka (eproc.karnataka.gov.in) | ❌ Not added | robots.txt forbids all robots (KPPP — the Karnataka Public Procurement Portal — is read for the ports / water-transport departments) |
+
+**How the new whole-portal sources work:** `nic_state` / `etenders` adapters with `config.allOrgs` read the portal's whole "Latest Active Tenders" list (`page=FrontEndLatestActiveTenders`, newest first, 20 a page, newest 25 pages = 500 tenders a run, every 2 hours); with `config.keywordsOnly` the scrape keeps only tenders that match the company keyword list (`keyword.service` `filterTender`, the same matching as the search box, "exclude" words drop a tender). The buyer is each row's organisation. A tender already stored from a port's own source is merged, not stored twice (`crossSource`). Added once per database by `ensureBuiltInSources` (migration ids `source_*_all_2026_11`, `source_coalindia_2026_11` …). While NIC shows its maintenance page each run is recorded as "not working: MAINTENANCE" and admins are told (existing source-health alerts).
+
+### Not accessible — every region in one list (checked 30 Nov 2026)
+
+Countries / portals that are **not** read, and why. TenderIQ never gets around a robots.txt ban, a CAPTCHA / bot check, a login or a consent banner, and never calls a site's internal (unpublished) API. Re-check this list after each deploy (Render, Singapore, may reach sites that India can't) and when a portal publishes an open feed; the user wants to be told when any of them opens up.
+
+| Region | Country / portal | Why not | Covered meanwhile by |
+|---|---|---|---|
+| Europe | Romania — SEAP / e-licitatie.ro | Every connection timed out from India | TED (EU-level tenders), World Bank |
+| Europe | Belgium — publicprocurement.be | Its search API needs a login token | TED |
+| Europe | Croatia — EOJN RH | robots.txt forbids every page but the home page; no open-data copy | TED |
+| Europe | Hungary — EKR / kozbeszerzes.hu | robots.txt forbids the notice pages | TED |
+| Europe | Slovakia — uvo.gov.sk | robots.txt forbids generic robots | TED |
+| Europe | Bulgaria — aop.bg / app.eop.bg | robots.txt forbids generic robots; app.eop.bg did not answer | TED |
+| Europe | Iceland — utbodsvefur.is | robots.txt forbids robots | TED |
+| Europe | Slovenia — enarocanje.si | Search behind reCAPTCHA | TED |
+| Europe | Cyprus — eprocurement.gov.cy | Bot defence rejects automated requests | TED |
+| Europe | Luxembourg — pmp.b2g.etat.lu | Allowed, but no feed / open data; ~1,800 pages of form posts — possible later | TED |
+| Europe | Liechtenstein | No national portal found | TED |
+| Middle East | Kuwait — CAPT | Cloudflare bot check (HTTP 403) | World Bank |
+| Middle East | Dubai — eSupply | robots.txt forbids `/esop` (the opportunities list) | UAE federal (mof.gov.ae) |
+| Middle East | Turkey — EKAP | Per-IP quota (HTTP 429) + human verification, needs sign-in | World Bank |
+| South America | Chile — Mercado Público | Open calls only in the API, which needs a registered ticket (account); open-data files hold closed tenders only; website 403 | — |
+| South America | Peru — SEACE / OECE | HTTP 403 from India | World Bank |
+| South America | Ecuador — SERCOP | Did not answer from India | World Bank |
+| South America | Argentina — COMPR.AR / CONTRAT.AR | Did not answer from India; datos.gob.ar API HTTP 500 | World Bank |
+| South America | Bolivia — SICOES | HTTP 403 (even robots.txt) | World Bank |
+| South America | Venezuela — SNC | Nothing usable answered | — |
+| South America | Guyana — NPTAB | Allowed, but its list is not updated (newest deadline early 2026) | World Bank |
+| North America | Mexico — ComprasMX | Public site is an app on an internal API; no open feed of open calls | — |
+| North America | USA — DIBBS | Entering needs accepting a DoD consent banner; military spare parts | SAM.gov |
+| North America | USA — NY State Contract Reporter | Notice details need a registered account | — |
+| North America | USA — Cal eProcure | HTTP 403 | — |
+| North America | USA — OpenGov Procurement | One portal per local government, no single list | — |
+| North America | Canada — MERX | Allowed by robots.txt, but a private paid service — waiting for the user's go-ahead | CanadaBuys |
+| North America | Canada — BC Bid | robots.txt forbids everything | CanadaBuys (some BC buyers) |
+| North America | Canada — Ontario Tenders (Jaggaer) | robots.txt forbids `/esop` (the listings) | CanadaBuys (some Ontario buyers) |
+| United Kingdom | Wales — Sell2Wales | Its public API answers every request with HTTP 500 (a database error on their side) | Find a Tender (Welsh above-threshold tenders) |
+| United Kingdom | Crown Commercial Service | Frameworks / agreements catalogue, not tender notices | Find a Tender, Contracts Finder (CCS publishes its tenders there) |
+| United Kingdom | Jaggaer / In-Tend / Atamis / Proactis | Software vendors: one e-tendering site per buyer, no single list; UK buyers must publish their tenders on Find a Tender / Contracts Finder anyway | Find a Tender, Contracts Finder |
+| Southeast Asia | Malaysia — ePerolehan | HTTP 403 (refused) from India | World Bank |
+| Southeast Asia | Indonesia — INAPROC / SPSE (LKPP) | HTTP 403 (refused) from India | World Bank |
+| Southeast Asia | Vietnam — VNEPS (muasamcong.mof.gov.vn) | The public site is an app on an internal API; no open feed of open calls | World Bank |
+| Southeast Asia | Thailand — e-GP (gprocurement.go.th) | robots.txt forbids everything | World Bank |
+| Southeast Asia | Cambodia — Ministry of Economy and Finance | HTTP 403 (refused) | World Bank |
+| Southeast Asia | Laos — Ministry of Finance | No procurement / tender list on the site | World Bank |
+| Southeast Asia | Myanmar — Ministry of Planning and Finance | Did not answer from India | World Bank |
+| Southeast Asia | Brunei — gov.bn / MoF "Tender and Quotation" | Only links to each ministry's own tender page — no single list or feed | — |
+| Worldwide | UNGM (UN agencies) | Blocks automated access | World Bank |
+| India | IREPS (Indian Railways, ireps.gov.in) | robots.txt forbids all robots — its source is switched off (it read nothing anyway) | — |
+| India | Karnataka e-Procurement (eproc.karnataka.gov.in) | robots.txt forbids all robots | KPPP (kppp.karnataka.gov.in, port / water-transport tenders) |
+| India | CPPP, Coal India, NTPC, IOCL (NIC portals) | **Temporarily:** every page redirects to NIC's "Portal Under Maintenance" notice (30 Nov 2026). Sources are added and start reading by themselves when NIC is back | GeM, the ports' own sites |
+| India | Defence eProcurement (defproc.gov.in) | **Temporarily:** HTTP 500 (30 Nov 2026). Source added | — |
+| India | Mahatenders, eTenders (etenders.gov.in) | **Temporarily:** did not answer from India (30 Nov 2026). Sources added | Ports' own CPPP / eTenders sources (when back) |
+| India | Andhra Pradesh Maritime Board | The list gives no title / closing date per tender (see the India sources) | — |
+
 ### Europe — live from TED (not stored)
 
 **Source:** TED (Tenders Electronic Daily), the EU's official journal — every EU public tender above the EU value thresholds, from the 27 EU countries plus Norway, Iceland, Switzerland and Liechtenstein, and EU-funded projects abroad. Free API, **no key**: `POST https://api.ted.europa.eu/v3/notices/search` with an *expert query*, the fields wanted, `limit` and `page`. Code: `backend-js/src/sources/ted.js`.
@@ -386,6 +457,14 @@ Not tested yet: whether each works from Render (Singapore) — some Indian gover
 **Detail & how to apply:** buyer, contact person, email, phone, address, website; value (GBP), deadline, procedure; submission portal (e.g. Public Contracts Scotland); notice page `find-tender.service.gov.uk/Notice/<id>`. Ids look like `uk-111450-2026`.
 
 **Example:** "Provision of dry docking facilities for refit/maintenance of marine vessels" — Shetland Islands Council, Lerwick, £6,000,000, deadline 11 Jan 2027.
+
+**The UK's other official sources (added 30 Nov 2026), merged into the same UK views:** read by `europe.js` (rows `contractsfinder`, `scotland`, `nireland`, marked `uk` — they are left out of the Europe views) and added to Find a Tender's list in `fts.js` `searchTenders`. Only tenders that match the company keyword list are kept — matched on the **title + CPV codes** only (their long descriptions made lasers, pipettes and refrigerators look like navigation / marine work), and UK town names ending in -haven (Stonehaven) are not read as the Dutch "haven" = port; without a search or sector the UK view shows the marine / dredging / pipeline group, so only their priority tenders then. **One entry per tender:** many above-threshold tenders are on Find a Tender *and* Contracts Finder / PCS / eTendersNI — `dedupe.js` (title + closing day) keeps Find a Tender's entry. Each tender carries its nation, so England / Scotland / Northern Ireland views include them.
+
+| Source | How it is read | Open (30 Nov 2026) | Match the keywords |
+|---|---|---|---|
+| **Contracts Finder** (England + UK central government) | Public OCDS search API `contractsfinder.service.gov.uk/Published/Notices/OCDS/Search?stages=tender&limit=100&publishedFrom=<60 days ago>` (cursor paging); kept while `active` with a deadline ahead; newest release per notice. Includes the smaller (below-threshold) contracts that never go to Find a Tender. Contact points never read. | 94 (the API lists only ~20–25 tender-stage notices a week — partial coverage of Contracts Finder) | 27 |
+| **Public Contracts Scotland** | The official public API `api.publiccontractsscotland.gov.uk/v1/Notices?dateFrom=<MM-YYYY>&noticeType=2|102&outputType=0` (OCDS, one month a request): contract notices (2) and below-threshold site notices (102) of this month and last month, kept while the deadline is ahead. The website itself forbids robots; the API host (no robots rules) is the published route for reuse. Link `publiccontractsscotland.gov.uk/search/show/search_view.aspx?ID=<ref>`. | 221 | 71 |
+| **eTendersNI** (Northern Ireland) | European Dynamics ePPS — the shared reader used for Lithuania / Malta: public "latest CfTs" list (~1,070, 10 a page) + each matching notice's page (CPV, value); GMT / BST times. | ~1,070 calls (49 matching opened) | 49 |
 
 ### Worldwide — live from the World Bank (not stored)
 
@@ -441,12 +520,40 @@ Not tested yet: whether each works from Render (Singapore) — some Indian gover
 
 | Portal | How it is read | Open (30 Nov 2026) | Match the keywords |
 |---|---|---|---|
-| **PNCP** (Brazil) | The official public "consulta" API `pncp.gov.br/api/consulta/v1/contratacoes/proposta?dataFinal=<+1 year>&codigoModalidadeContratacao=<4,5,6,7>` (calls whose proposal period is open, 50 a page): Concorrência (works / large services) and Pregão (goods and common services incl. engineering), ~23,000 calls, ~460 requests. Direct awards (dispensa / inexigibilidade) and accreditation calls (credenciamento) are not read. Link `pncp.gov.br/app/editais/<cnpj>/<year>/<seq>`. | ~23,000 | first full load still running at commit time |
+| **PNCP** (Brazil) | The official public "consulta" API `pncp.gov.br/api/consulta/v1/contratacoes/proposta?dataFinal=<+1 year>&codigoModalidadeContratacao=<4,5,6,7>` (calls whose proposal period is open, 50 a page): Concorrência (works / large services) and Pregão (goods and common services incl. engineering), ~23,000 calls, ~460 requests. The API is slow (15–60 s a page, sometimes HTTP 500): 4 pages are read at a time, a page that still fails after the retries is skipped, and matching tenders are shown while the first load is still running (the dropdown shows "N so far, loading…"). Direct awards (dispensa / inexigibilidade) and accreditation calls (credenciamento) are not read. Link `pncp.gov.br/app/editais/<cnpj>/<year>/<seq>`. | ~23,000 | first full load still running at commit time |
 | **SECOP II** (Colombia) | Open data on datos.gov.co (dataset `p6dx-8zbt`, Socrata API, no key, 1,000 a request): status Publicado / Abierto, offer deadline (`fecha_de_recepcion_de`) still ahead, competitive procedures only (licitación pública, selección abreviada, concurso de méritos, mínima cuantía). Direct contracting / "régimen especial" rows are not read — their "process name" is often a person's name; supplier / person columns are never asked for (`$select`). Link = the process page on community.secop.gov.co. | ~2,600 | 420 |
 | **Compras Estatales** (Uruguay, ARCE) | The publications RSS `comprasestatales.gub.uy/consultas/rss` (~790 newest calls, one request); kept when "Recepción de ofertas hasta" is still ahead. | ~790 (newest) | 58 |
 | **DNCP** (Paraguay) | OCDS API `contrataciones.gov.py/datos/api/v3/doc/search/processes?tender.statusDetails=En Convocatoria (Abierta)` (~950 marked open; only ~80 have a tender period still ahead). Contact points are not read. | ~80 | 1 |
 
-**Not added yet (checked 30 Nov 2026), to try again later:** Chile — Mercado Público's API needs a registered "ticket" (an account) and its website answered 403; Peru — OECE / SEACE open-data API answered 403 from India; Ecuador — SERCOP open data did not answer from India; Argentina — COMPR.AR / CONTRAT.AR did not answer from India; Brazil's Compras.gov.br — federal calls are also published on PNCP (covered there). Ecuador, Peru and Argentina to be checked from Render after the next deploy.
+**Not added yet (checked 30 Nov 2026), to try again later:** Chile — Mercado Público's API needs a registered "ticket" (an account) and its website answered 403; Peru — OECE / SEACE open-data API answered 403 from India; Ecuador — SERCOP open data did not answer from India; Argentina — COMPR.AR / CONTRAT.AR did not answer from India; Brazil's Compras.gov.br — federal calls are also published on PNCP (covered there). Ecuador, Peru and Argentina to be checked from Render after the next deploy. **Batch 2 checked (30 Nov 2026), nothing added:** Chile's open-data monthly files (`transparenciachc.blob.core.windows.net/lic-da/<yyyy-mm>.zip`) only hold tenders already closed / awarded — open calls are only in the ticket API; Guyana's NPTAB opportunities table and feed are not updated (newest deadline early 2026); Bolivia (SICOES, robots.txt 403), Venezuela (SNC), Argentina's datos.gob.ar API (HTTP 500), Ecuador and Peru again did not answer from India.
+
+### Southeast Asia — live from government portals (not stored)
+
+`sources/southeastasia.js` (live source id `southeastasia`, one row in Admin → Sources; added 30 Nov 2026; built like the North America module). Region **Southeast Asia** (all) or **Southeast Asia: Singapore / Philippines** (the plain country names work too), with counts; the World Bank's notices for the region's countries are shown inside it (the Philippines, Indonesia, Vietnam … — one entry per tender) and Singapore / the Philippines are no longer repeated in the World Bank group. Only tenders that match the company keyword list are kept (English titles matched directly). Reloaded every hour, disk cache `southeastasia.json.gz`. Smart search: "southeast asia" / "asean", the country names, cities (Manila, Cebu, Davao, Iloilo, Subic, Batangas, Jurong, Tuas …), "gebiz", "philgeps". Currencies SGD / PHP are converted to USD on the page.
+
+| Portal | How it is read | Open (30 Nov 2026) | Match the keywords |
+|---|---|---|---|
+| **GeBIZ** (Singapore) | The public Business Opportunity listing `gebiz.gov.sg/ptn/opportunity/BOListing.xhtml` (robots.txt allows it; ~620 open). Its paging works only inside the page's own script session (JSF), so the **first page — the 10 newest calls — is read every hour** and each call is kept until it closes (GeBIZ publishes ~50 a day; the hourly reads see ~240), with the disk cache keeping them across restarts. So coverage starts from the day it was added and grows. Each call: type, document number, title, agency, published, procurement category, closing date; link `gebiz.gov.sg/ptn/opportunity/directlink.xhtml?docCode=<code>`. | 10 newest per hour (grows) | 1 on the first read |
+| **PhilGEPS** (Philippines) | The public "Open Opportunities" list `notices.philgeps.gov.ph/GEPSNONPILOT/Tender/SplashOpenOpportunitiesUI.aspx`, by business category (~50 categories on 3 pages; the page's own ASP.NET form posts, like a visitor clicking each category and "Next"). Each row: published, closing, title, category, agency; link to the bid-notice abstract. This public list is small (~160 open calls) — the rest of PhilGEPS needs a login. | 159 | 32 |
+
+### North America — live from official sources (not stored)
+
+`sources/northamerica.js` (live source id `northamerica`, one row in Admin → Sources; added 30 Nov 2026; built like the South America module). Region **North America** (all) or **North America: United States / Canada** (the plain country names work too) in the Region dropdown, with counts. Only tenders that match the company keyword list are kept (English titles and descriptions matched directly, plus an ignore list: "Port Hope" / "Port Hueneme" / Portsmouth / Portland … town and base names, airports, "transport", "support", "reports", network / USB "ports", data / sales "pipelines", docking stations). Kept in memory, re-checked every 3 hours, disk cache `northamerica.json.gz`. Smart search: "north america", the country names, main cities and ports (Seattle, Norfolk, Houston, New Orleans, Halifax, Vancouver, Esquimalt …), "sam.gov", "canadabuys". The World Bank does not lend to the USA / Canada, so no World Bank notices here.
+
+| Source | How it is read | Open (30 Nov 2026) | Match the keywords |
+|---|---|---|---|
+| **SAM.gov** (USA, federal) | The official public data extract on data.gov: `s3.amazonaws.com/falextracts/Contract Opportunities/datagov/ContractOpportunitiesFullCSV.csv` (~220 MB, every notice; no API key), streamed and parsed while it downloads, read at most twice a day. Kept: `Active` = Yes, `ResponseDeadLine` still ahead, type Solicitation / Combined Synopsis-Solicitation / Presolicitation; one entry per solicitation number (a solicitation replaces its presolicitation). Matched on the title + the NAICS industry code (construction, heavy civil, ports / harbors, ship building / repair …), not the long description (parts orders mention ports of delivery, shipping, storage). Agency + office as the buyer, place of performance as the city, link `sam.gov/opp/<NoticeId>/view`. The contact columns (names, e-mails, phones) and awardee are never read. (The SAM.gov search API needs a registered API key — not used.) | ~6,650 (one per solicitation) | ~770 (matched on title + NAICS industry) |
+| **CanadaBuys** (Canada) | Open data: `canadabuys.canada.ca/opendata/pub/openTenderNotice-ouvertAvisAppelOffres.csv` (~6 MB, every open notice, English + French columns). Kept: status Open, closing date still ahead. Buyer, city / province, UNSPSC / GSIN description, link to the notice. The contact person's name, e-mail and phone columns are never read. | 866 | 299 |
+
+**Checked and not added (30 Nov 2026):**
+- **DIBBS** (US Defense Logistics Agency) — entering the site means accepting a DoD consent banner (not accepted on the user's behalf); its solicitations are military spare parts (mostly not the company's sectors).
+- **New York State Contract Reporter** — notice details need a registered account.
+- **Cal eProcure** (California) — answered 403.
+- **OpenGov Procurement** — one portal per local government (no single list or feed); possible later per buyer.
+- **MERX** (Canada) — its public open-solicitations list (3,307) is allowed by its robots.txt, but MERX is a private paid service: not added without the user's go-ahead (federal Canada is covered by CanadaBuys).
+- **BC Bid** — robots.txt forbids everything.
+- **Ontario Tenders Portal** (Jaggaer) — robots.txt forbids `/esop`, where the listings are.
+- **Mexico ComprasMX** — the public site is an app on an internal API; no open-data feed of open calls was found (its open data is about contracts). Region list keeps Mexico for later.
 
 ### Europe — national portals, merged with TED (not stored)
 
@@ -823,6 +930,11 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 78. **Search: closest matches first** — with a search, the tenders whose TITLE has what was typed are listed first: the whole search in the title, then every word in the title, then some words, then tenders that matched only through their description, buyer, a synonym or a related term (`search.service` `relevance()`). Stored tenders: still open ones first, then this closeness, then priority and the chosen sort. Live lists (Europe national + World Bank in a country view, UK, Middle East, World Bank) sort the same way (Europe: title + its English keywords; Middle East / World Bank: the English title). TED's own part keeps TED's order.
 79. **Europe batch 6: Malta** — etenders.gov.mt read live through a shared ePPS reader (also used for Lithuania now); Malta in the smart search ("etenders malta"). Hungary, Slovakia, Bulgaria, Iceland, Slovenia, Cyprus and Luxembourg checked and not added (see the Europe section).
 80. **South America region (batch 1): Brazil, Colombia, Uruguay, Paraguay** — new live module `sources/southamerica.js` (PNCP, SECOP II open data, Compras Estatales RSS, DNCP OCDS), company-keyword matching through the Spanish / Portuguese glossary, World Bank notices merged per country, Region dropdown group with counts, banner, dashboard total, smart search (countries, cities, portal names, "south america"). Chile, Peru, Ecuador and Argentina checked and not added yet.
+81. **South America batch 2 (checked, nothing reachable yet)** — Chile (open-data files hold only closed tenders; open ones need the API ticket), Guyana (NPTAB list not updated since early 2026), Bolivia, Venezuela, Argentina, Ecuador, Peru (no answer / 403 from India). Brazil's PNCP reader now reads 4 pages at a time, skips pages that fail, and shows tenders while loading.
+82. **North America region (batch 1): USA (SAM.gov extract), Canada (CanadaBuys open data)** — new live module `sources/northamerica.js`, Region dropdown group with counts, banner, dashboard total, smart search (countries, cities, "sam.gov", "canadabuys"). DIBBS, NYSCR, Cal eProcure, OpenGov, MERX, BC Bid, Ontario (Jaggaer) and Mexico ComprasMX checked and not added (see the North America section).
+83. **UK: Contracts Finder, Public Contracts Scotland, eTendersNI** merged into the UK views with Find a Tender (one entry per tender — Find a Tender's kept); Sell2Wales (API HTTP 500), Crown Commercial Service (frameworks, not tenders) and the Jaggaer / In-Tend / Atamis / Proactis platforms (one site per buyer) checked and not added. **One list of every country / portal not accessible, with the reason, for all regions** (new docs section "Not accessible — every region in one list").
+84. **Southeast Asia region (batch 1): Singapore (GeBIZ), Philippines (PhilGEPS)** — new live module `sources/southeastasia.js` (+ World Bank notices of the region), Region dropdown group with counts, banner, dashboard total, smart search. Malaysia, Indonesia, Vietnam, Thailand, Cambodia, Laos, Myanmar and Brunei checked and added to the not-accessible list with the reason.
+85. **India sources checked against the project** — new keyword-filtered whole-portal sources: Coal India, NTPC, IOCL, Defence eProcurement, Mahatenders (all departments), CPPP and eTenders (all organisations) (`config.allOrgs` + `config.keywordsOnly`); IREPS switched off (robots.txt forbids robots); Karnataka eProc not added (robots.txt). On 30 Nov 2026 NIC's portals showed "Portal Under Maintenance" — the sources start reading when it ends.
 
 
 
@@ -862,7 +974,7 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 
 **Deployed on 30 Nov 2026:** `f2e3346` AP Maritime Board source (62) · `618ba31` Middle East region (63) · `11d17e2` tenders while portals load (64) · `b450a91` country search, full totals, UAE, Oman (65) · `66a3227` Jordan, Israel, Hebrew glossary (66) · `fe07fb0` faster Middle East, clear "Not working" reasons (67) · `4ef69ed` misspellings and city names (68).
 
-**Not committed yet:** South America batch 1 (step 80).
+**Not committed yet:** nothing — steps 81–85 committed locally (not pushed).
 
 **After the deploy, check:** each new source's first run from Render (Singapore) — Admin → Sources badges and "Source not working" alerts; sources refused from Render need the Vercel Mumbai relay (as GeM). Search "dredging" on the live site should list the GeM dredging tenders.
 
@@ -878,7 +990,7 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 4. ~~**Middle East**~~ — **done** for Saudi Arabia, Qatar, Bahrain, UAE (federal), Oman, Jordan, Israel (live); Kuwait blocked by Cloudflare; Dubai / Turkey not possible (see §8)
 5. ~~**Europe national portals**~~ — **done** for France, Germany, Norway, Finland, Netherlands, Poland, Spain, Italy, Switzerland, Ireland, Denmark, Portugal, Sweden, Austria, Greece, Czechia, Latvia, Estonia, Lithuania, Malta (merged with TED); next batches: other European countries, 3 at a time
 6. **SAM.gov** (USA, free API key needed; NAICS/PSC codes)
-7. **UNGM** (UN agencies), ADB/AfDB, Open Contracting Data Registry; UK Contracts Finder (smaller English tenders — its search filters didn't work when tested)
+7. **UNGM** (UN agencies), ADB/AfDB, Open Contracting Data Registry (UK Contracts Finder: added 30 Nov 2026 through its OCDS API)
 
 Considerations: live sources depend on each API's speed and rate limits (short memory cache), English titles for matching, and some portals may block foreign servers (the relay approach may be needed again).
 

@@ -110,7 +110,7 @@ async function scrapeSource(sourceId, opts = {}) {
         const adapter = getAdapter(source.adapter_type || 'generic', source.base_url, adapterConfig);
 
         // Adapters can opt in to larger crawls (GeM: thousands of pages)
-        const maxPages = opts.maxPages || adapter.maxPages || 5;
+        const maxPages = opts.maxPages || adapterConfig?.maxPages || adapter.maxPages || 5;
         // Incremental runs: listings come newest-first, so stop once a whole page
         // is older than the previous run (minus a safety margin, 2h by default).
         const marginMs = (opts.marginMinutes ?? 120) * 60 * 1000;
@@ -182,6 +182,12 @@ async function scrapeSource(sourceId, opts = {}) {
                     nameOfWork: listing.nameOfWork || '',
                     scopeOfWork: listing.scopeOfWork || '',
                 });
+                // Whole-portal sources (config.keywordsOnly: Coal India, NTPC, IOCL, Defence, the
+                // full CPPP / eTenders / Mahatenders lists) keep only company-keyword matches
+                if (adapterConfig?.keywordsOnly && !shouldShortlist) {
+                    tendersSkipped++;
+                    continue;
+                }
 
                 // Fetch detail if URL available
                 let detail = {};
@@ -408,6 +414,22 @@ async function cleanupOldRuns() {
  * start, recorded in app_migrations so a source an admin deletes doesn't come back).
  */
 const BUILT_IN_SOURCES = [
+    // Whole NIC (GePNIC) portals, every organisation's "Latest Active Tenders", keeping only the
+    // tenders that match the company keywords (config.keywordsOnly). Newest 25 pages (500
+    // tenders) a run; the buyer is each row's organisation. (30 Nov 2026: NIC showed "Portal
+    // Under Maintenance" on these — the reader reports that and works again when they are back.)
+    ...[
+        ['source_coalindia_2026_11', 'Coal India eProcurement', 'https://coalindiatenders.nic.in', 'nic_state', 'Coal India'],
+        ['source_ntpc_2026_11', 'NTPC eProcurement', 'https://eprocurentpc.nic.in', 'nic_state', 'NTPC'],
+        ['source_iocl_2026_11', 'Indian Oil (IOCL) eProcurement', 'https://iocletenders.nic.in', 'nic_state', 'Indian Oil'],
+        ['source_defproc_2026_11', 'Defence eProcurement', 'https://defproc.gov.in', 'nic_state', 'Defence'],
+        ['source_mahatenders_all_2026_11', 'Maharashtra eTendering (all departments)', 'https://mahatenders.gov.in', 'nic_state', 'Maharashtra'],
+        ['source_cppp_all_2026_11', 'CPPP eProcure (all organisations)', 'https://eprocure.gov.in', 'etenders', 'CPPP'],
+        ['source_etenders_all_2026_11', 'eTenders CPSEs (all organisations)', 'https://etenders.gov.in', 'etenders', 'eTenders'],
+    ].map(([migration, name, host, adapter, label]) => ({
+        migration, name, base_url: host, adapter_type: adapter, scrape_interval_minutes: 120, priority: 5,
+        config: { host, allOrgs: true, keywordsOnly: true, maxPages: 25, label, state: label === 'Maharashtra' ? 'Maharashtra' : '' },
+    })),
     {
         migration: 'source_mumbai_port_2026_11',
         name: 'Mumbai Port Authority',
@@ -554,8 +576,11 @@ async function ensureBuiltInSources() {
         const [[done]] = await pool.query('SELECT id FROM app_migrations WHERE id = ?', [s.migration]);
         if (done) continue;
         // Same name, or the same reader already set up for the same organisation
-        const [[exists]] = await pool.query('SELECT id FROM tender_sources WHERE name = ? OR (adapter_type = ? AND config LIKE ?) LIMIT 1',
-            [s.name, s.adapter_type, `%${JSON.stringify(s.config.org).slice(1, -1)}%`]);
+        // (whole-portal sources have no org: matched by name only)
+        const [[exists]] = s.config.org
+            ? await pool.query('SELECT id FROM tender_sources WHERE name = ? OR (adapter_type = ? AND config LIKE ?) LIMIT 1',
+                [s.name, s.adapter_type, `%${JSON.stringify(s.config.org).slice(1, -1)}%`])
+            : await pool.query('SELECT id FROM tender_sources WHERE name = ? LIMIT 1', [s.name]);
         if (!exists) {
             await pool.query(
                 `INSERT INTO tender_sources (id, name, base_url, adapter_type, is_active, scrape_interval_minutes, config, priority, created_at, updated_at)
@@ -566,6 +591,14 @@ async function ensureBuiltInSources() {
         await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', [s.migration, exists ? 'already there' : 'source added']);
     }
     if (added.length) console.log(`[Sources] added: ${added.join(', ')}`);
+    // One time: IREPS (ireps.gov.in) forbids all robots in its robots.txt — TenderIQ respects
+    // robots.txt, so its source is switched off (it read nothing anyway). An admin can see why in
+    // the docs' "Not accessible" list.
+    const [[irepsOff]] = await pool.query('SELECT id FROM app_migrations WHERE id = ?', ['ireps_off_robots_2026_11']);
+    if (!irepsOff) {
+        const [r] = await pool.query("UPDATE tender_sources SET is_active = 0, updated_at = NOW() WHERE adapter_type = 'ireps'");
+        await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', ['ireps_off_robots_2026_11', `IREPS switched off (robots.txt): ${r.affectedRows} source(s)`]);
+    }
     await tidyPortalTenders();
     return added;
 }

@@ -22,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import api from '@/lib/api';
-import { ALL_COUNTRIES, EUROPE, EUROPE_COUNTRY_NAMES, UK, UK_NATIONS, isUkRegion, isLiveRegion, WORLD_BANK, isWorldBankRegion, MIDDLE_EAST, isMiddleEastRegion, MIDDLE_EAST_COUNTRY_NAMES, SOUTH_AMERICA, isSouthAmericaRegion, SOUTH_AMERICA_COUNTRY_NAMES, wbCountryName } from '@/lib/countries';
+import { ALL_COUNTRIES, EUROPE, EUROPE_COUNTRY_NAMES, UK, UK_NATIONS, isUkRegion, isLiveRegion, WORLD_BANK, isWorldBankRegion, MIDDLE_EAST, isMiddleEastRegion, MIDDLE_EAST_COUNTRY_NAMES, SOUTH_AMERICA, isSouthAmericaRegion, SOUTH_AMERICA_COUNTRY_NAMES, NORTH_AMERICA, isNorthAmericaRegion, NORTH_AMERICA_COUNTRY_NAMES, SOUTHEAST_ASIA, isSoutheastAsiaRegion, SOUTHEAST_ASIA_COUNTRY_NAMES, wbCountryName } from '@/lib/countries';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useLiveTenders } from '@/hooks/useLiveTenders';
@@ -213,8 +213,12 @@ function TendersPageContent() {
   const [meCountries, setMeCountries] = useState([]);
   const [saTotal, setSaTotal] = useState(null);
   const [saCountries, setSaCountries] = useState([]);
+  const [naTotal, setNaTotal] = useState(null);
+  const [naCountries, setNaCountries] = useState([]);
+  const [seaTotal, setSeaTotal] = useState(null);
+  const [seaCountries, setSeaCountries] = useState([]);
   // Which live regions are switched on in Admin → Sources
-  const [liveActive, setLiveActive] = useState({ ted: true, fts: true, worldbank: true, mideast: true, southamerica: true });
+  const [liveActive, setLiveActive] = useState({ ted: true, fts: true, worldbank: true, mideast: true, southamerica: true, northamerica: true, southeastasia: true });
   const [sectorFacets, setSectorFacets] = useState([]);
   // Live regions: { complete, total, default_label, counts: { sector: n } } for the Sector dropdown
   const [liveSectors, setLiveSectors] = useState(null);
@@ -234,6 +238,8 @@ function TendersPageContent() {
   const wbMode = isWorldBankRegion(selectedCountry);
   const meMode = isMiddleEastRegion(selectedCountry);
   const saMode = isSouthAmericaRegion(selectedCountry);
+  const naMode = isNorthAmericaRegion(selectedCountry);
+  const seaMode = isSoutheastAsiaRegion(selectedCountry);
   const [selectedCity, setSelectedCity] = useState(searchParams.get('city') || '');
   const [cityInput, setCityInput] = useState(searchParams.get('city') || '');
   const [liveInfo, setLiveInfo] = useState(null);
@@ -393,6 +399,10 @@ function TendersPageContent() {
       setMeCountries(res.data.mideast_countries || []);
       setSaTotal(res.data.southamerica_total ?? null);
       setSaCountries(res.data.southamerica_countries || []);
+      setNaTotal(res.data.northamerica_total ?? null);
+      setNaCountries(res.data.northamerica_countries || []);
+      setSeaTotal(res.data.southeastasia_total ?? null);
+      setSeaCountries(res.data.southeastasia_countries || []);
       if (res.data.live_active) setLiveActive(res.data.live_active);
       setSectorFacets(res.data.sectors || []);
       setRegionCounts(res.data.region_counts?.counts || {});
@@ -443,11 +453,11 @@ function TendersPageContent() {
       if (document.visibilityState !== 'visible') return;
       fetchTenders(true);
       // Middle East portals still loading after a server start: keep the dropdown counts current too
-      if (meMode || saMode) fetchFacets();
+      if (meMode || saMode || naMode || seaMode) fetchFacets();
     };
     const timer = setInterval(tick, 60 * 1000);
     return () => clearInterval(timer);
-  }, [europeMode, meMode, saMode, fetchTenders, fetchFacets]);
+  }, [europeMode, meMode, saMode, naMode, seaMode, fetchTenders, fetchFacets]);
   useEffect(() => {
     if (!europeMode || !liveInfo) return;
     const ids = new Set(tenders.map((t) => t.id));
@@ -815,7 +825,7 @@ function TendersPageContent() {
                 </option>
                 {/* Countries with their own region (Romania, Poland … Jordan, India) are listed there,
                     with their World Bank notices included — each country once */}
-                {wbCountries.filter((c) => !EUROPE_COUNTRY_NAMES.includes(c.label) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.label) && !SOUTH_AMERICA_COUNTRY_NAMES.includes(c.label) && c.label !== 'India').map((c) => (
+                {wbCountries.filter((c) => !EUROPE_COUNTRY_NAMES.includes(c.label) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.label) && !SOUTH_AMERICA_COUNTRY_NAMES.includes(c.label) && !NORTH_AMERICA_COUNTRY_NAMES.includes(c.label) && !SOUTHEAST_ASIA_COUNTRY_NAMES.includes(c.label) && c.label !== 'India').map((c) => (
                   <option key={c.value} value={c.value}>
                     🏦 {c.label} ({c.open.toLocaleString()})
                   </option>
@@ -834,6 +844,30 @@ function TendersPageContent() {
                 ))}
               </optgroup>
               )}
+              {liveActive.southeastasia !== false && (
+              <optgroup label="Southeast Asia — live from government portals">
+                <option value={SOUTHEAST_ASIA}>
+                  🌏 All Southeast Asia{seaTotal != null ? ` (${seaTotal.toLocaleString()})` : ''}
+                </option>
+                {seaCountries.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…') : (regionCounts[c.value] ?? c.open).toLocaleString()})
+                  </option>
+                ))}
+              </optgroup>
+              )}
+              {liveActive.northamerica !== false && (
+              <optgroup label="North America — live from official sources">
+                <option value={NORTH_AMERICA}>
+                  🌎 All North America{naTotal != null ? ` (${naTotal.toLocaleString()})` : ''}
+                </option>
+                {naCountries.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…') : (regionCounts[c.value] ?? c.open).toLocaleString()})
+                  </option>
+                ))}
+              </optgroup>
+              )}
               {liveActive.southamerica !== false && (
               <optgroup label="South America — live from government portals">
                 <option value={SOUTH_AMERICA}>
@@ -841,14 +875,14 @@ function TendersPageContent() {
                 </option>
                 {saCountries.map((c) => (
                   <option key={c.value} value={c.value}>
-                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? 'loading…' : (regionCounts[c.value] ?? c.open).toLocaleString()})
+                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…') : (regionCounts[c.value] ?? c.open).toLocaleString()})
                   </option>
                 ))}
               </optgroup>
               )}
               {/* No "United Nations" option: UNGM (where UN agencies publish) blocks automated access */}
               <optgroup label="All countries">
-                {ALL_COUNTRIES.filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.value) && !SOUTH_AMERICA_COUNTRY_NAMES.includes(c.value) && c.value !== UK
+                {ALL_COUNTRIES.filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.value) && !SOUTH_AMERICA_COUNTRY_NAMES.includes(c.value) && !NORTH_AMERICA_COUNTRY_NAMES.includes(c.value) && !SOUTHEAST_ASIA_COUNTRY_NAMES.includes(c.value) && c.value !== UK
                   && !(liveActive.worldbank !== false && wbCountries.some((w) => wbCountryName(w.label) === c.value))).map((opt) => (
                   <option key={opt.code} value={opt.value}>
                     {opt.flag} {opt.label} (0)
@@ -1019,6 +1053,20 @@ function TendersPageContent() {
                 projects, nothing is stored. Notices in French, Spanish or Portuguese are matched to your categories in English
                 (titles translated when available).{' '}
               </>
+            ) : seaMode ? (
+              <>
+                <span className="font-medium text-gray-900">Live from Southeast Asian government portals</span> — GeBIZ
+                (Singapore; its newest calls, kept until they close) and PhilGEPS (Philippines, open opportunities), plus the World
+                Bank's notices for the Philippines; open tenders that match your company keywords only, nothing is stored. Bidding
+                needs registration on each portal.{' '}
+              </>
+            ) : naMode ? (
+              <>
+                <span className="font-medium text-gray-900">Live from official North American sources</span> — SAM.gov (US federal
+                contract opportunities, from its public data extract) and CanadaBuys (Canada's open tender notices); open tenders that
+                match your company keywords only, nothing is stored. Bidding needs registration on each site (SAM.gov entity
+                registration in the USA).{' '}
+              </>
             ) : saMode ? (
               <>
                 <span className="font-medium text-gray-900">Live from South American government portals</span> — PNCP (Brazil),
@@ -1029,7 +1077,8 @@ function TendersPageContent() {
             ) : ukMode ? (
               <>
                 <span className="font-medium text-gray-900">Live from Find a Tender</span>, the UK government's official tender
-                service — open tenders only, nothing is stored.{' '}
+                service, plus Contracts Finder, Public Contracts Scotland and eTendersNI tenders that match your company keywords — open
+                tenders only, each tender listed once, nothing is stored.{' '}
               </>
             ) : (
               <>
@@ -1039,7 +1088,7 @@ function TendersPageContent() {
                 TenderNed (Netherlands), e-Zamówienia (Poland), PLACSP (Spain), ANAC (Italy), SIMAP (Switzerland), eTenders (Ireland), udbud.dk (Denmark), BASE (Portugal), Kommersannons (Sweden), ANKÖ (Austria), KIMDIS (Greece), VVZ (Czechia), IUB (Latvia), Riigihangete register (Estonia), CVP IS (Lithuania) and eTenders (Malta) that match your company keywords — each tender listed once.{' '}
               </>
             )}
-            {(!selectedCategory) && !saMode && (meMode ? 'Showing every open tender, dredging / marine / pipeline / shipping ones first — pick a Sector to narrow it. ' : 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. ')}
+            {(!selectedCategory) && !saMode && !naMode && !seaMode && (meMode ? 'Showing every open tender, dredging / marine / pipeline / shipping ones first — pick a Sector to narrow it. ' : 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. ')}
             Open a tender for its documents and how to apply.
           </p>
         </div>

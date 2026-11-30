@@ -6,6 +6,8 @@
  *   worldbank.js — Worldwide (World Bank procurement notices)
  *   middleeast.js — Middle East (Etimad, CAPT Kuwait, Monaqasat, Bahrain Tender Board)
  *   southamerica.js — South America (PNCP Brazil, SECOP II Colombia, Uruguay, Paraguay)
+ *   northamerica.js — North America (SAM.gov USA, CanadaBuys Canada)
+ *   southeastasia.js — Southeast Asia (GeBIZ Singapore, PhilGEPS Philippines)
  * The routes ask this registry which source serves a Region value or a
  * tender id, so adding a region means adding one module here.
  *
@@ -17,6 +19,8 @@ const fts = require('./fts');
 const worldbank = require('./worldbank');
 const middleeast = require('./middleeast');
 const southamerica = require('./southamerica');
+const northamerica = require('./northamerica');
+const southeastasia = require('./southeastasia');
 // Europe's national portals (France, Germany, Norway …): merged into the TED Europe views
 const europe = require('./europe');
 const settings = require('./settings');
@@ -29,6 +33,8 @@ const SOURCES = [
     { id: 'worldbank', module: worldbank, forRegion: worldbank.isWorldBankRegion, forId: worldbank.isLiveId },
     { id: 'mideast', module: middleeast, forRegion: middleeast.isMiddleEastRegion, forId: middleeast.isLiveId },
     { id: 'southamerica', module: southamerica, forRegion: southamerica.isSouthAmericaRegion, forId: southamerica.isLiveId },
+    { id: 'northamerica', module: northamerica, forRegion: northamerica.isNorthAmericaRegion, forId: northamerica.isLiveId },
+    { id: 'southeastasia', module: southeastasia, forRegion: southeastasia.isSoutheastAsiaRegion, forId: southeastasia.isLiveId },
     // never answers a Region itself (TED's Europe views include it); its own tender ids, Sources row, on/off
     { id: 'eunational', module: europe, forRegion: () => false, forId: europe.isLiveId },
 ];
@@ -91,6 +97,8 @@ async function count(id) {
     if (id === 'worldbank') return worldbank.countWorldBank();
     if (id === 'mideast') return middleeast.countMiddleEast();
     if (id === 'southamerica') return southamerica.countSouthAmerica();
+    if (id === 'northamerica') return northamerica.countNorthAmerica();
+    if (id === 'southeastasia') return southeastasia.countSoutheastAsia();
     return null;
 }
 
@@ -179,6 +187,8 @@ function regionCounts() {
         const tasks = [];
         if (isActive('ted')) for (const name of Object.keys(ted.EUROPE_COUNTRIES)) tasks.push([name, ted]);
         if (isActive('fts')) for (const name of ['England', 'Scotland', 'Wales', 'Northern Ireland']) tasks.push([name, fts]);
+        if (isActive('southeastasia')) for (const name of Object.values(southeastasia.PORTALS).map((p) => p.country)) tasks.push([`${southeastasia.COUNTRY_PREFIX}${name}`, southeastasia]);
+        if (isActive('northamerica')) for (const name of Object.values(northamerica.PORTALS).map((p) => p.country)) tasks.push([`${northamerica.COUNTRY_PREFIX}${name}`, northamerica]);
         if (isActive('southamerica')) for (const name of Object.values(southamerica.PORTALS).map((p) => p.country)) tasks.push([`${southamerica.COUNTRY_PREFIX}${name}`, southamerica]);
         if (isActive('mideast')) for (const name of middleeast.ME_COUNTRIES.filter((c) => c !== 'UAE')) tasks.push([`${middleeast.COUNTRY_PREFIX}${name}`, middleeast]);
         job.running = (async () => {
@@ -206,7 +216,7 @@ function regionCounts() {
 const activeMap = () => Object.fromEntries(SOURCES.map((s) => [s.id, isActive(s.id)]));
 
 module.exports = {
-    ted, fts, worldbank, middleeast, southamerica, europe,
+    ted, fts, worldbank, middleeast, southamerica, northamerica, southeastasia, europe,
     sourceForRegion, entryForRegion, sourceForId,
     init, updateSource, syncNow, count, sourceInfo, sourceInfos, activeMap, isActive, sectorCounts, regionCounts,
 };

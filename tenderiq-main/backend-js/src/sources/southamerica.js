@@ -93,30 +93,37 @@ const PORTALS = {
         // (/contratacoes/proposta), 50 a page, per procedure type: Concorrência (works / large
         // services) and Pregão (goods and common services incl. engineering). Direct awards
         // (dispensa / inexigibilidade) and accreditation calls (credenciamento) are not tenders.
-        async load(health) {
+        // The API is slow (15–60 s a page, sometimes HTTP 500): 4 pages at a time, a page that
+        // still fails after the retries is skipped, and tenders are shown as they come in.
+        async load(health, onPartial) {
             const until = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10).replace(/-/g, '');
             const now = Date.now();
             const items = new Map();
+            const get = (mod, page) => http(health, { url: 'https://pncp.gov.br/api/consulta/v1/contratacoes/proposta', timeout: 180000, params: { dataFinal: until, codigoModalidadeContratacao: mod, pagina: page, tamanhoPagina: 50 } });
+            const queue = [];
+            let failed = 0;
+            let firstOk = 0;
             for (const mod of [4, 5, 6, 7]) {
-                let pages = 1;
-                for (let page = 1; page <= Math.min(pages, 600); page++) {
-                    let res;
-                    try {
-                        res = await http(health, { url: 'https://pncp.gov.br/api/consulta/v1/contratacoes/proposta', params: { dataFinal: until, codigoModalidadeContratacao: mod, pagina: page, tamanhoPagina: 50 } });
-                    }
-                    catch (err) {
-                        if (page > 5) { console.warn(`[South America] PNCP type ${mod} stopped at page ${page}: ${err.message}`); break; }
-                        throw err;
-                    }
-                    if (res.status === 204 || !res.data) break;
-                    pages = Number(res.data.totalPaginas) || 1;
+                let res;
+                try { res = await get(mod, 1); }
+                catch (err) { failed++; console.warn(`[South America] PNCP type ${mod} page 1: ${err.message}`); continue; }
+                firstOk++;
+                take(res);
+                const pages = Math.min(Number(res.data?.totalPaginas) || 1, 600);
+                for (let p = 2; p <= pages; p++) queue.push([mod, p]);
+            }
+            if (!firstOk) throw new Error('PNCP did not answer');
+            function take(res) {
+                if (res.status === 204 || !res.data) return;
+                const fresh = [];
+                {
                     for (const x of res.data.data || []) {
                         const deadline = x.dataEncerramentoProposta ? iso(`${x.dataEncerramentoProposta}-03:00`) : null;
                         if (!deadline || new Date(deadline).getTime() < now) continue;
                         const org = x.orgaoEntidade || {};
                         const unit = x.unidadeOrgao || {};
                         const id = String(x.numeroControlePNCP || '').replace(/[^\w]/g, '-');
-                        items.set(id, {
+                        const c = {
                             id: `br-${id}`,
                             portal: 'brazil',
                             title: clean(x.objetoCompra).slice(0, 400),
@@ -130,12 +137,22 @@ const PORTALS = {
                             value: Number(x.valorTotalEstimado) > 0 ? Number(x.valorTotalEstimado) : null,
                             cpv: [],
                             link: org.cnpj ? `https://pncp.gov.br/app/editais/${org.cnpj}/${x.anoCompra}/${x.sequencialCompra}` : 'https://pncp.gov.br/app/editais',
-                        });
+                        };
+                        items.set(id, c);
+                        fresh.push(c);
                     }
-                    if (!(res.data.data || []).length) break;
+                }
+                if (fresh.length) onPartial?.(fresh);
+            }
+            const worker = async () => {
+                for (let job = queue.shift(); job; job = queue.shift()) {
+                    try { take(await get(job[0], job[1])); }
+                    catch { failed++; }
                     await wait(300);
                 }
-            }
+            };
+            await Promise.all([worker(), worker(), worker(), worker()]);
+            if (failed) console.warn(`[South America] PNCP: ${failed} pages did not answer (skipped)`);
             return [...items.values()];
         },
     },
@@ -324,7 +341,12 @@ async function syncPortal(key) {
         const p = PORTALS[key];
         try {
             const k = await keywords();
-            const list = await p.load(st.health);
+            // first load after a start: show matching tenders while the rest are still being read
+            const onPartial = (partial) => {
+                if (st.last_sync_at) return; // a reload keeps showing the previous full list instead
+                for (const c of partial) if (classify(c, k)) st.items.set(c.id, c);
+            };
+            const list = await p.load(st.health, onPartial);
             const now = Date.now();
             const kept = new Map();
             for (const c of list) {

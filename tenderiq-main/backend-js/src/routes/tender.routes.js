@@ -66,7 +66,7 @@ async function dbSources() {
     return dbSourcesCache.list;
 }
 // Regions that contain other regions (a search can narrow "Europe" to "Portugal")
-const PARENT_REGION = (r) => (live.ted.EUROPE_COUNTRIES[r] ? 'Europe' : String(r || '').startsWith('Middle East: ') ? 'Middle East' : String(r || '').startsWith('South America: ') ? 'South America'
+const PARENT_REGION = (r) => (live.ted.EUROPE_COUNTRIES[r] ? 'Europe' : String(r || '').startsWith('Middle East: ') ? 'Middle East' : String(r || '').startsWith('South America: ') ? 'South America' : String(r || '').startsWith('North America: ') ? 'North America' : String(r || '').startsWith('Southeast Asia: ') ? 'Southeast Asia'
     : String(r || '').startsWith('World Bank: ') ? 'World Bank' : ['England', 'Scotland', 'Wales', 'Northern Ireland'].includes(r) ? 'United Kingdom' : null);
 
 router.get('/', auth_1.authenticate, async (req, res) => {
@@ -253,6 +253,12 @@ router.get('/facets', auth_1.authenticate, async (_req, res) => {
             // South America portals (kept in memory, not stored): total + one entry per country
             southamerica_total: await live.count('southamerica'),
             southamerica_countries: live.isActive('southamerica') ? live.southamerica.countries() : [],
+            // North America (SAM.gov, CanadaBuys; kept in memory, not stored)
+            northamerica_total: await live.count('northamerica'),
+            northamerica_countries: live.isActive('northamerica') ? live.northamerica.countries() : [],
+            // Southeast Asia (GeBIZ, PhilGEPS; kept in memory, not stored)
+            southeastasia_total: await live.count('southeastasia'),
+            southeastasia_countries: live.isActive('southeastasia') ? live.southeastasia.countries() : [],
             // which live regions are switched on (Admin → Sources)
             live_active: live.activeMap(),
         });

@@ -116,8 +116,9 @@ function eppsPortal(cfg) {
         country: cfg.country,
         name: cfg.name,
         website: `${H}/epps/home.do`,
-        currency: 'EUR',
+        currency: cfg.currency || 'EUR',
         english: !!cfg.english,
+        uk: !!cfg.uk,
         ignore: cfg.ignore,
         seen: new Map(),    // resourceId → list entry
         details: new Map(), // resourceId → { above, cpv, nature, value }
@@ -127,7 +128,7 @@ function eppsPortal(cfg) {
             const headers = () => ({ Accept: 'text/html,application/xhtml+xml', Cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ') });
             take(await http(health, { url: `${H}/epps/home.do`, headers: headers(), responseType: 'text' }));
             const MON = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
-            const TZ = { EET: '+02:00', EEST: '+03:00', CET: '+01:00', CEST: '+02:00', GMT: '+00:00', UTC: '+00:00' };
+            const TZ = { EET: '+02:00', EEST: '+03:00', CET: '+01:00', CEST: '+02:00', GMT: '+00:00', BST: '+01:00', UTC: '+00:00' };
             // "Wed Dec 09 09:00:00 EET 2026"
             const when = (s) => { const m = String(s).match(/(\w{3}) (\d{2}) (\d{2}:\d{2}:\d{2}) ([A-Z]{3,4}) (\d{4})/); return m && MON[m[1]] ? iso(`${m[5]}-${MON[m[1]]}-${m[2]}T${m[3]}${TZ[m[4]] || '+01:00'}`) : null; };
             const first = !this.seen.size;
@@ -168,6 +169,7 @@ function eppsPortal(cfg) {
                     this.seen.set(id, {
                         id: `${cfg.prefix}-${id}`,
                         portal: cfg.key,
+                        nation: cfg.nation || null,
                         title,
                         text: about && about !== title ? about.slice(0, 600) : '',
                         reference: `${cfg.ref} ${clean(cell(col.ref).text()) || id}`,
@@ -1256,6 +1258,112 @@ const PORTALS = {
         key: 'malta', prefix: 'mt', country: 'Malta', name: 'etenders.gov.mt (Malta)', host: 'https://www.etenders.gov.mt', ref: 'eTenders MT', english: true,
     }),
 
+    /* ---------- United Kingdom (merged into the UK views with Find a Tender) ---------- */
+
+    contractsfinder: {
+        country: 'United Kingdom',
+        uk: true,
+        english: true,
+        name: 'Contracts Finder (UK)',
+        website: 'https://www.contractsfinder.service.gov.uk/Search',
+        currency: 'GBP',
+        // Contracts Finder's public OCDS search API: tender-stage notices published in the last 60
+        // days (100 a page, cursor paging), kept while active with a deadline ahead. Mostly England
+        // and UK central government, incl. below-threshold contracts that never go to Find a
+        // Tender; ones also on Find a Tender are listed once (dedupe). Contact points never read.
+        async load(health) {
+            const from = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 19) + 'Z';
+            const now = Date.now();
+            const items = new Map();
+            let url = `https://www.contractsfinder.service.gov.uk/Published/Notices/OCDS/Search?stages=tender&limit=100&publishedFrom=${from}`;
+            for (let page = 0; url && page < 150; page++) {
+                const res = await http(health, { url });
+                for (const r of res.data?.releases || []) {
+                    const t = r.tender || {};
+                    const deadline = iso(t.tenderPeriod?.endDate);
+                    if (t.status !== 'active' || !deadline || new Date(deadline).getTime() < now) continue;
+                    const buyer = (r.parties || []).find((p) => (p.roles || []).includes('buyer')) || {};
+                    const key = String(r.ocid || r.id);
+                    const prev = items.get(key);
+                    if (prev && String(prev.date) > String(iso(r.date))) continue; // newest release of a notice
+                    const cpv = [t.classification?.id, ...(t.items || []).flatMap((i) => [i.classification?.id, ...(i.additionalClassifications || []).map((a) => a.id)])].filter(Boolean);
+                    items.set(key, {
+                        id: `cf-${key.replace(/^ocds-[a-z0-9]+-/, '').slice(0, 40)}`,
+                        portal: 'contractsfinder',
+                        nation: 'England',
+                        title: clean(t.title),
+                        text: clean(t.description).slice(0, 600),
+                        reference: `CF ${String(r.id || '').slice(0, 8)}`,
+                        buyer: clean(r.buyer?.name || buyer.name) || null,
+                        city: clean(buyer.address?.locality) || null,
+                        deadline,
+                        date: iso(r.date),
+                        type: clean(t.procurementMethodDetails || t.procurementMethod) || null,
+                        value: Number(t.value?.amount) > 0 ? Number(t.value.amount) : null,
+                        cpv: [...new Set(cpv.map((c) => String(c).slice(0, 8)))],
+                        link: (t.documents || []).map((d) => d.url).find((u) => /contractsfinder/.test(u || '')) || 'https://www.contractsfinder.service.gov.uk/Search',
+                    });
+                }
+                url = res.data?.links?.next || null;
+                await wait(500);
+            }
+            return [...items.values()];
+        },
+    },
+
+    scotland: {
+        country: 'United Kingdom',
+        uk: true,
+        english: true,
+        name: 'Public Contracts Scotland (UK)',
+        website: 'https://www.publiccontractsscotland.gov.uk/',
+        currency: 'GBP',
+        // Public Contracts Scotland's official public API (api.publiccontractsscotland.gov.uk, OCDS,
+        // one month a request): contract notices (type 2) and below-threshold site notices
+        // (type 102) of this month and last month, kept while the deadline is ahead. The website
+        // itself forbids robots; the API host is the published route for reuse.
+        async load(health) {
+            const now = new Date();
+            const months = [-1, 0].map((k) => { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + k, 1)); return `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${d.getUTCFullYear()}`; });
+            const items = new Map();
+            for (const month of months) {
+                for (const type of [2, 102]) {
+                    const res = await http(health, { url: 'https://api.publiccontractsscotland.gov.uk/v1/Notices', params: { dateFrom: month, noticeType: type, outputType: 0 }, timeout: 180000 });
+                    for (const r of res.data?.releases || []) {
+                        const t = r.tender || {};
+                        const deadline = iso(t.tenderPeriod?.endDate);
+                        if (!deadline || new Date(deadline).getTime() < now.getTime()) continue;
+                        const buyer = (r.parties || []).find((p) => (p.roles || []).includes('buyer')) || {};
+                        const ref = String(r.id || '').replace(/^rls-\d+-/, '');
+                        const cpv = [t.classification?.id, ...(t.items || []).flatMap((i) => (i.additionalClassifications || []).map((a) => a.id))].filter(Boolean);
+                        items.set(String(r.ocid || ref), {
+                            id: `sc-${ref}`,
+                            portal: 'scotland',
+                            nation: 'Scotland',
+                            title: clean(t.title),
+                            text: clean(t.description).slice(0, 600),
+                            reference: `PCS ${ref}`,
+                            buyer: clean(r.buyer?.name || buyer.name) || null,
+                            city: clean(buyer.address?.locality) || null,
+                            deadline,
+                            date: iso(r.date),
+                            type: [clean(t.procurementMethodDetails), type === 102 ? 'below threshold' : ''].filter(Boolean).join(' · ') || null,
+                            value: Number(t.value?.amount) > 0 ? Number(t.value.amount) : null,
+                            cpv: [...new Set(cpv.map((c) => String(c).slice(0, 8)))],
+                            link: `https://www.publiccontractsscotland.gov.uk/search/show/search_view.aspx?ID=${ref}`,
+                        });
+                    }
+                    await wait(1500);
+                }
+            }
+            return [...items.values()];
+        },
+    },
+
+    nireland: eppsPortal({
+        key: 'nireland', prefix: 'ni', country: 'United Kingdom', name: 'eTendersNI (UK)', host: 'https://etendersni.gov.uk', ref: 'eTendersNI', english: true, uk: true, nation: 'Northern Ireland', currency: 'GBP',
+    }),
+
     poland: {
         country: 'Poland',
         name: 'e-Zamówienia BZP (Poland)',
@@ -1329,10 +1437,16 @@ let timer = null;
 /** English keywords, matched company keywords, categories, priority. Returns false when no keyword matches. */
 function classify(c, k) {
     // English-language portals (Ireland): the title itself is matched too
-    const own = PORTALS[c.portal]?.english ? `${c.title} ${c.text || ''}` : '';
+    // UK sources: the title + CPV codes only (their long descriptions — "continuous-wave laser",
+    // "calibration of pipettes" — matched navigation / marine words that say nothing about the work)
+    const uk = PORTALS[c.portal]?.uk;
+    const ukTitle = uk ? c.title.replace(/\p{L}*haven|navigation house/giu, ' ') : '';
+    const own = PORTALS[c.portal]?.english ? (uk ? ukTitle : `${c.title} ${c.text || ''}`) : '';
     // (a portal can drop words of its language that mean something else in another: Lithuanian
     // "kai" = when, Norwegian "kai" = quay)
-    const words = `${c.title} ${c.text || ''}`.replace(PORTALS[c.portal]?.ignore || /$^/, ' ');
+    // (UK town names ending in -haven — Stonehaven, Whitehaven — are not the Dutch "haven" = port;
+    // "Navigation House" is a building's name)
+    const words = (uk ? ukTitle : `${c.title} ${c.text || ''}`).replace(PORTALS[c.portal]?.ignore || /$^/, ' ');
     const english = [own, europeKeywords(words), cpvWords(c.cpv)].filter(Boolean).join(' ');
     const all = `${c.title} ${c.text || ''} ${english}`.toLowerCase();
     if (k.exclude.some((w) => all.includes(w))) return false;
@@ -1395,7 +1509,7 @@ function sync() {
 }
 
 const CACHE_FILE = path.join(process.env.LIVE_CACHE_DIR || path.join(require('os').tmpdir(), 'tenderiq-live-cache'), 'europe-national.json.gz');
-const SAVED = ['id', 'portal', 'title', 'text', 'reference', 'buyer', 'city', 'deadline', 'date', 'type', 'value', 'cpv', 'link'];
+const SAVED = ['id', 'portal', 'nation', 'title', 'text', 'reference', 'buyer', 'city', 'deadline', 'date', 'type', 'value', 'cpv', 'link'];
 let saveTimer = null;
 function saveCacheSoon() {
     if (saveTimer) return;
@@ -1467,12 +1581,16 @@ const countries = () => [...new Set(Object.values(PORTALS).map((p) => p.country)
  */
 function list({ region, city, category, search, sortBy } = {}) {
     const now = new Date().toISOString();
-    const country = region && region !== 'Europe' ? region : null;
+    // UK portals (Contracts Finder, Scotland, NI) belong to the UK views (fts.js), not to Europe's
+    const NATIONS = ['England', 'Scotland', 'Wales', 'Northern Ireland'];
+    const nation = NATIONS.includes(region) ? region : null;
+    const country = nation ? 'United Kingdom' : region && region !== 'Europe' ? region : null;
     const q = String(search || '').trim();
     const matches = require('../services/search.service').matcher(q);
     const cityQ = String(city || '').trim().toLowerCase();
     const out = allItems().filter((c) => (!c.deadline || c.deadline >= now)
-        && (!country || PORTALS[c.portal].country === country)
+        && (country ? PORTALS[c.portal].country === country : !PORTALS[c.portal].uk)
+        && (!nation || c.nation === nation)
         && (!cityQ || c.search_text.includes(cityQ))
         && (!category || c.categories.includes(category))
         && (!q || matches(c.search_text)));
@@ -1513,10 +1631,10 @@ function toTender(c) {
         submission_end_date: c.deadline,
         closing_date: c.deadline,
         city: c.city,
-        location: [c.city, p.country].filter(Boolean).join(', '),
+        location: [c.city, c.nation, p.country].filter(Boolean).join(', '),
         country: p.country,
         source_name: p.name,
-        source_label: `${p.name} — national tender (not on TED), shown live`,
+        source_label: p.uk ? `${p.name} — shown live` : `${p.name} — national tender (not on TED), shown live`,
         source_url: c.link,
         is_priority: c.is_priority,
         is_shortlisted: false,

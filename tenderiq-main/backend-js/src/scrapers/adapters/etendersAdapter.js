@@ -76,15 +76,18 @@ class EtendersAdapter extends baseAdapter_1.BaseAdapter {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             };
+            // config.allOrgs: the whole portal's "Latest Active Tenders" (Coal India, NTPC, IOCL …
+            // portals; with config.keywordsOnly the scrape keeps only company-keyword matches)
+            const listPage = this.config?.allOrgs ? 'FrontEndLatestActiveTenders' : 'FrontEndLatestActiveTendersOrgwise';
             const response = page === 1
                 ? await axios_1.default.get(`${host}${appPath}`, {
-                    params: { page: 'FrontEndLatestActiveTendersOrgwise', service: 'page', org },
+                    params: this.config?.allOrgs ? { page: listPage, service: 'page' } : { page: listPage, service: 'page', org },
                     headers, timeout: 30000,
                 })
                 : await axios_1.default.get(`${host}${appPath}`, {
                     params: {
-                        component: '$TablePages.linkPage', page: 'FrontEndLatestActiveTendersOrgwise', service: 'direct',
-                        session: 'T', sp: ['AFrontEndLatestActiveTendersOrgwise,table', String(page)],
+                        component: '$TablePages.linkPage', page: listPage, service: 'direct',
+                        session: 'T', sp: [`A${listPage},table`, String(page)],
                     },
                     paramsSerializer: { indexes: null },
                     headers: { ...headers, Cookie: this.sessionCookie }, timeout: 30000,

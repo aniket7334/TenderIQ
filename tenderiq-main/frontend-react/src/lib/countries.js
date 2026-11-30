@@ -70,6 +70,18 @@ export const isMiddleEastRegion = (v) => v === MIDDLE_EAST || String(v || '').st
 export const SOUTH_AMERICA = 'South America';
 export const SOUTH_AMERICA_PREFIX = 'South America: ';
 export const SOUTH_AMERICA_COUNTRY_NAMES = ['Brazil', 'Colombia', 'Uruguay', 'Paraguay'];
+/* North America: SAM.gov (USA), CanadaBuys (Canada), shown live (not stored). Must match
+   backend-js/src/sources/northamerica.js. */
+export const NORTH_AMERICA = 'North America';
+export const NORTH_AMERICA_PREFIX = 'North America: ';
+export const NORTH_AMERICA_COUNTRY_NAMES = ['United States', 'Canada'];
+/* Southeast Asia: GeBIZ (Singapore), PhilGEPS (Philippines), shown live (not stored). Must match
+   backend-js/src/sources/southeastasia.js. */
+export const SOUTHEAST_ASIA = 'Southeast Asia';
+export const SOUTHEAST_ASIA_PREFIX = 'Southeast Asia: ';
+export const SOUTHEAST_ASIA_COUNTRY_NAMES = ['Singapore', 'Philippines'];
+export const isSoutheastAsiaRegion = (v) => v === SOUTHEAST_ASIA || String(v || '').startsWith(SOUTHEAST_ASIA_PREFIX) || SOUTHEAST_ASIA_COUNTRY_NAMES.includes(v);
+export const isNorthAmericaRegion = (v) => v === NORTH_AMERICA || String(v || '').startsWith(NORTH_AMERICA_PREFIX) || NORTH_AMERICA_COUNTRY_NAMES.includes(v);
 export const isSouthAmericaRegion = (v) => v === SOUTH_AMERICA || String(v || '').startsWith(SOUTH_AMERICA_PREFIX) || SOUTH_AMERICA_COUNTRY_NAMES.includes(v);
 
 /* World Bank country names → the names in ALL_COUNTRIES (browser names), so a World Bank
@@ -88,4 +100,4 @@ const WB_NAMES = {
 export const wbCountryName = (label) => WB_NAMES[label] || label;
 
 /** Regions served live by the API (not from the database). */
-export const isLiveRegion = (v) => isEuropeRegion(v) || isUkRegion(v) || isWorldBankRegion(v) || isMiddleEastRegion(v) || isSouthAmericaRegion(v);
+export const isLiveRegion = (v) => isEuropeRegion(v) || isUkRegion(v) || isWorldBankRegion(v) || isMiddleEastRegion(v) || isSouthAmericaRegion(v) || isNorthAmericaRegion(v) || isSoutheastAsiaRegion(v);

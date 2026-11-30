@@ -287,15 +287,40 @@ async function searchTenders({ region, city, category, search, page = 1, pageSiz
     else list.sort((a, b) => first(a, b) || String(b.date).localeCompare(String(a.date)));
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
     const pageNo = Math.max(Number(page) || 1, 1);
+    // + the UK's other official sources (Contracts Finder, Public Contracts Scotland, eTendersNI —
+    // europe.js, company-keyword matches only). One entry per tender: a tender on Find a Tender
+    // and on one of them is listed once (Find a Tender's entry). Without a search or sector the
+    // view shows the marine / dredging / pipeline group, so only their priority tenders then.
+    const fta = list.map(toTender);
+    let others = [];
+    if (require('./index').isActive('eunational')) {
+        const europe = require('./europe');
+        const nationQ = NATIONS.includes(region) ? region : UK;
+        others = europe.list({ region: nationQ, city, category, search, sortBy })
+            .filter((c) => category || String(search || '').trim() || c.is_priority)
+            .map(europe.toTender);
+    }
+    const { dedupe } = require('./dedupe');
+    const all = others.length ? dedupe(fta.concat(others)) : fta;
+    if (others.length) {
+        // one order for both lists: closest to the search, then the chosen sort
+        const rel2 = require('../services/search.service').relevance(search);
+        const sc = new Map(String(search || '').trim() ? all.map((t) => [t, rel2(`${t.title} ${t.title_keywords || ''}`)]) : []);
+        const byDeadline = sortBy === 'submission_deadline' || sortBy === 'submission_end_date';
+        all.sort((a, b) => ((sc.get(b) || 0) - (sc.get(a) || 0))
+            || (byDeadline ? String(a.submission_end_date).localeCompare(String(b.submission_end_date)) : String(b.published_date).localeCompare(String(a.published_date))));
+    }
     return {
-        items: list.slice((pageNo - 1) * size, pageNo * size).map(toTender),
-        total: list.length,
+        items: all.slice((pageNo - 1) * size, pageNo * size),
+        total: all.length,
         page: pageNo,
         page_size: size,
-        total_pages: Math.max(1, Math.ceil(list.length / size)),
+        total_pages: Math.max(1, Math.ceil(all.length / size)),
         live_source: 'Find a Tender',
         synced_at: lastSyncAt,
         default_sectors: !category,
+        national_total: others.length,
+        fts_total: list.length,
     };
 }
 
