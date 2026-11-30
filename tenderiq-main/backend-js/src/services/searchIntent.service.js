@@ -55,7 +55,7 @@ const LIVE_SOURCES = {
     Norway: ['doffin'], Finland: ['hilma'], Netherlands: ['tenderned'], Poland: ['ezamowienia', 'e-zamowienia', 'bzp'],
     Spain: ['placsp'], Italy: ['anac', 'pubblicita legale'], Switzerland: ['simap'], Denmark: ['udbud.dk', 'udbud'],
     Sweden: ['kommersannons'], Austria: ['ankoe', 'anko'], Portugal: ['base.gov', 'impic'], Greece: ['kimdis', 'khmdhs', 'diavgeia'], Czechia: ['vvz', 'vestnik verejnych zakazek'],
-    Latvia: ['iub', 'eis.gov.lv'], Estonia: ['riigihanked', 'riigihangete register'], Lithuania: ['cvp is', 'cvpis', 'viesiejipirkimai'], 'United Kingdom': ['find a tender', 'fts'],
+    Latvia: ['iub', 'eis.gov.lv'], Estonia: ['riigihanked', 'riigihangete register'], Lithuania: ['cvp is', 'cvpis', 'viesiejipirkimai'], Malta: ['etenders.gov.mt', 'etenders malta'], 'United Kingdom': ['find a tender', 'fts'],
     'World Bank': ['worldbank'], 'Middle East: Saudi Arabia': ['etimad'], 'Middle East: Qatar': ['monaqasat'], 'Middle East: Kuwait': ['capt'],
     'Middle East: Bahrain': ['tender board bahrain'], 'Middle East: Jordan': ['joneps'], 'Middle East: Oman': ['oman tender board'],
 };

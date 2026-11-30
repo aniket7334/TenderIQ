@@ -1012,7 +1012,7 @@ function TendersPageContent() {
                 <span className="font-medium text-gray-900">Live from TED</span>, the EU's official tender journal — open
                 calls for tender only, nothing is stored. Listed first: smaller <span className="font-medium text-gray-900">national
                 tenders</span> (not on TED) from BOAMP (France), Öffentliche Vergabe (Germany), Doffin (Norway), HILMA (Finland),
-                TenderNed (Netherlands), e-Zamówienia (Poland), PLACSP (Spain), ANAC (Italy), SIMAP (Switzerland), eTenders (Ireland), udbud.dk (Denmark), BASE (Portugal), Kommersannons (Sweden), ANKÖ (Austria), KIMDIS (Greece), VVZ (Czechia), IUB (Latvia), Riigihangete register (Estonia) and CVP IS (Lithuania) that match your company keywords — each tender listed once.{' '}
+                TenderNed (Netherlands), e-Zamówienia (Poland), PLACSP (Spain), ANAC (Italy), SIMAP (Switzerland), eTenders (Ireland), udbud.dk (Denmark), BASE (Portugal), Kommersannons (Sweden), ANKÖ (Austria), KIMDIS (Greece), VVZ (Czechia), IUB (Latvia), Riigihangete register (Estonia), CVP IS (Lithuania) and eTenders (Malta) that match your company keywords — each tender listed once.{' '}
               </>
             )}
             {(!selectedCategory) && (meMode ? 'Showing every open tender, dredging / marine / pipeline / shipping ones first — pick a Sector to narrow it. ' : 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. ')}

@@ -31,6 +31,7 @@
  *   Latvia       IUB open data, daily JSON files (pil-under …)  ~345 open national tenders
  *   Estonia      Riigihangete register monthly eForms XML      ~250 open national tenders
  *   Lithuania    CVP IS latest-procurements list + details     ~2,000 open calls (below-threshold kept)
+ *   Malta        etenders.gov.mt (same ePPS software) + details  ~1,650 open calls (below-threshold kept)
  *
  * Kept in memory, reloaded every 60 minutes, and in a small disk cache (like the Middle East
  * module) so a restart shows tenders at once.
@@ -98,6 +99,122 @@ async function keywords() {
         console.warn('[Europe national] keywords unavailable:', err.message);
     }
     return kw;
+}
+
+/**
+ * A national portal on European Dynamics' ePPS software (Lithuania's CVP IS, Malta's
+ * etenders.gov.mt): the public "latest calls for tenders" list (10 a page, newest first, session
+ * cookie). Each call that matches the company keywords is opened once (kept in memory): "Above or
+ * Below EU Threshold: Below" / "… tarptautinio pirkimo vertės ribos: Žemiau" = national (kept);
+ * "Above" / "Virš" = on TED (left out); CPV codes and value from the page. Later loads read the
+ * list only until they reach calls already seen. Columns are found by their headings (each
+ * portal has its own set and language).
+ */
+function eppsPortal(cfg) {
+    const H = cfg.host;
+    return {
+        country: cfg.country,
+        name: cfg.name,
+        website: `${H}/epps/home.do`,
+        currency: 'EUR',
+        english: !!cfg.english,
+        ignore: cfg.ignore,
+        seen: new Map(),    // resourceId → list entry
+        details: new Map(), // resourceId → { above, cpv, nature, value }
+        async load(health, { wanted }) {
+            const jar = {};
+            const take = (res) => (res.headers['set-cookie'] || []).forEach((c) => { const kv = c.split(';')[0]; const i = kv.indexOf('='); jar[kv.slice(0, i)] = kv.slice(i + 1); });
+            const headers = () => ({ Accept: 'text/html,application/xhtml+xml', Cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ') });
+            take(await http(health, { url: `${H}/epps/home.do`, headers: headers(), responseType: 'text' }));
+            const MON = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
+            const TZ = { EET: '+02:00', EEST: '+03:00', CET: '+01:00', CEST: '+02:00', GMT: '+00:00', UTC: '+00:00' };
+            // "Wed Dec 09 09:00:00 EET 2026"
+            const when = (s) => { const m = String(s).match(/(\w{3}) (\d{2}) (\d{2}:\d{2}:\d{2}) ([A-Z]{3,4}) (\d{4})/); return m && MON[m[1]] ? iso(`${m[5]}-${MON[m[1]]}-${m[2]}T${m[3]}${TZ[m[4]] || '+01:00'}`) : null; };
+            const first = !this.seen.size;
+            let pages = 250;
+            let pager = 'd-3680175-p';
+            let knownRun = 0;
+            let col = null;
+            for (let page = 1; page <= Math.min(pages, 250); page++) {
+                const res = await http(health, { url: `${H}/epps/quickSearchAction.do?searchType=cftFTS&latest=true&${pager}=${page}`, headers: headers(), responseType: 'text' });
+                take(res);
+                const html = String(res.data);
+                const $ = cheerio.load(html);
+                if (page === 1) {
+                    pager = (html.match(/\?(d-\d+-p)=\d+/) || [])[1] || pager;
+                    const total = Number(((clean($('body').text()).match(/([\d,]+)\s+(?:rezultat|results)/i) || [])[1] || '').replace(/,/g, ''));
+                    if (total) pages = Math.ceil(total / 10);
+                    const heads = $('thead th').toArray().map((th) => clean($(th).text()).toLowerCase());
+                    const find = (re) => heads.findIndex((h) => re.test(h));
+                    col = {
+                        title: find(/pavadinimas|^title/), ref: find(/pirkimo id|unique id/), buyer: find(/^pv$|^ca$|contracting/),
+                        info: find(/informacija|info/), date: find(/paskelbimo|publication/), deadline: find(/terminas|deadline/),
+                        proc: find(/būdas|procedure/), value: find(/vertė|value/),
+                    };
+                    if (col.title < 0) col.title = 1;
+                }
+                const rows = $('tbody tr').toArray();
+                let fresh = 0;
+                for (const tr of rows) {
+                    const td = $(tr).find('td');
+                    const cell = (i) => (i >= 0 ? td.eq(i) : $(''));
+                    const a = cell(col.title).find('a').first();
+                    const id = ((a.attr('href') || '').match(/resourceId=(\d+)/) || [])[1];
+                    if (!id) continue;
+                    if (!this.seen.has(id)) fresh++;
+                    const title = clean(a.text());
+                    const about = clean(cell(col.info).find('img').attr('title'));
+                    const value = Number(clean(cell(col.value).text()).replace(/,/g, ''));
+                    this.seen.set(id, {
+                        id: `${cfg.prefix}-${id}`,
+                        portal: cfg.key,
+                        title,
+                        text: about && about !== title ? about.slice(0, 600) : '',
+                        reference: `${cfg.ref} ${clean(cell(col.ref).text()) || id}`,
+                        buyer: clean(cell(col.buyer).text()).replace(/\s*\(PV\)$/, '') || null,
+                        city: null,
+                        deadline: when(cell(col.deadline).text()),
+                        date: when(cell(col.date).text()),
+                        type: clean(cell(col.proc).text()) || null,
+                        value: value > 0 ? value : null,
+                        cpv: [],
+                        link: `${H}/epps/cft/prepareViewCfTWS.do?resourceId=${id}`,
+                    });
+                }
+                if (!rows.length) break;
+                knownRun = fresh ? 0 : knownRun + 1;
+                if (!first && knownRun >= 2) break; // reached calls already seen
+                await wait(900);
+            }
+            const now = Date.now();
+            const items = [];
+            for (const [id, c] of this.seen) {
+                if (!c.deadline || new Date(c.deadline).getTime() < now) { this.seen.delete(id); this.details.delete(id); continue; }
+                if (!wanted(c)) continue;
+                let d = this.details.get(id);
+                if (!d) {
+                    try {
+                        const det = await http(health, { url: c.link, headers: headers(), responseType: 'text' });
+                        const text = String(det.data).replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, '\n').replace(/&nbsp;/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n');
+                        const level = (text.match(/(?:tarptautinio pirkimo vertės ribos|Above or Below EU Threshold)\s*:\n(\S+)/i) || [])[1] || '';
+                        const val = Number(((text.match(/(?:Estimated Contract Value|Numatoma vertė) \(EUR\)\s*:\n([\d,.]+)/i) || [])[1] || '').replace(/,/g, ''));
+                        d = {
+                            above: /^(Virš|Above)/i.test(level),
+                            cpv: [...new Set([...text.matchAll(/\n(\d{8})-/g)].map((m) => m[1]))],
+                            nature: clean((text.match(/(?:Pirkimo objekto tipas|Procurement Type)\s*:\n([^\n]+)/) || [])[1]) || null,
+                            value: val > 0 ? val : null,
+                        };
+                    }
+                    catch { continue; }
+                    this.details.set(id, d);
+                    await wait(600);
+                }
+                if (d.above) continue; // above the EU threshold: on TED
+                items.push({ ...c, cpv: d.cpv, value: c.value || d.value, type: [c.type, d.nature, 'below EU threshold'].filter(Boolean).join(' · ') });
+            }
+            return items;
+        },
+    };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1129,104 +1246,15 @@ const PORTALS = {
         },
     },
 
-    lithuania: {
-        country: 'Lithuania',
-        name: 'CVP IS (Lithuania)',
-        website: 'https://viesiejipirkimai.lt/epps/home.do',
-        currency: 'EUR',
-        // The Central Public Procurement Information System (CVP IS) public "latest procurements"
-        // list: ~2,000 open calls, 10 a page, newest first. Each call that matches the company
-        // keywords is opened once (kept in memory): "… tarptautinio pirkimo vertės ribos: Žemiau"
-        // = below the international (EU) threshold, national (kept); "Virš" = on TED (left out).
-        // Later loads read the list only until they reach calls already seen.
+    lithuania: eppsPortal({
+        key: 'lithuania', prefix: 'lt', country: 'Lithuania', name: 'CVP IS (Lithuania)', host: 'https://viesiejipirkimai.lt', ref: 'CVP IS',
         // "kai" = when, and many word forms end in -kai ("diagnostikai"); Norwegian "kai" = quay
         ignore: /\p{L}*kai(?![\p{L}])/giu,
-        seen: new Map(),    // resourceId → list entry
-        details: new Map(), // resourceId → { below, cpv, deadline }
-        async load(health, { wanted }) {
-            const H = 'https://viesiejipirkimai.lt';
-            const jar = {};
-            const take = (res) => (res.headers['set-cookie'] || []).forEach((c) => { const kv = c.split(';')[0]; const i = kv.indexOf('='); jar[kv.slice(0, i)] = kv.slice(i + 1); });
-            const headers = () => ({ Accept: 'text/html,application/xhtml+xml', Cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ') });
-            take(await http(health, { url: `${H}/epps/home.do`, headers: headers(), responseType: 'text' }));
-            const MON = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
-            // "Wed Dec 09 09:00:00 EET 2026"
-            const when = (s) => { const m = String(s).match(/(\w{3}) (\d{2}) (\d{2}:\d{2}:\d{2}) (EET|EEST) (\d{4})/); return m && MON[m[1]] ? iso(`${m[5]}-${MON[m[1]]}-${m[2]}T${m[3]}${m[4] === 'EEST' ? '+03:00' : '+02:00'}`) : null; };
-            const first = !this.seen.size;
-            let pages = 250;
-            let pager = 'd-3680175-p';
-            let knownRun = 0;
-            for (let page = 1; page <= Math.min(pages, 250); page++) {
-                const res = await http(health, { url: `${H}/epps/quickSearchAction.do?searchType=cftFTS&latest=true&${pager}=${page}`, headers: headers(), responseType: 'text' });
-                take(res);
-                const html = String(res.data);
-                if (page === 1) {
-                    pager = (html.match(/\?(d-\d+-p)=\d+/) || [])[1] || pager;
-                    const total = Number(((html.match(/([\d,]+)\s+rezultat/) || [])[1] || '').replace(/,/g, ''));
-                    if (total) pages = Math.ceil(total / 10);
-                }
-                const $ = cheerio.load(html);
-                const rows = $('tbody tr').toArray();
-                let fresh = 0;
-                for (const tr of rows) {
-                    const td = $(tr).find('td');
-                    const a = td.eq(1).find('a').first();
-                    const id = ((a.attr('href') || '').match(/resourceId=(\d+)/) || [])[1];
-                    if (!id) continue;
-                    if (!this.seen.has(id)) fresh++;
-                    const title = clean(a.text());
-                    const about = clean(td.eq(4).find('img').attr('title'));
-                    const value = Number(clean(td.eq(11).text()));
-                    this.seen.set(id, {
-                        id: `lt-${id}`,
-                        portal: 'lithuania',
-                        title,
-                        text: about && about !== title ? about.slice(0, 600) : '',
-                        reference: `CVP IS ${id}`,
-                        buyer: clean(td.eq(3).text()).replace(/\s*\(PV\)$/, '') || null,
-                        city: null,
-                        deadline: when(td.eq(6).text()),
-                        date: when(td.eq(5).text()),
-                        type: clean(td.eq(7).text()) || null,
-                        value: value > 0 ? value : null,
-                        cpv: [],
-                        link: `${H}/epps/cft/prepareViewCfTWS.do?resourceId=${id}`,
-                    });
-                }
-                if (!rows.length) break;
-                knownRun = fresh ? 0 : knownRun + 1;
-                if (!first && knownRun >= 2) break; // reached calls already seen
-                await wait(900);
-            }
-            const now = Date.now();
-            const items = [];
-            for (const [id, c] of this.seen) {
-                if (!c.deadline || new Date(c.deadline).getTime() < now) { this.seen.delete(id); this.details.delete(id); continue; }
-                if (!wanted(c)) continue;
-                let d = this.details.get(id);
-                if (!d) {
-                    try {
-                        const det = await http(health, { url: c.link, headers: headers(), responseType: 'text' });
-                        const text = String(det.data).replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, '\n').replace(/&nbsp;/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n');
-                        const level = (text.match(/tarptautinio pirkimo vertės ribos:\n(Žemiau|Virš)/i) || [])[1] || '';
-                        const dl = text.match(/pateikimo terminas ?:\n(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})/);
-                        d = {
-                            above: /^Virš/i.test(level),
-                            cpv: [...new Set([...text.matchAll(/\n(\d{8})-/g)].map((m) => m[1]))],
-                            nature: clean((text.match(/Pirkimo objekto tipas:\n([^\n]+)/) || [])[1]) || null,
-                            deadline: dl ? iso(`${dl[3]}-${dl[2]}-${dl[1]}T${dl[4]}:00+02:00`) : null,
-                        };
-                    }
-                    catch { continue; }
-                    this.details.set(id, d);
-                    await wait(600);
-                }
-                if (d.above) continue; // above the international threshold: on TED
-                items.push({ ...c, cpv: d.cpv, type: [c.type, d.nature, 'below EU threshold'].filter(Boolean).join(' · ') });
-            }
-            return items;
-        },
-    },
+    }),
+
+    malta: eppsPortal({
+        key: 'malta', prefix: 'mt', country: 'Malta', name: 'etenders.gov.mt (Malta)', host: 'https://www.etenders.gov.mt', ref: 'eTenders MT', english: true,
+    }),
 
     poland: {
         country: 'Poland',
@@ -1566,7 +1594,7 @@ async function sourceInfo({ fresh = false, offline = false } = {}) {
         adapter: 'europe-national',
         name: `Europe national portals (${Object.values(PORTALS).map((p) => p.name).join(', ')})`,
         type: 'live',
-        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch · etenders.gov.ie · udbud.dk · dados.gov.pt · kommersannons.se · ogd.ankoe.at · cerpp.eprocurement.gov.gr · vvz.nipez.cz · open.iub.gov.lv · riigihanked.riik.ee · viesiejipirkimai.lt',
+        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch · etenders.gov.ie · udbud.dk · dados.gov.pt · kommersannons.se · ogd.ankoe.at · cerpp.eprocurement.gov.gr · vvz.nipez.cz · open.iub.gov.lv · riigihanked.riik.ee · viesiejipirkimai.lt · etenders.gov.mt',
         website: PORTALS.boamp.website,
         open_path: '/tenders?country=Europe',
         region_label: 'Europe (with TED)',
