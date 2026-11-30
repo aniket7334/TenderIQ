@@ -160,11 +160,48 @@ async function sectorCounts(region, { waitMs = 8000 } = {}) {
     };
 }
 
+/* ------------------------------------------------------------------ */
+/*  Tender counts per country for the Region dropdown                  */
+/* ------------------------------------------------------------------ */
+// Each country / nation is counted by asking its own view for its total (the same number the
+// list shows when it is chosen). Europe needs one TED request per country, so this runs in the
+// background (3 at a time) and is kept 30 minutes; the dropdown shows what is ready.
+let regionJob = null;
+function regionCounts() {
+    const fresh = regionJob && (regionJob.running || Date.now() - regionJob.at < SECTOR_TTL_MS);
+    if (!fresh) {
+        const job = { at: Date.now(), done: false, counts: {}, running: null };
+        regionJob = job;
+        const tasks = [];
+        if (isActive('ted')) for (const name of Object.keys(ted.EUROPE_COUNTRIES)) tasks.push([name, ted]);
+        if (isActive('fts')) for (const name of ['England', 'Scotland', 'Wales', 'Northern Ireland']) tasks.push([name, fts]);
+        if (isActive('mideast')) for (const name of middleeast.ME_COUNTRIES.filter((c) => c !== 'UAE')) tasks.push([`${middleeast.COUNTRY_PREFIX}${name}`, middleeast]);
+        job.running = (async () => {
+            const queue = [...tasks];
+            let missed = 0;
+            const worker = async () => {
+                for (let t = queue.shift(); t; t = queue.shift()) {
+                    // TED sometimes answers "too many requests" while other counts run: try twice more
+                    for (let attempt = 1; attempt <= 3; attempt++) {
+                        try { job.counts[t[0]] = (await t[1].searchTenders({ region: t[0], page: 1, pageSize: 1 })).total; break; }
+                        catch { if (attempt === 3) missed++; else await new Promise((r) => setTimeout(r, 4000 * attempt)); }
+                    }
+                }
+            };
+            await Promise.all([worker(), worker()]);
+            job.done = true;
+            // some still unknown → count again in 2 minutes instead of 30
+            job.at = missed ? Date.now() - SECTOR_TTL_MS + 2 * 60 * 1000 : Date.now();
+        })().catch(() => {}).finally(() => { job.running = null; });
+    }
+    return { complete: regionJob.done, counts: { ...regionJob.counts } };
+}
+
 /** Which live regions are switched on (for the Region dropdown). */
 const activeMap = () => Object.fromEntries(SOURCES.map((s) => [s.id, isActive(s.id)]));
 
 module.exports = {
     ted, fts, worldbank, middleeast, europe,
     sourceForRegion, entryForRegion, sourceForId,
-    init, updateSource, syncNow, count, sourceInfo, sourceInfos, activeMap, isActive, sectorCounts,
+    init, updateSource, syncNow, count, sourceInfo, sourceInfos, activeMap, isActive, sectorCounts, regionCounts,
 };

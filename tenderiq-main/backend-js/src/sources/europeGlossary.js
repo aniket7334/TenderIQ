@@ -247,11 +247,35 @@ const ENTRIES = [
     ['faro|fari|segnalamenti marittimi', 'lighthouse navigation', 'word'],
     ['batimetric|idrografic', 'hydrographic survey', 'start'],
     ['cavo sottomarino|cavi sottomarini', 'subsea cable', 'word'],
+
+    /* ---------------- Danish ---------------- */
+    ['uddybning|oprensning af havn|klapning|sedimentfjernelse', 'dredging', 'part'],
+    ['havn|havne', 'port', 'part'],
+    ['kaj\\b|kajen|kajer|kajanlæg|kajstrækning|kajkonstruktion|bolværk', 'quay', 'part'],
+    ['mole\\b|molen|moler|bølgebryder', 'breakwater', 'part'],
+    ['anløbsbro|bådebro|badebro|ponton|flydebro|færgeleje', 'jetty berth', 'part'],
+    ['kystbeskyttelse|kystsikring|diger|digeanlæg|sandfodring', 'coastal protection', 'part'],
+    ['spuns|pæleramning|pælefundering|nedramning', 'piling', 'part'],
+    ['transportledning|trykledning|ledningsanlæg|ledningsarbejde|forsyningsledning|havledning|udløbsledning', 'pipeline', 'part'],
+    ['vandforsyning|vandværk|drikkevand', 'water supply', 'part'],
+    ['styret underboring|styret boring', 'hdd horizontal directional drilling', 'part'],
+    ['tunnel', 'tunnelling', 'part'],
+    ['bro|broen|broer|broerne|brokonstruktion|viadukt', 'bridge', 'word'],
+    ['vejanlæg|vejarbejde|vejprojekt|vejbelægning|asfaltering|kørebane|vejforlægning', 'road', 'part'],
+    ['motorvej', 'highway', 'part'],
+    ['jernbane|sporarbejde|letbane', 'railway', 'part'],
+    ['nybyggeri|renovering|ombygning|tilbygning|totalentreprise|hovedentreprise|byggeri|anlægsarbejde', 'construction building', 'part'],
+    ['vvs-arbejde|vvs arbejde|vvs-installation', 'plumbing', 'part'],
+    ['skib|skibe|fartøj|færge|færger|redningsbåd|arbejdsbåd', 'vessel', 'word'],
+    ['skibsværft|værft', 'shipbuilding ship repair', 'part'],
+    ['slæbebåd', 'tug tugboat', 'part'],
+    ['fyrtårn|afmærkning af sejlløb|sejlrende', 'lighthouse navigation', 'part'],
+    ['søkabel|havkabel', 'subsea cable', 'part'],
 ];
 
 // Removed before matching: airports / street names that contain a "port" word
 // (and city names ending in -haven / -hafen: Bremerhaven, Ludwigshafen … say nothing about the work)
-const REMOVE = /ayuntamiento de astillero|el astillero|porto cristo|portocolom|puerto real|el puerto de santa maría|puerto del rosario|puerto de la cruz|puertollano|puerto lumbreras|flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
+const REMOVE = /københavns?|frederikshavns?|lufthavn|vejledning|brochure|ayuntamiento de astillero|el astillero|porto cristo|portocolom|puerto real|el puerto de santa maría|puerto del rosario|puerto de la cruz|puertollano|puerto lumbreras|flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
 
 const RX = ENTRIES.map(([body, en, kind]) => [
     kind === 'word' ? new RegExp(`(^|[^\\p{L}])(${body})(?![\\p{L}])`, 'iu')

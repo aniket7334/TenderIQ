@@ -64,5 +64,20 @@ export const MIDDLE_EAST_PREFIX = 'Middle East: ';
 export const MIDDLE_EAST_COUNTRY_NAMES = ['Saudi Arabia', 'Kuwait', 'Qatar', 'Bahrain', 'United Arab Emirates', 'UAE', 'Oman', 'Jordan', 'Israel'];
 export const isMiddleEastRegion = (v) => v === MIDDLE_EAST || String(v || '').startsWith(MIDDLE_EAST_PREFIX) || MIDDLE_EAST_COUNTRY_NAMES.includes(v);
 
+/* World Bank country names → the names in ALL_COUNTRIES (browser names), so a World Bank
+   country isn't listed a second time under "All countries". */
+const WB_NAMES = {
+  'Egypt, Arab Republic of': 'Egypt', 'Congo, Democratic Republic of': 'Congo - Kinshasa', 'Congo, Republic of': 'Congo - Brazzaville',
+  'Gambia, The': 'Gambia', "Lao People's Democratic Republic": 'Laos', 'Kyrgyz Republic': 'Kyrgyzstan',
+  'Micronesia, Federated States of': 'Micronesia', 'Somalia, Federal Republic of': 'Somalia', Turkiye: 'Türkiye',
+  "Cote d'Ivoire": 'Côte d’Ivoire', 'West Bank and Gaza': 'Palestinian Territories', 'Syrian Arab Republic': 'Syria',
+  'Sao Tome and Principe': 'São Tomé & Príncipe', 'Yemen, Republic of': 'Yemen', 'Iran, Islamic Republic of': 'Iran',
+  'Bosnia and Herzegovina': 'Bosnia & Herzegovina', 'Venezuela, RB': 'Venezuela', 'Korea, Republic of': 'South Korea',
+  'St. Vincent and the Grenadines': 'St. Vincent & Grenadines', 'St. Kitts and Nevis': 'St. Kitts & Nevis', 'St Maarten': 'Sint Maarten',
+  'Bahamas, The': 'Bahamas', 'Cabo Verde': 'Cape Verde', 'Myanmar': 'Myanmar (Burma)', 'Antigua and Barbuda': 'Antigua & Barbuda',
+  'Trinidad and Tobago': 'Trinidad & Tobago', 'Hong Kong SAR, China': 'Hong Kong', 'Macao SAR, China': 'Macao',
+};
+export const wbCountryName = (label) => WB_NAMES[label] || label;
+
 /** Regions served live by the API (not from the database). */
 export const isLiveRegion = (v) => isEuropeRegion(v) || isUkRegion(v) || isWorldBankRegion(v) || isMiddleEastRegion(v);

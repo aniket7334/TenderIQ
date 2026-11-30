@@ -83,7 +83,7 @@ router.get('/', auth_1.authenticate, async (req, res) => {
     }
     try {
         const { search, status, internal_status, source_id, location, country, category, min_value, max_value, date_from, date_to, is_shortlisted, page, page_size, sort_by, sort_order, priority_first, } = req.query;
-        const result = await tenderService.listTenders({
+        const dbList = (pageNo, size) => tenderService.listTenders({
             search: search,
             status: status,
             internal_status: internal_status,
@@ -100,12 +100,34 @@ router.get('/', auth_1.authenticate, async (req, res) => {
                 : is_shortlisted === 'false'
                     ? false
                     : undefined,
-            page: page ? Number(page) : 1,
-            page_size: page_size ? Number(page_size) : 20,
+            page: pageNo,
+            page_size: size,
             sortBy: sort_by,
             sortOrder: sort_order,
             priorityFirst: priority_first === '1' || priority_first === 'true',
         });
+        const pageNo = page ? Number(page) : 1;
+        const size = page_size ? Number(page_size) : 20;
+        let result;
+        // India: + the World Bank's open notices for India (listed first), so India is one entry in
+        // the Region dropdown with all its tenders. Not with filters only stored tenders have.
+        const wb = country === 'India' && !status && !internal_status && !source_id && !min_value && !max_value && !date_from && !date_to && !is_shortlisted
+            ? live.worldbank.tendersFor(['India'], { category, search }) : [];
+        if (!wb.length) result = await dbList(pageNo, size);
+        else {
+            const N = wb.length;
+            const start = (pageNo - 1) * size;
+            const items = wb.slice(start, start + size);
+            const dbOffset = Math.max(0, start - N);
+            const dbPage = Math.floor(dbOffset / size) + 1;
+            const within = dbOffset % size;
+            const first = await dbList(dbPage, size);
+            let more = first.items.slice(within);
+            if (items.length + more.length < size && within > 0 && dbPage * size < first.total) more = more.concat((await dbList(dbPage + 1, size)).items);
+            items.push(...more.slice(0, size - items.length));
+            const total = N + Number(first.total || 0);
+            result = { ...first, items, total, page: pageNo, page_size: size, total_pages: Math.max(1, Math.ceil(total / size)), world_bank_total: N };
+        }
         // What the search was understood as (shown on the Tenders page)
         if (search) result.search_understood = require('../services/search.service').explain(search);
         res.json(result);
@@ -172,7 +194,10 @@ router.get('/facets', auth_1.authenticate, async (_req, res) => {
                 || (a.focus ? focusOrder.get(a.sector) - focusOrder.get(b.sector) : b.count - a.count || a.sector.localeCompare(b.sector)));
         res.json({
             sectors: sectorList,
-            regions: india.count ? [{ country: 'India', count: Number(india.count) }] : [],
+            // India's count includes its World Bank notices (shown in the India view too)
+            regions: india.count ? [{ country: 'India', count: Number(india.count) + live.worldbank.tendersFor(['India']).length }] : [],
+            // Tender counts per country / nation of the live regions ({ complete, counts: { Germany: 2726, … } })
+            region_counts: live.regionCounts(),
             // Live count for "All Europe" (TED, not stored); null if TED didn't answer in time
             europe_total: await live.count('ted'),
             // Live count for "All UK" (Find a Tender, kept in memory, not stored)

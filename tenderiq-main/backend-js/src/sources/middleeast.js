@@ -923,12 +923,18 @@ async function searchTenders({ region, city, category, search, page = 1, pageSiz
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
     const pageNo = Math.max(Number(page) || 1, 1);
     const synced = Object.values(state).map((s) => s.last_sync_at).filter(Boolean).sort();
+    // + World Bank notices of these countries (e.g. Jordan), so a country is one entry in the
+    // Region dropdown with all its tenders; listed after the portals' own tenders
+    const named = countryInText(search);
+    const wbCountry = regionCountry(region) || named?.country;
+    const all = list.map(toTender).concat(require('./worldbank').tendersFor(wbCountry ? [wbCountry] : Object.keys(COUNTRY_WORDS),
+        { city, category, search: named ? named.rest : search }));
     return {
-        items: list.slice((pageNo - 1) * size, pageNo * size).map(toTender),
-        total: list.length,
+        items: all.slice((pageNo - 1) * size, pageNo * size),
+        total: all.length,
         page: pageNo,
         page_size: size,
-        total_pages: Math.max(1, Math.ceil(list.length / size)),
+        total_pages: Math.max(1, Math.ceil(all.length / size)),
         live_source: 'Middle East',
         synced_at: synced[0] || null,
         // e.g. ['Saudi Arabia']: first load after a server start still running — the list grows

@@ -342,10 +342,13 @@ async function searchTenders(opts = {}) {
     const size = Math.min(Math.max(Number(opts.pageSize) || 20, 1), 100);
     const pageNo = Math.max(Number(opts.page) || 1, 1);
     // (switched off in Admin → Sources → TED's tenders only)
-    const natList = require('./index').isActive('eunational') ? national.list(opts) : [];
+    const natList = (require('./index').isActive('eunational') ? national.list(opts) : []).map(national.toTender);
+    // + World Bank notices of these countries (Romania, Poland …), so a country is one entry
+    // in the Region dropdown with all its tenders
+    natList.push(...require('./worldbank').tendersFor(opts.region === EUROPE ? Object.keys(EUROPE_COUNTRIES) : [opts.region], opts));
     const N = natList.length;
     const start = (pageNo - 1) * size;
-    const items = natList.slice(start, start + size).map(national.toTender);
+    const items = natList.slice(start, start + size);
     const need = size - items.length;
     const tedOffset = Math.max(0, start - N);
     const tedPage = Math.floor(tedOffset / size) + 1;

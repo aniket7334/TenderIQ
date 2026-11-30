@@ -435,7 +435,28 @@ const status = async () => ({
     last_error: health.last_error,
 });
 
+/**
+ * World Bank notices of countries that have their own region in TenderIQ (Romania, Poland …
+ * in Europe, Jordan in the Middle East, India), shown inside that country's view so a country
+ * is listed once in the Region dropdown. Marine ones first. [] while not loaded / switched off.
+ * names: one country name or an array of them.
+ */
+function tendersFor(names, { city, category, search } = {}) {
+    if (!lastSyncAt || !require('./index').isActive('worldbank')) return [];
+    const list = [].concat(names || []).flatMap((n) => openNotices({ region: `${COUNTRY_PREFIX}${n}`, city, category, search }));
+    list.sort((a, b) => Number(b.is_priority) - Number(a.is_priority) || String(b.date).localeCompare(String(a.date)));
+    return list.map(toTender);
+}
+
+/** Open notices per country name (for the Region dropdown counts). */
+function countsByCountry() {
+    const out = {};
+    for (const c of countries()) out[c.label] = c.open;
+    return out;
+}
+
 module.exports = {
     REGION, COUNTRY_PREFIX, isWorldBankRegion, isLiveId: (id) => String(id || '').startsWith(ID_PREFIX),
     warmUp, stopSync, setSyncMinutes, searchTenders, getTender, getDocuments, countWorldBank, countries, sourceInfo, status,
+    tendersFor, countsByCountry,
 };

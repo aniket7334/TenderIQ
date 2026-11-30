@@ -22,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import api from '@/lib/api';
-import { ALL_COUNTRIES, EUROPE, EUROPE_COUNTRY_NAMES, UK, UK_NATIONS, isUkRegion, isLiveRegion, WORLD_BANK, isWorldBankRegion, MIDDLE_EAST, isMiddleEastRegion, MIDDLE_EAST_COUNTRY_NAMES } from '@/lib/countries';
+import { ALL_COUNTRIES, EUROPE, EUROPE_COUNTRY_NAMES, UK, UK_NATIONS, isUkRegion, isLiveRegion, WORLD_BANK, isWorldBankRegion, MIDDLE_EAST, isMiddleEastRegion, MIDDLE_EAST_COUNTRY_NAMES, wbCountryName } from '@/lib/countries';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useLiveTenders } from '@/hooks/useLiveTenders';
@@ -216,6 +216,8 @@ function TendersPageContent() {
   const [sectorFacets, setSectorFacets] = useState([]);
   // Live regions: { complete, total, default_label, counts: { sector: n } } for the Sector dropdown
   const [liveSectors, setLiveSectors] = useState(null);
+  // Tender counts per country / nation of the live regions ({ Germany: 2726, 'Middle East: Jordan': 361 … })
+  const [regionCounts, setRegionCounts] = useState({});
   const [showFilters, setShowFilters] = useState(false);
 
   const [selectedCategory, setSelectedCategory] = useState(searchParams.get('category') || '');
@@ -371,6 +373,8 @@ function TendersPageContent() {
     }
   }, []);
 
+  const facetRetries = useRef(0);
+  const fetchFacetsRef = useRef(null);
   const fetchFacets = useCallback(async () => {
     try {
       const res = await api.get('/tenders/facets');
@@ -383,10 +387,16 @@ function TendersPageContent() {
       setMeCountries(res.data.mideast_countries || []);
       if (res.data.live_active) setLiveActive(res.data.live_active);
       setSectorFacets(res.data.sectors || []);
+      setRegionCounts(res.data.region_counts?.counts || {});
+      if (res.data.region_counts && !res.data.region_counts.complete && (facetRetries.current += 1) < 15) {
+        setTimeout(() => fetchFacetsRef.current?.(), 5000);
+      }
     } catch {
       // non-critical — dropdowns fall back to hardcoded lists
     }
   }, []);
+
+  fetchFacetsRef.current = fetchFacets;
 
   useEffect(() => {
     fetchTenders();
@@ -772,7 +782,7 @@ function TendersPageContent() {
                   const opt = ALL_COUNTRIES.find((c) => c.value === name);
                   return (
                     <option key={`eu-${name}`} value={name}>
-                      {opt?.flag} {name}
+                      {opt?.flag} {name}{regionCounts[name] != null ? ` (${regionCounts[name].toLocaleString()})` : ''}
                     </option>
                   );
                 })}
@@ -785,7 +795,7 @@ function TendersPageContent() {
                 </option>
                 {UK_NATIONS.map((name) => (
                   <option key={`uk-${name}`} value={name}>
-                    🇬🇧 {name}
+                    🇬🇧 {name}{regionCounts[name] != null ? ` (${regionCounts[name].toLocaleString()})` : ''}
                   </option>
                 ))}
               </optgroup>
@@ -795,9 +805,11 @@ function TendersPageContent() {
                 <option value={WORLD_BANK}>
                   🏦 All World Bank countries{wbTotal != null ? ` (${wbTotal.toLocaleString()})` : ''}
                 </option>
-                {wbCountries.map((c) => (
+                {/* Countries with their own region (Romania, Poland … Jordan, India) are listed there,
+                    with their World Bank notices included — each country once */}
+                {wbCountries.filter((c) => !EUROPE_COUNTRY_NAMES.includes(c.label) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.label) && c.label !== 'India').map((c) => (
                   <option key={c.value} value={c.value}>
-                    🏦 {c.label} ({c.open} open)
+                    🏦 {c.label} ({c.open.toLocaleString()})
                   </option>
                 ))}
               </optgroup>
@@ -809,16 +821,17 @@ function TendersPageContent() {
                 </option>
                 {meCountries.map((c) => (
                   <option key={c.value} value={c.value}>
-                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…') : `${c.open} open`})
+                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…') : (regionCounts[c.value] ?? c.open).toLocaleString()})
                   </option>
                 ))}
               </optgroup>
               )}
               {/* No "United Nations" option: UNGM (where UN agencies publish) blocks automated access */}
               <optgroup label="All countries">
-                {ALL_COUNTRIES.filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.value) && c.value !== UK).map((opt) => (
+                {ALL_COUNTRIES.filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.value) && c.value !== UK
+                  && !(liveActive.worldbank !== false && wbCountries.some((w) => wbCountryName(w.label) === c.value))).map((opt) => (
                   <option key={opt.code} value={opt.value}>
-                    {opt.flag} {opt.label}
+                    {opt.flag} {opt.label} (0)
                   </option>
                 ))}
               </optgroup>
@@ -996,7 +1009,7 @@ function TendersPageContent() {
                 <span className="font-medium text-gray-900">Live from TED</span>, the EU's official tender journal — open
                 calls for tender only, nothing is stored. Listed first: smaller <span className="font-medium text-gray-900">national
                 tenders</span> (not on TED) from BOAMP (France), Öffentliche Vergabe (Germany), Doffin (Norway), HILMA (Finland),
-                TenderNed (Netherlands), e-Zamówienia (Poland), PLACSP (Spain), ANAC (Italy) and SIMAP (Switzerland) that match your company keywords.{' '}
+                TenderNed (Netherlands), e-Zamówienia (Poland), PLACSP (Spain), ANAC (Italy), SIMAP (Switzerland), eTenders (Ireland) and udbud.dk (Denmark) that match your company keywords.{' '}
               </>
             )}
             {(!selectedCategory) && (meMode ? 'Showing every open tender, dredging / marine / pipeline / shipping ones first — pick a Sector to narrow it. ' : 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. ')}

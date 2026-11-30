@@ -21,11 +21,14 @@
  *   Spain        PLACSP open-data ATOM feed (incremental)      ~1,300 open national tenders
  *   Italy        ANAC Pubblicità Legale API (keyword searches) calls with a future deadline
  *   Switzerland  SIMAP REST search + details (cookie session)  ~360 open national tenders
+ *   Ireland      eTenders below-threshold list (HTML)           ~340 open national tenders
+ *   Denmark      udbud.dk search API (DKE = below threshold)    ~30 open national tenders
  *
  * Kept in memory, reloaded every 60 minutes, and in a small disk cache (like the Middle East
  * module) so a restart shows tenders at once.
  */
 const axios = require('axios');
+const cheerio = require('cheerio');
 const zlib = require('zlib');
 const fs = require('fs');
 const path = require('path');
@@ -541,6 +544,109 @@ const PORTALS = {
         },
     },
 
+    denmark: {
+        country: 'Denmark',
+        name: 'udbud.dk (Denmark)',
+        website: 'https://udbud.dk/',
+        currency: 'DKK',
+        // The public search API: all active notices, newest first, 100 a page (~25 pages).
+        // National ones are "Annoncering under tærskelværdien" (bkSubTypeKode DKE…); the others are
+        // EU directive notices with a TED number. Only calls for competition with a future deadline.
+        async load(health) {
+            const items = [];
+            const now = Date.now();
+            for (let page = 1; page <= 40; page++) {
+                const res = await http(health, {
+                    method: 'post', url: 'https://udbud.dk/soegning/public/soegeresultat',
+                    headers: { 'Content-Type': 'application/json' },
+                    data: {
+                        fritekstQuery: '', filterDto: { cpvKoder: [] }, udbudStatusFilter: 'AKTIV',
+                        pagineringDto: { aktuelSide: page, maksElementer: 100, sorteringFelt: 'PUBLIKATION_DATO', retning: 'Desc' },
+                    },
+                });
+                const rows = res.data?.resultatElementDtoList || [];
+                for (const r of rows) {
+                    const d = r.dataDa || {};
+                    if (!String(d.bkSubTypeKode || '').startsWith('DKE') || d.formulartypeKode !== 'competition') continue;
+                    const deadline = iso((d.tidsfrister || [])[0]);
+                    if (!deadline || new Date(deadline).getTime() < now) continue;
+                    const pub = String(d.publiceringsdato || '').match(/(\d{2})-(\d{2})-(\d{4})/);
+                    items.push({
+                        id: `dk-${r.noticeId}`,
+                        portal: 'denmark',
+                        title: clean(d.titel),
+                        text: clean(d.beskrivelse).slice(0, 600),
+                        reference: `udbud.dk ${String(r.noticeId).slice(0, 8)}`,
+                        buyer: clean(d.ordregiver) || null,
+                        city: null,
+                        deadline,
+                        date: pub ? iso(`${pub[3]}-${pub[2]}-${pub[1]}T12:00:00+01:00`) : null,
+                        type: 'Below EU threshold',
+                        value: Number(d.anslaaetVaerdi) > 0 ? Number(d.anslaaetVaerdi) : null,
+                        cpv: [d.cpvKode].filter(Boolean),
+                        link: `https://udbud.dk/detaljevisning?noticeId=${r.noticeId}&noticeVersion=${r.noticeVersion || '01'}&noticePublicationNumber=${r.noticePublicationNumber || ''}`,
+                    });
+                }
+                if (rows.length < 100 || page * 100 >= Number(res.data?.totaltAntalResultater || 0)) break;
+                await wait(1000);
+            }
+            return items;
+        },
+    },
+
+    ireland: {
+        country: 'Ireland',
+        name: 'eTenders (Ireland)',
+        website: 'https://www.etenders.gov.ie/epps/viewCFTSAction.do?mode=search&threshold=prompt.below&isFTS=true&status=cft.status.tender.submission',
+        currency: 'EUR',
+        english: true,
+        // The portal's own "below threshold, open for tender submission" list (10 a page, ~35 pages)
+        // — below-threshold tenders are not on TED. The site rejects requests without normal
+        // browser headers; nothing else is needed (no sign-in). Preliminary market consultations
+        // are not calls for tender and are left out.
+        async load(health) {
+            const H = 'https://www.etenders.gov.ie';
+            const headers = { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-GB,en;q=0.9' };
+            const dmyt = (t) => { const m = clean(t).match(/(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/); return m ? iso(`${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}:00+00:00`) : null; };
+            const items = [];
+            const now = Date.now();
+            let last = 1;
+            for (let page = 1; page <= Math.min(last, 80); page++) {
+                const res = await http(health, { url: `${H}/epps/viewCFTSAction.do?mode=search&threshold=prompt.below&d-3680175-p=${page}&isFTS=true&status=cft.status.tender.submission`, headers, responseType: 'text' });
+                const html = String(res.data);
+                if (/Request Rejected/i.test(html)) throw new Error('the portal rejected the request (bot defence)');
+                if (page === 1) last = Math.max(1, ...[...html.matchAll(/d-3680175-p=(\d+)/g)].map((m) => Number(m[1])));
+                const $ = cheerio.load(html);
+                $('table#T01 tbody tr').each((_, tr) => {
+                    const td = $(tr).find('td');
+                    const cell = (i) => clean($(td[i]).text());
+                    const href = $(tr).find('a[href*="resourceId="]').first().attr('href') || '';
+                    if (!/prepareViewCfTWS/.test(href)) return; // market consultations etc.
+                    const deadline = dmyt(cell(6));
+                    if (!cell(1) || !deadline || new Date(deadline).getTime() < now) return;
+                    const value = Number(cell(11).replace(/[^\d.]/g, ''));
+                    items.push({
+                        id: `ie-${cell(2)}`,
+                        portal: 'ireland',
+                        title: cell(1),
+                        text: cell(4).slice(0, 600),
+                        reference: `eTenders ${cell(2)}`,
+                        buyer: cell(3) || null,
+                        city: null,
+                        deadline,
+                        date: dmyt(cell(5)),
+                        type: [cell(7), 'below EU threshold'].filter(Boolean).join(' · '),
+                        value: value > 0 ? value : null,
+                        cpv: [],
+                        link: `${H}${href}`,
+                    });
+                });
+                await wait(1200);
+            }
+            return items;
+        },
+    },
+
     poland: {
         country: 'Poland',
         name: 'e-Zamówienia BZP (Poland)',
@@ -613,7 +719,9 @@ let timer = null;
 
 /** English keywords, matched company keywords, categories, priority. Returns false when no keyword matches. */
 function classify(c, k) {
-    const english = [europeKeywords(`${c.title} ${c.text || ''}`), cpvWords(c.cpv)].filter(Boolean).join(' ');
+    // English-language portals (Ireland): the title itself is matched too
+    const own = PORTALS[c.portal]?.english ? `${c.title} ${c.text || ''}` : '';
+    const english = [own, europeKeywords(`${c.title} ${c.text || ''}`), cpvWords(c.cpv)].filter(Boolean).join(' ');
     const all = `${c.title} ${c.text || ''} ${english}`.toLowerCase();
     if (k.exclude.some((w) => all.includes(w))) return false;
     const matched = k.include.filter((x) => x.match(english.toLowerCase()));
@@ -868,7 +976,7 @@ async function sourceInfo({ fresh = false, offline = false } = {}) {
         adapter: 'europe-national',
         name: `Europe national portals (${Object.values(PORTALS).map((p) => p.name).join(', ')})`,
         type: 'live',
-        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch',
+        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch · etenders.gov.ie · udbud.dk',
         website: PORTALS.boamp.website,
         open_path: '/tenders?country=Europe',
         region_label: 'Europe (with TED)',
