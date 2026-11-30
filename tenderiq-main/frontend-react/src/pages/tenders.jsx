@@ -22,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import api from '@/lib/api';
-import { ALL_COUNTRIES, EUROPE, EUROPE_COUNTRY_NAMES, UK, UK_NATIONS, isUkRegion, isLiveRegion, WORLD_BANK, isWorldBankRegion, MIDDLE_EAST, isMiddleEastRegion, MIDDLE_EAST_COUNTRY_NAMES, wbCountryName } from '@/lib/countries';
+import { ALL_COUNTRIES, EUROPE, EUROPE_COUNTRY_NAMES, UK, UK_NATIONS, isUkRegion, isLiveRegion, WORLD_BANK, isWorldBankRegion, MIDDLE_EAST, isMiddleEastRegion, MIDDLE_EAST_COUNTRY_NAMES, SOUTH_AMERICA, isSouthAmericaRegion, SOUTH_AMERICA_COUNTRY_NAMES, wbCountryName } from '@/lib/countries';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useLiveTenders } from '@/hooks/useLiveTenders';
@@ -211,8 +211,10 @@ function TendersPageContent() {
   const [wbCountries, setWbCountries] = useState([]);
   const [meTotal, setMeTotal] = useState(null);
   const [meCountries, setMeCountries] = useState([]);
+  const [saTotal, setSaTotal] = useState(null);
+  const [saCountries, setSaCountries] = useState([]);
   // Which live regions are switched on in Admin → Sources
-  const [liveActive, setLiveActive] = useState({ ted: true, fts: true, worldbank: true, mideast: true });
+  const [liveActive, setLiveActive] = useState({ ted: true, fts: true, worldbank: true, mideast: true, southamerica: true });
   const [sectorFacets, setSectorFacets] = useState([]);
   // Live regions: { complete, total, default_label, counts: { sector: n } } for the Sector dropdown
   const [liveSectors, setLiveSectors] = useState(null);
@@ -231,6 +233,7 @@ function TendersPageContent() {
   const ukMode = isUkRegion(selectedCountry);
   const wbMode = isWorldBankRegion(selectedCountry);
   const meMode = isMiddleEastRegion(selectedCountry);
+  const saMode = isSouthAmericaRegion(selectedCountry);
   const [selectedCity, setSelectedCity] = useState(searchParams.get('city') || '');
   const [cityInput, setCityInput] = useState(searchParams.get('city') || '');
   const [liveInfo, setLiveInfo] = useState(null);
@@ -388,6 +391,8 @@ function TendersPageContent() {
       setWbCountries(res.data.worldbank_countries || []);
       setMeTotal(res.data.mideast_total ?? null);
       setMeCountries(res.data.mideast_countries || []);
+      setSaTotal(res.data.southamerica_total ?? null);
+      setSaCountries(res.data.southamerica_countries || []);
       if (res.data.live_active) setLiveActive(res.data.live_active);
       setSectorFacets(res.data.sectors || []);
       setRegionCounts(res.data.region_counts?.counts || {});
@@ -438,11 +443,11 @@ function TendersPageContent() {
       if (document.visibilityState !== 'visible') return;
       fetchTenders(true);
       // Middle East portals still loading after a server start: keep the dropdown counts current too
-      if (meMode) fetchFacets();
+      if (meMode || saMode) fetchFacets();
     };
     const timer = setInterval(tick, 60 * 1000);
     return () => clearInterval(timer);
-  }, [europeMode, meMode, fetchTenders, fetchFacets]);
+  }, [europeMode, meMode, saMode, fetchTenders, fetchFacets]);
   useEffect(() => {
     if (!europeMode || !liveInfo) return;
     const ids = new Set(tenders.map((t) => t.id));
@@ -810,7 +815,7 @@ function TendersPageContent() {
                 </option>
                 {/* Countries with their own region (Romania, Poland … Jordan, India) are listed there,
                     with their World Bank notices included — each country once */}
-                {wbCountries.filter((c) => !EUROPE_COUNTRY_NAMES.includes(c.label) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.label) && c.label !== 'India').map((c) => (
+                {wbCountries.filter((c) => !EUROPE_COUNTRY_NAMES.includes(c.label) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.label) && !SOUTH_AMERICA_COUNTRY_NAMES.includes(c.label) && c.label !== 'India').map((c) => (
                   <option key={c.value} value={c.value}>
                     🏦 {c.label} ({c.open.toLocaleString()})
                   </option>
@@ -829,9 +834,21 @@ function TendersPageContent() {
                 ))}
               </optgroup>
               )}
+              {liveActive.southamerica !== false && (
+              <optgroup label="South America — live from government portals">
+                <option value={SOUTH_AMERICA}>
+                  🌎 All South America{saTotal != null ? ` (${saTotal.toLocaleString()})` : ''}
+                </option>
+                {saCountries.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? 'loading…' : (regionCounts[c.value] ?? c.open).toLocaleString()})
+                  </option>
+                ))}
+              </optgroup>
+              )}
               {/* No "United Nations" option: UNGM (where UN agencies publish) blocks automated access */}
               <optgroup label="All countries">
-                {ALL_COUNTRIES.filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.value) && c.value !== UK
+                {ALL_COUNTRIES.filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.value) && !SOUTH_AMERICA_COUNTRY_NAMES.includes(c.value) && c.value !== UK
                   && !(liveActive.worldbank !== false && wbCountries.some((w) => wbCountryName(w.label) === c.value))).map((opt) => (
                   <option key={opt.code} value={opt.value}>
                     {opt.flag} {opt.label} (0)
@@ -1002,6 +1019,13 @@ function TendersPageContent() {
                 projects, nothing is stored. Notices in French, Spanish or Portuguese are matched to your categories in English
                 (titles translated when available).{' '}
               </>
+            ) : saMode ? (
+              <>
+                <span className="font-medium text-gray-900">Live from South American government portals</span> — PNCP (Brazil),
+                SECOP II (Colombia), Compras Estatales (Uruguay) and DNCP (Paraguay), plus the World Bank's notices for these countries; open
+                tenders that match your company keywords only, nothing is stored. Portuguese and Spanish titles are matched through English
+                keywords. Bidding needs registration on each portal.{' '}
+              </>
             ) : ukMode ? (
               <>
                 <span className="font-medium text-gray-900">Live from Find a Tender</span>, the UK government's official tender
@@ -1015,7 +1039,7 @@ function TendersPageContent() {
                 TenderNed (Netherlands), e-Zamówienia (Poland), PLACSP (Spain), ANAC (Italy), SIMAP (Switzerland), eTenders (Ireland), udbud.dk (Denmark), BASE (Portugal), Kommersannons (Sweden), ANKÖ (Austria), KIMDIS (Greece), VVZ (Czechia), IUB (Latvia), Riigihangete register (Estonia), CVP IS (Lithuania) and eTenders (Malta) that match your company keywords — each tender listed once.{' '}
               </>
             )}
-            {(!selectedCategory) && (meMode ? 'Showing every open tender, dredging / marine / pipeline / shipping ones first — pick a Sector to narrow it. ' : 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. ')}
+            {(!selectedCategory) && !saMode && (meMode ? 'Showing every open tender, dredging / marine / pipeline / shipping ones first — pick a Sector to narrow it. ' : 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. ')}
             Open a tender for its documents and how to apply.
           </p>
         </div>

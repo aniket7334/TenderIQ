@@ -5,6 +5,7 @@
  *   fts.js — United Kingdom (Find a Tender)
  *   worldbank.js — Worldwide (World Bank procurement notices)
  *   middleeast.js — Middle East (Etimad, CAPT Kuwait, Monaqasat, Bahrain Tender Board)
+ *   southamerica.js — South America (PNCP Brazil, SECOP II Colombia, Uruguay, Paraguay)
  * The routes ask this registry which source serves a Region value or a
  * tender id, so adding a region means adding one module here.
  *
@@ -15,6 +16,7 @@ const ted = require('./ted');
 const fts = require('./fts');
 const worldbank = require('./worldbank');
 const middleeast = require('./middleeast');
+const southamerica = require('./southamerica');
 // Europe's national portals (France, Germany, Norway …): merged into the TED Europe views
 const europe = require('./europe');
 const settings = require('./settings');
@@ -26,6 +28,7 @@ const SOURCES = [
     { id: 'fts', module: fts, forRegion: fts.isUkRegion, forId: fts.isLiveId },
     { id: 'worldbank', module: worldbank, forRegion: worldbank.isWorldBankRegion, forId: worldbank.isLiveId },
     { id: 'mideast', module: middleeast, forRegion: middleeast.isMiddleEastRegion, forId: middleeast.isLiveId },
+    { id: 'southamerica', module: southamerica, forRegion: southamerica.isSouthAmericaRegion, forId: southamerica.isLiveId },
     // never answers a Region itself (TED's Europe views include it); its own tender ids, Sources row, on/off
     { id: 'eunational', module: europe, forRegion: () => false, forId: europe.isLiveId },
 ];
@@ -87,6 +90,7 @@ async function count(id) {
     if (id === 'fts') return fts.countUk();
     if (id === 'worldbank') return worldbank.countWorldBank();
     if (id === 'mideast') return middleeast.countMiddleEast();
+    if (id === 'southamerica') return southamerica.countSouthAmerica();
     return null;
 }
 
@@ -175,6 +179,7 @@ function regionCounts() {
         const tasks = [];
         if (isActive('ted')) for (const name of Object.keys(ted.EUROPE_COUNTRIES)) tasks.push([name, ted]);
         if (isActive('fts')) for (const name of ['England', 'Scotland', 'Wales', 'Northern Ireland']) tasks.push([name, fts]);
+        if (isActive('southamerica')) for (const name of Object.values(southamerica.PORTALS).map((p) => p.country)) tasks.push([`${southamerica.COUNTRY_PREFIX}${name}`, southamerica]);
         if (isActive('mideast')) for (const name of middleeast.ME_COUNTRIES.filter((c) => c !== 'UAE')) tasks.push([`${middleeast.COUNTRY_PREFIX}${name}`, middleeast]);
         job.running = (async () => {
             const queue = [...tasks];
@@ -201,7 +206,7 @@ function regionCounts() {
 const activeMap = () => Object.fromEntries(SOURCES.map((s) => [s.id, isActive(s.id)]));
 
 module.exports = {
-    ted, fts, worldbank, middleeast, europe,
+    ted, fts, worldbank, middleeast, southamerica, europe,
     sourceForRegion, entryForRegion, sourceForId,
     init, updateSource, syncNow, count, sourceInfo, sourceInfos, activeMap, isActive, sectorCounts, regionCounts,
 };

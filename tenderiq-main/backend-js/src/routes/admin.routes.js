@@ -119,7 +119,7 @@ router.get('/dashboard', auth_1.authenticate, async (req, res) => {
 
         // Europe tenders are live from TED (not stored): add their count, never stored
         const liveSources = require('../sources');
-        const [europe_live_total, uk_live_total, worldbank_live_total, mideast_live_total] = await Promise.all([liveSources.count('ted'), liveSources.count('fts'), liveSources.count('worldbank'), liveSources.count('mideast')]);
+        const [europe_live_total, uk_live_total, worldbank_live_total, mideast_live_total, southamerica_live_total] = await Promise.all([liveSources.count('ted'), liveSources.count('fts'), liveSources.count('worldbank'), liveSources.count('mideast'), liveSources.count('southamerica')]);
 
         res.json({
             total_tenders: totalR[0].c,
@@ -128,6 +128,7 @@ router.get('/dashboard', auth_1.authenticate, async (req, res) => {
             uk_live_total,
             worldbank_live_total,
             mideast_live_total,
+            southamerica_live_total,
             active_tenders: totalR[0].c - newR[0].c,
             closing_soon: closingR[0].c,
             new_today: todayR[0].c,

@@ -235,7 +235,7 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Total tenders"
-          value={(stats?.total_tenders ?? 0) + (stats?.europe_live_total ?? 0) + (stats?.uk_live_total ?? 0) + (stats?.worldbank_live_total ?? 0) + (stats?.mideast_live_total ?? 0)}
+          value={(stats?.total_tenders ?? 0) + (stats?.europe_live_total ?? 0) + (stats?.uk_live_total ?? 0) + (stats?.worldbank_live_total ?? 0) + (stats?.mideast_live_total ?? 0) + (stats?.southamerica_live_total ?? 0)}
           note={
             stats?.europe_live_total != null || stats?.uk_live_total != null || stats?.worldbank_live_total != null
               ? [
@@ -244,6 +244,7 @@ export default function DashboardPage() {
                   stats?.uk_live_total != null && `UK ${stats.uk_live_total.toLocaleString()}`,
                   stats?.worldbank_live_total != null && `World Bank ${stats.worldbank_live_total.toLocaleString()}`,
                   stats?.mideast_live_total != null && `Middle East ${stats.mideast_live_total.toLocaleString()}`,
+                  stats?.southamerica_live_total != null && `South America ${stats.southamerica_live_total.toLocaleString()}`,
                 ].filter(Boolean).join(' · ') + ` (live) · ${(stats?.new_today ?? 0).toLocaleString()} added today`
               : `${(stats?.new_today ?? 0).toLocaleString()} added today`
           }

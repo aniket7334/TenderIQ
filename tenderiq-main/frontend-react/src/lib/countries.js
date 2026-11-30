@@ -64,6 +64,14 @@ export const MIDDLE_EAST_PREFIX = 'Middle East: ';
 export const MIDDLE_EAST_COUNTRY_NAMES = ['Saudi Arabia', 'Kuwait', 'Qatar', 'Bahrain', 'United Arab Emirates', 'UAE', 'Oman', 'Jordan', 'Israel'];
 export const isMiddleEastRegion = (v) => v === MIDDLE_EAST || String(v || '').startsWith(MIDDLE_EAST_PREFIX) || MIDDLE_EAST_COUNTRY_NAMES.includes(v);
 
+/* South America: PNCP (Brazil), SECOP II (Colombia), Compras Estatales (Uruguay), DNCP (Paraguay),
+   shown live (not stored). 'South America' = all; 'South America: <country>' = one portal.
+   Must match backend-js/src/sources/southamerica.js. */
+export const SOUTH_AMERICA = 'South America';
+export const SOUTH_AMERICA_PREFIX = 'South America: ';
+export const SOUTH_AMERICA_COUNTRY_NAMES = ['Brazil', 'Colombia', 'Uruguay', 'Paraguay'];
+export const isSouthAmericaRegion = (v) => v === SOUTH_AMERICA || String(v || '').startsWith(SOUTH_AMERICA_PREFIX) || SOUTH_AMERICA_COUNTRY_NAMES.includes(v);
+
 /* World Bank country names → the names in ALL_COUNTRIES (browser names), so a World Bank
    country isn't listed a second time under "All countries". */
 const WB_NAMES = {
@@ -80,4 +88,4 @@ const WB_NAMES = {
 export const wbCountryName = (label) => WB_NAMES[label] || label;
 
 /** Regions served live by the API (not from the database). */
-export const isLiveRegion = (v) => isEuropeRegion(v) || isUkRegion(v) || isWorldBankRegion(v) || isMiddleEastRegion(v);
+export const isLiveRegion = (v) => isEuropeRegion(v) || isUkRegion(v) || isWorldBankRegion(v) || isMiddleEastRegion(v) || isSouthAmericaRegion(v);

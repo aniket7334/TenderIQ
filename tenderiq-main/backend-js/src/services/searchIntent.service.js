@@ -47,7 +47,7 @@ const EUROPE_CITIES = {
     Estonia: ['tallinn', 'tartu', 'parnu', 'muuga', 'paldiski'], Latvia: ['riga', 'ventspils', 'liepaja', 'daugavpils', 'jurmala'], Lithuania: ['klaipeda', 'vilnius', 'kaunas', 'siauliai', 'panevezys'], Slovenia: ['koper', 'ljubljana'], Malta: ['valletta', 'marsaxlokk'],
 };
 const UK_WORDS = { 'United Kingdom': ['united kingdom', 'uk', 'great britain', 'britain'], England: ['england'], Scotland: ['scotland'], Wales: ['wales'], 'Northern Ireland': ['northern ireland'] };
-const REGION_WORDS = { Europe: ['europe', 'european union'], 'World Bank': ['world bank'], 'Middle East': ['middle east', 'gulf'], India: ['india', 'bharat'] };
+const REGION_WORDS = { Europe: ['europe', 'european union'], 'World Bank': ['world bank'], 'Middle East': ['middle east', 'gulf'], 'South America': ['south america', 'latin america', 'latam', 'sudamerica', 'america del sur', 'america do sul'], India: ['india', 'bharat'] };
 
 // Live sources → the Region that shows them
 const LIVE_SOURCES = {
@@ -56,6 +56,7 @@ const LIVE_SOURCES = {
     Spain: ['placsp'], Italy: ['anac', 'pubblicita legale'], Switzerland: ['simap'], Denmark: ['udbud.dk', 'udbud'],
     Sweden: ['kommersannons'], Austria: ['ankoe', 'anko'], Portugal: ['base.gov', 'impic'], Greece: ['kimdis', 'khmdhs', 'diavgeia'], Czechia: ['vvz', 'vestnik verejnych zakazek'],
     Latvia: ['iub', 'eis.gov.lv'], Estonia: ['riigihanked', 'riigihangete register'], Lithuania: ['cvp is', 'cvpis', 'viesiejipirkimai'], Malta: ['etenders.gov.mt', 'etenders malta'], 'United Kingdom': ['find a tender', 'fts'],
+    'South America: Brazil': ['pncp', 'compras.gov.br', 'comprasnet'], 'South America: Colombia': ['secop', 'colombia compra'], 'South America: Uruguay': ['compras estatales', 'arce'], 'South America: Paraguay': ['dncp'],
     'World Bank': ['worldbank'], 'Middle East: Saudi Arabia': ['etimad'], 'Middle East: Qatar': ['monaqasat'], 'Middle East: Kuwait': ['capt'],
     'Middle East: Bahrain': ['tender board bahrain'], 'Middle East: Jordan': ['joneps'], 'Middle East: Oman': ['oman tender board'],
 };
@@ -154,6 +155,10 @@ function parse(text, { dbSources = [], wbCountries = [] } = {}) {
         if (!out.region) {
             const me = require('../sources/middleeast').countryInText(n);
             if (me) { out.region = `Middle East: ${me.country}`; n = norm(me.rest); }
+        }
+        if (!out.region) {
+            const sa = require('../sources/southamerica').countryInText(n);
+            if (sa) { out.region = `South America: ${sa.country}`; out.city = sa.city || null; n = norm(sa.rest); }
         }
         if (!out.region && wbCountries.length) {
             const hit = cut(phraseRx(wbCountries.map(norm)));

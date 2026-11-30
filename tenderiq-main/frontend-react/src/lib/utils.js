@@ -56,6 +56,9 @@ const TO_USD = {
   BGN: 0.55,
   ISK: 0.0072,
   JOD: 1.41,
+  // South America (Uruguay, Paraguay)
+  UYU: 0.025,
+  PYG: 0.00013,
   ILS: 0.27,
 };
 

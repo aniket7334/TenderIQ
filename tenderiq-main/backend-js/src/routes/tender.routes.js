@@ -66,7 +66,7 @@ async function dbSources() {
     return dbSourcesCache.list;
 }
 // Regions that contain other regions (a search can narrow "Europe" to "Portugal")
-const PARENT_REGION = (r) => (live.ted.EUROPE_COUNTRIES[r] ? 'Europe' : String(r || '').startsWith('Middle East: ') ? 'Middle East'
+const PARENT_REGION = (r) => (live.ted.EUROPE_COUNTRIES[r] ? 'Europe' : String(r || '').startsWith('Middle East: ') ? 'Middle East' : String(r || '').startsWith('South America: ') ? 'South America'
     : String(r || '').startsWith('World Bank: ') ? 'World Bank' : ['England', 'Scotland', 'Wales', 'Northern Ireland'].includes(r) ? 'United Kingdom' : null);
 
 router.get('/', auth_1.authenticate, async (req, res) => {
@@ -250,6 +250,9 @@ router.get('/facets', auth_1.authenticate, async (_req, res) => {
             // Middle East portals (kept in memory, not stored): total + one entry per country
             mideast_total: await live.count('mideast'),
             mideast_countries: live.isActive('mideast') ? live.middleeast.countries() : [],
+            // South America portals (kept in memory, not stored): total + one entry per country
+            southamerica_total: await live.count('southamerica'),
+            southamerica_countries: live.isActive('southamerica') ? live.southamerica.countries() : [],
             // which live regions are switched on (Admin → Sources)
             live_active: live.activeMap(),
         });
