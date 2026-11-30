@@ -259,6 +259,7 @@ async function listTenders(params) {
         const openFirst = !!params.search;
         const [matches] = await pool.query(
             `SELECT t.id, ${priorityFirst ? 't.is_priority' : '0'} AS prio, t.${sortField} AS sort_val,
+                    ${openFirst ? "CONCAT_WS(' ', t.title, t.name_of_work)" : "''"} AS title_text,
                     ${openFirst ? "CASE WHEN t.submission_end_date >= NOW() THEN 1 ELSE 0 END" : '0'} AS is_open
                FROM tenders t ${whereClause}`,
             queryParams);
@@ -274,7 +275,11 @@ async function listTenders(params) {
             if (typeof a === 'string' || typeof b === 'string') return String(a).localeCompare(String(b));
             return a < b ? -1 : 1;
         };
+        // within open / closed: the closest matches first (the words typed in the title)
+        const rel = require('./search.service').relevance(params.search);
+        for (const m of matches) { m.rel = openFirst ? rel(m.title_text) : 0; m.title_text = null; }
         matches.sort((a, b) => (Number(b.is_open) - Number(a.is_open))
+            || (b.rel - a.rel)
             || (Number(b.prio) - Number(a.prio))
             || dir * cmp(key(a.sort_val), key(b.sort_val))
             || dir * String(a.id).localeCompare(String(b.id)));

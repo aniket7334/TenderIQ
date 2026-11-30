@@ -352,6 +352,13 @@ async function searchTenders(opts = {}) {
     natList.push(...require('./worldbank').tendersFor(opts.region === EUROPE ? Object.keys(EUROPE_COUNTRIES) : [opts.region], opts));
     // one entry per tender: the same tender from two sources is listed once
     natList = dedupe(natList);
+    // with a search: the closest matches first across the national + World Bank lists (stable
+    // sort, so each list's own order stays within the same closeness)
+    if (String(opts.search || '').trim()) {
+        const rel = require('../services/search.service').relevance(opts.search);
+        const score = new Map(natList.map((t) => [t, rel(`${t.title} ${t.title_keywords || ''}`)]));
+        natList.sort((a, b) => score.get(b) - score.get(a));
+    }
     const natKeys = keysOf(natList);
     const notListed = (t) => !natKeys.has(tenderKey(t));
     const N = natList.length;

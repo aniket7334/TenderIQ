@@ -44,7 +44,7 @@ const EUROPE_CITIES = {
     Austria: ['vienna', 'wien', 'linz', 'graz', 'salzburg', 'innsbruck'],
     Switzerland: ['zurich', 'geneva', 'geneve', 'basel', 'bern', 'lausanne'],
     Croatia: ['rijeka', 'split', 'zagreb'], Romania: ['constanta', 'bucharest', 'bucuresti'], Bulgaria: ['varna', 'burgas', 'sofia'],
-    Estonia: ['tallinn'], Latvia: ['riga'], Lithuania: ['klaipeda', 'vilnius'], Slovenia: ['koper', 'ljubljana'], Malta: ['valletta', 'marsaxlokk'],
+    Estonia: ['tallinn', 'tartu', 'parnu', 'muuga', 'paldiski'], Latvia: ['riga', 'ventspils', 'liepaja', 'daugavpils', 'jurmala'], Lithuania: ['klaipeda', 'vilnius', 'kaunas', 'siauliai', 'panevezys'], Slovenia: ['koper', 'ljubljana'], Malta: ['valletta', 'marsaxlokk'],
 };
 const UK_WORDS = { 'United Kingdom': ['united kingdom', 'uk', 'great britain', 'britain'], England: ['england'], Scotland: ['scotland'], Wales: ['wales'], 'Northern Ireland': ['northern ireland'] };
 const REGION_WORDS = { Europe: ['europe', 'european union'], 'World Bank': ['world bank'], 'Middle East': ['middle east', 'gulf'], India: ['india', 'bharat'] };
@@ -54,7 +54,8 @@ const LIVE_SOURCES = {
     Europe: ['ted', 'tenders electronic daily'], France: ['boamp'], Germany: ['oeffentlichevergabe', 'offentliche vergabe'],
     Norway: ['doffin'], Finland: ['hilma'], Netherlands: ['tenderned'], Poland: ['ezamowienia', 'e-zamowienia', 'bzp'],
     Spain: ['placsp'], Italy: ['anac', 'pubblicita legale'], Switzerland: ['simap'], Denmark: ['udbud.dk', 'udbud'],
-    Sweden: ['kommersannons'], Austria: ['ankoe', 'anko'], Portugal: ['base.gov', 'impic'], Greece: ['kimdis', 'khmdhs', 'diavgeia'], Czechia: ['vvz', 'vestnik verejnych zakazek'], 'United Kingdom': ['find a tender', 'fts'],
+    Sweden: ['kommersannons'], Austria: ['ankoe', 'anko'], Portugal: ['base.gov', 'impic'], Greece: ['kimdis', 'khmdhs', 'diavgeia'], Czechia: ['vvz', 'vestnik verejnych zakazek'],
+    Latvia: ['iub', 'eis.gov.lv'], Estonia: ['riigihanked', 'riigihangete register'], Lithuania: ['cvp is', 'cvpis', 'viesiejipirkimai'], 'United Kingdom': ['find a tender', 'fts'],
     'World Bank': ['worldbank'], 'Middle East: Saudi Arabia': ['etimad'], 'Middle East: Qatar': ['monaqasat'], 'Middle East: Kuwait': ['capt'],
     'Middle East: Bahrain': ['tender board bahrain'], 'Middle East: Jordan': ['joneps'], 'Middle East: Oman': ['oman tender board'],
 };

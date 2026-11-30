@@ -1,7 +1,7 @@
 "use strict";
 /**
  * European languages → English keywords, so national tenders (French, German, Dutch,
- * Norwegian, Finnish, Polish titles) can be matched against the company keyword list
+ * Norwegian, Finnish, Polish, … Latvian, Estonian, Lithuanian titles) can be matched against the company keyword list
  * (Admin → Keywords, all in English). Nothing is translated for display — these words only
  * decide whether a tender matches and which sectors it shows under.
  *
@@ -330,7 +330,8 @@ const ENTRIES = [
     ['přístaviště|plovoucí mol|molo\\b', 'jetty', 'start'],
     ['vodní cest|plavební|zdymadl|plavebn', 'waterway navigation', 'start'],
     ['protipovodň', 'waterway coastal protection', 'start'],
-    ['mikropilot|pilot\\b|piloty\\b|pilotáž|štětov', 'piling', 'start'],
+    // pile word forms only: "pilot" alone is also English ("Pilot Project"), "pilotáž" piloting
+    ['mikropilot|piloty|pilotů|pilotové|pilotového|pilotových|štětov', 'piling', 'start'],
     ['potrubí|kanalizac|výtlačn|řad\\b|vodovodní řad', 'pipeline water supply', 'start'],
     ['vodovod|úpravn[ay] vody|čistírn[ay] odpadních vod|čov\\b', 'water supply', 'start'],
     ['tunel|tunelu|tunely', 'tunnelling', 'word'],
@@ -341,6 +342,88 @@ const ENTRIES = [
     ['stavb|stavební|rekonstrukc|přestavb|výstavb|modernizac|zateplen|novostavb|přístavb', 'construction building', 'start'],
     ['zdravotechnik', 'plumbing', 'start'],
     ['loď|lodi|plavidl', 'vessel', 'start'],
+
+    /* ---------------- Latvian (word starts) ---------------- */
+    ['padziļināš|bagarēš|grunts izņemš', 'dredging', 'start'],
+    // port word forms only ("lidosta" = airport is one word, so it does not match); not "osta" /
+    // "ostu": Estonian "osta" = to buy, "ostu" = purchase
+    ['ostas|ostā|ostai|ostām|ostās', 'port', 'word'],
+    ['brīvost|ostas teritorij|zvejas ost', 'port', 'start'],
+    ['piestātn|krastmal', 'quay berth', 'start'],
+    ['mols|mola|molu|moli|molos', 'breakwater jetty', 'word'],
+    ['viļņlauž', 'breakwater', 'start'],
+    ['krasta nostiprin|krastu nostiprin|krasta aizsardz|piekrast', 'coastal protection', 'start'],
+    ['kuģošan|ūdensceļ|slūž|kuģu ceļ', 'waterway navigation', 'start'],
+    ['kuģ|laiv', 'vessel', 'start'],
+    ['kuģu remont|kuģubūv', 'shipbuilding ship repair', 'start'],
+    ['cauruļvad|ūdensvad|spiedvad|kanalizācij|maģistrāl[aā] vad', 'pipeline water supply', 'start'],
+    ['ūdensapgād|notekūdeņ|attīrīšanas iekārt|ūdenssaimniec', 'water supply', 'start'],
+    ['pāļ|rievsien', 'piling', 'start'],
+    ['tunel', 'tunnelling', 'start'],
+    ['tilt|satiksmes pārvad', 'bridge', 'start'],
+    ['ceļa|ceļu|ceļš|ceļi|ielas|ielu|iela', 'road', 'word'],
+    ['autoceļ|asfalt|ietv|gājēju cel|veloceliņ|stāvlauk|seguma atjaunoš|bruģ', 'road', 'start'],
+    ['automaģistrāl', 'highway', 'start'],
+    ['dzelzceļ|sliež|tramvaj', 'railway', 'start'],
+    ['būvdarb|būvniecīb|pārbūv|jaunbūv|rekonstrukc|renovāc|celtniec|ēkas|ēku|energoefektivitāt', 'construction building', 'start'],
+    ['santehnik', 'plumbing', 'start'],
+    ['bāka|bākas|navigācijas zīm', 'lighthouse navigation', 'word'],
+
+    /* ---------------- Estonian (word parts: Estonian glues words together) ---------------- */
+    ['süvendus|süvenda|kaadamis', 'dredging', 'part'],
+    ['sadam', 'port', 'part'],
+    ['kaimüür|kairajatis|kaiehitis|sildumiskoh', 'quay berth', 'part'],
+    // not "kai" alone: Lithuanian "kai" = when
+    ['kaid|kaide|kaile|kaist|kaiala', 'quay', 'word'],
+    ['paadisild|ujuvsild|slipp|ujuvkai', 'jetty', 'part'],
+    ['muul|muuli|muulid|muulide', 'breakwater', 'word'],
+    ['lainemurd', 'breakwater', 'part'],
+    ['rannakindlust|kaldakindlust|rannikukaitse|kallaskindlust|kaldaerosioon', 'coastal protection', 'part'],
+    ['laevatee|veetee|faarvaat', 'waterway navigation', 'part'],
+    ['lüüs|lüüsi', 'waterway navigation', 'word'],
+    ['laev|paat', 'vessel', 'part'],
+    ['laevaremont|laevaehitus|dokk', 'shipbuilding ship repair', 'part'],
+    ['torustik|survetoru|veetoru|kanalisatsioon|veevärk|reoveetrass|veetrass', 'pipeline water supply', 'part'],
+    ['veevarustus|reoveepuhast|veepuhast|reovee', 'water supply', 'part'],
+    ['vaiad|vaiade|vaiatöö|vaiavundament|sulundsein', 'piling', 'part'],
+    ['tunnel', 'tunnelling', 'part'],
+    // bridge word forms only ("sildid" = signs)
+    ['sild|silla|sillad|sildade|silda|sillale|sillatöö', 'bridge', 'word'],
+    ['viadukt|jalakäijate sild', 'bridge', 'part'],
+    ['tee|teede|maantee|tänav|tänava|tänavate', 'road', 'word'],
+    ['teelõig|teekat|kõnnitee|kergliiklustee|asfalt|ristmik|teeremont|teeehitus|tänavavalgust', 'road', 'part'],
+    ['raudtee|trammitee|rööbas', 'railway', 'part'],
+    ['ehitus|ehitamine|rekonstrueeri|renoveeri|remonttöö|hoone|püstitamin', 'construction building', 'part'],
+    ['sanitaartehni|torutöö', 'plumbing', 'part'],
+    ['tuletorn|navigatsioonimärk', 'lighthouse navigation', 'part'],
+
+    /* ---------------- Lithuanian (word starts) ---------------- */
+    // (not "gilinimas" alone: "žinių gilinimas" = deepening knowledge, a training course)
+    ['dugno gilinim|akvatorijos gilinim|gilinimo darb|kanalo gilinim|farvaterio gilinim|dumbl', 'dredging', 'start'],
+    // port word forms only ("uostymas" = smelling; "oro uostas" = airport is removed first)
+    ['uostas|uosto|uoste|uostui|uostų|uostams|uostuose', 'port', 'word'],
+    ['krantin', 'quay berth', 'start'],
+    ['prieplauk|pirsas|pirso|švartavimo', 'jetty berth', 'start'],
+    ['molas|molo|molų', 'breakwater', 'word'],
+    ['bangolauž', 'breakwater', 'start'],
+    ['kranto tvirtinim|krantų tvirtinim|kranto apsaug|pakrant', 'coastal protection', 'start'],
+    ['vidaus vandens kel|laivyb|šliuz|farvater', 'waterway navigation', 'start'],
+    ['laiv|valt', 'vessel', 'start'],
+    ['laivų remont|laivų statyb', 'shipbuilding ship repair', 'start'],
+    ['vamzdyn|vamzdži|nuotek|kanalizacij|slėgin', 'pipeline water supply', 'start'],
+    ['vandentiek|vandenvald|vandens tiekim|vandenruoš', 'water supply', 'start'],
+    ['polių|poliai|polius|poliais', 'piling', 'word'],
+    ['špunt', 'piling', 'start'],
+    ['tunel', 'tunnelling', 'start'],
+    ['tilt|viaduk|estakad', 'bridge', 'start'],
+    // (not "kelių" alone: also "several"; knee words are removed first)
+    ['kelio|kelias|keliai|kelią|gatvės|gatvių|gatvę|gatvė', 'road', 'word'],
+    ['kelių rekonstr|kelių remont|kelių tiesim|kelių prieži|kelių dang|šaligatv|asfalt|dviračių tak|automobilių stovėjimo aikštel', 'road', 'start'],
+    ['automagistral', 'highway', 'start'],
+    ['geležinkel|tramvaj', 'railway', 'start'],
+    ['statyb|rekonstrukc|kapitalinis remont|remonto darb|renovac|pastat|modernizav', 'construction building', 'start'],
+    ['santechnik', 'plumbing', 'start'],
+    ['švytur|navigacinių ženkl', 'lighthouse navigation', 'start'],
 ];
 
 // Greek: titles are often in capitals without accents, so Greek is matched on text with the
@@ -371,9 +454,11 @@ const hasGreek = (s) => /[Ͱ-Ͽ]/.test(String(s || ''));
 
 // Removed before matching: airports / street names that contain a "port" word
 // (and city names ending in -haven / -hafen: Bremerhaven, Ludwigshafen … say nothing about the work)
-const REMOVE = /statutární město most|město most|most nad|município do porto|câmara municipal do porto|cidade do porto|universidade do porto|politécnico do porto|área metropolitana do porto|metro do porto|vinho do porto|porto de mós|porto santo|hamngatan|københavns?|frederikshavns?|lufthavn|vejledning|brochure|ayuntamiento de astillero|el astillero|porto cristo|portocolom|puerto real|el puerto de santa maría|puerto del rosario|puerto de la cruz|puertollano|puerto lumbreras|flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
+const REMOVE = /švyturio g\.|švyturio gatv\p{L}*|piekrastes iel\p{L}*|oro uost\p{L}*|lidost\p{L}*|lennujaam\p{L}*|kelio sąnar\p{L}*|kelių sąnar\p{L}*|kelio protez\p{L}*|kelio endoprotez\p{L}*|sadama tn|sadama tänav|sadama \d|ostas iela|ostas ielā|uosto g\.|uosto gatv\p{L}*|statutární město most|město most|most nad|município do porto|câmara municipal do porto|cidade do porto|universidade do porto|politécnico do porto|área metropolitana do porto|metro do porto|vinho do porto|porto de mós|porto santo|hamngatan|københavns?|frederikshavns?|lufthavn|vejledning|brochure|ayuntamiento de astillero|el astillero|porto cristo|portocolom|puerto real|el puerto de santa maría|puerto del rosario|puerto de la cruz|puertollano|puerto lumbreras|flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
 
-const RX = ENTRIES.map(([body, en, kind]) => [
+// "\b" only knows a–z: "kaj\b" would match inside Latvian "klīniskajā" (ā is not a–z), so
+// every "\b" in the entries means "no letter follows" (any alphabet)
+const RX = ENTRIES.map(([raw, en, kind]) => [raw.replace(/\\b/g, '(?![\\p{L}])'), en, kind]).map(([body, en, kind]) => [
     kind === 'word' ? new RegExp(`(^|[^\\p{L}])(${body})(?![\\p{L}])`, 'iu')
         : kind === 'start' ? new RegExp(`(^|[^\\p{L}])(${body})`, 'iu')
             : new RegExp(`(${body})`, 'iu'),

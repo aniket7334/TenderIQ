@@ -279,8 +279,12 @@ function toTender(c) {
 async function searchTenders({ region, city, category, search, page = 1, pageSize = 20, sortBy } = {}) {
     await ready();
     const list = openTenders({ region, city, category, search });
-    if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') list.sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)));
-    else list.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    // the closest matches to the search first (the words typed in the title)
+    const rel = require('../services/search.service').relevance(search);
+    const score = new Map(String(search || '').trim() ? list.map((c) => [c.id, rel(c.title)]) : []);
+    const first = (a, b) => (score.get(b.id) || 0) - (score.get(a.id) || 0);
+    if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') list.sort((a, b) => first(a, b) || String(a.deadline).localeCompare(String(b.deadline)));
+    else list.sort((a, b) => first(a, b) || String(b.date).localeCompare(String(a.date)));
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
     const pageNo = Math.max(Number(page) || 1, 1);
     return {

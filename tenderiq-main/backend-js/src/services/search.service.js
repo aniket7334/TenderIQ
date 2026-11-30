@@ -250,10 +250,30 @@ function matcher(query) {
     };
 }
 
+/**
+ * How closely a tender's TITLE matches what was typed, so the closest matches are listed first:
+ * 3 = the whole search in the title, 2 = every word in the title, 1 = some words in the title,
+ * 0 = it matched only through its description, buyer, a synonym or a related term.
+ * @returns {(title: string) => number}
+ */
+function relevance(query) {
+    const raw = normalise(query);
+    const words = raw.split(' ').filter((w) => w && !STOPWORDS.has(w)).map(singular);
+    if (!words.length) return () => 0;
+    const res = words.map((w) => new RegExp(`(^|[^a-z0-9])${escapeRegex(w)}`));
+    return (title) => {
+        const s = normalise(title);
+        if (!s) return 0;
+        if (s.includes(raw)) return 3;
+        const n = res.filter((re) => re.test(s)).length;
+        return n === words.length ? 2 : n ? 1 : 0;
+    };
+}
+
 /** What a query was understood as (for the Tenders page hint and for tests). */
 function explain(query) {
     const { groups, topic } = parseQuery(query);
     return { topic, groups: groups.map((g) => g.terms.filter((t) => !t.startsWith('re:'))) };
 }
 
-module.exports = { parseQuery, sqlCondition, matcher, explain, TOPICS };
+module.exports = { parseQuery, sqlCondition, matcher, relevance, explain, TOPICS };

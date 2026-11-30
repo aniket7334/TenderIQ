@@ -28,6 +28,9 @@
  *   Austria      ANKÖ Kerndaten eForms feed (E3, incremental)   ~175 open national tenders
  *   Greece       KIMDIS open-data API (κάτω των ορίων)          ~5,400 open national tenders
  *   Czechia      VVZ eForms API (uverejnitTed false)            ~125 open national tenders
+ *   Latvia       IUB open data, daily JSON files (pil-under …)  ~345 open national tenders
+ *   Estonia      Riigihangete register monthly eForms XML      ~250 open national tenders
+ *   Lithuania    CVP IS latest-procurements list + details     ~2,000 open calls (below-threshold kept)
  *
  * Kept in memory, reloaded every 60 minutes, and in a small disk cache (like the Middle East
  * module) so a restart shows tenders at once.
@@ -981,6 +984,250 @@ const PORTALS = {
         },
     },
 
+    latvia: {
+        country: 'Latvia',
+        name: 'IUB open data (Latvia)',
+        website: 'https://www.iub.gov.lv/',
+        currency: 'EUR',
+        // The Procurement Monitoring Bureau's (IUB) open data (open.iub.gov.lv, CC0): one JSON file
+        // of every notice per day. The last 45 days are read once; later loads read only new days
+        // (and the last two again). National = legal basis "pil-under" / "law-9" / "mk_104" (below
+        // the EU thresholds); "pil-over" / "spsil-over" are on TED. The newest notice of a procedure
+        // counts (an amendment replaces the call, a result notice closes it). The contact points
+        // in the file (names, phones, e-mails) are never read.
+        days: new Map(), // 'DD-MM-YYYY' → [{ proc, item }]
+        async load(health) {
+            const pad = (n) => String(n).padStart(2, '0');
+            const now = Date.now();
+            const order = [];
+            for (let back = 45; back >= 0; back--) {
+                const d = new Date(now - back * 86400000);
+                const y = d.getUTCFullYear();
+                const m = pad(d.getUTCMonth() + 1);
+                const day = `${pad(d.getUTCDate())}-${m}-${y}`;
+                order.push(day);
+                if (this.days.has(day) && back > 1) continue;
+                let res;
+                try {
+                    res = await http(health, { url: `https://open.iub.gov.lv/data/notice/${y}/${m}/${day}.json`, timeout: 180000, maxContentLength: 200 * 1024 * 1024 });
+                }
+                catch (err) {
+                    if (/HTTP 404/.test(err.message)) { if (back > 1) this.days.set(day, []); continue; } // no file (yet) for that day
+                    throw err;
+                }
+                const recs = [];
+                for (const x of Array.isArray(res.data) ? res.data : []) {
+                    const proc = x.procurementProcedureIdentifier || x.identifier;
+                    if (!proc) continue;
+                    const rec = { proc, item: null };
+                    recs.push(rec);
+                    if (x.formType !== 'competition' || !/under|law-9|mk_104/.test(String(x.procedureLegalBasis || ''))) continue;
+                    const lots = Array.isArray(x.lots) ? x.lots : [];
+                    const ends = lots.map((l) => {
+                        const t = l.tenderingProcess || {};
+                        const dm = String(t.deadlineReceiptTendersEndDate || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
+                        return dm ? iso(`${dm[3]}-${dm[2]}-${dm[1]}T${String(t.deadlineReceiptTendersEndTime || '23:59').slice(0, 5)}:00+02:00`) : null;
+                    }).filter(Boolean).sort();
+                    const org = Array.isArray(x.organizationData) ? x.organizationData[0] : x.organizationData;
+                    const value = lots.reduce((s, l) => s + (Number(l.additionalInformation?.estimatedValue) || 0), 0);
+                    const title = clean(x.name);
+                    rec.item = {
+                        id: `lv-${proc}`,
+                        portal: 'latvia',
+                        title,
+                        text: clean(lots.map((l) => l.name).filter((n) => n && n !== x.name).slice(0, 8).join(' · ')).slice(0, 600),
+                        reference: `IUB ${x.procurementProject?.procurementIdentifier || proc.slice(0, 8)}`,
+                        buyer: clean(org?.name) || null,
+                        city: clean(lots.map((l) => l.place?.placePerformanceCity).find(Boolean) || org?.city) || null,
+                        deadline: ends[ends.length - 1] || null,
+                        date: iso(`${y}-${m}-${day.slice(0, 2)}T12:00:00+02:00`),
+                        type: ['Below EU threshold', x.tenderingProcess?.procedureType].filter(Boolean).join(' · '),
+                        value: value > 0 ? value : null,
+                        cpv: [x.cpvType, ...(Array.isArray(x.additionalCpvType) ? x.additionalCpvType : [])].map((c) => String(c || '').split('-')[0]).filter(Boolean),
+                        link: x.tenderingProcess?.documentsURL || x.tenderingTerms?.submissionURL || 'https://www.eis.gov.lv/EKEIS/Supplier',
+                    };
+                }
+                this.days.set(day, recs);
+                await wait(500);
+            }
+            for (const day of this.days.keys()) if (!order.includes(day)) this.days.delete(day);
+            const latest = new Map(); // procedure → its newest notice
+            for (const day of order) for (const r of this.days.get(day) || []) latest.set(r.proc, r);
+            return [...latest.values()].map((r) => r.item).filter((c) => c && c.deadline && new Date(c.deadline).getTime() >= now);
+        },
+    },
+
+    estonia: {
+        country: 'Estonia',
+        name: 'Riigihangete register (Estonia)',
+        website: 'https://riigihanked.riik.ee/',
+        currency: 'EUR',
+        // The public-procurement register's open data: every contract notice of a month as eForms
+        // XML (~30 MB a month). This month and last month are read; this month again every 6 hours.
+        // National = the simplified national procedures (lihthange, väikehange, toetuse saaja ost …,
+        // eForms "oth-single"), plus other procedures whose estimated value is below the EU
+        // thresholds; the rest are on TED. A newer version of a notice replaces the older one.
+        // Contact blocks in the XML are not read.
+        months: new Map(), // 'YYYY/month/M' → { at, notices }
+        async load(health) {
+            const now = new Date();
+            const keys = [-1, 0].map((k) => { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + k, 1)); return `${d.getUTCFullYear()}/month/${d.getUTCMonth() + 1}`; });
+            const g = (x, re) => (x.match(re) || [])[1];
+            for (const key of keys) {
+                const old = this.months.get(key);
+                const ttl = (key === keys[1] ? 6 : 24) * 3600 * 1000;
+                if (old && Date.now() - old.at < ttl) continue;
+                const res = await http(health, { url: `https://riigihanked.riik.ee/rhr/api/public/v1/opendata/notice/${key}/xml`, headers: { Accept: 'application/xml, */*' }, responseType: 'text', timeout: 300000, maxContentLength: 300 * 1024 * 1024 });
+                const notices = [];
+                for (const doc of String(res.data).split(/<ContractNotice[\s>]/).slice(1)) {
+                    const x = doc.replace(/<cac:Contact>[\s\S]*?<\/cac:Contact>/g, '');
+                    const body = x.slice(x.indexOf('</ext:UBLExtensions>') + 1);
+                    const code = g(body, /<cbc:ProcedureCode[^>]*>([^<]+)</);
+                    const nature = g(body, /<cbc:ProcurementTypeCode[^>]*>([^<]+)</);
+                    const value = Number(g(x, /<cbc:EstimatedOverallContractAmount[^>]*>([\d.]+)</)) || 0;
+                    const national = code === 'oth-single' || (value > 0 && value < (nature === 'works' ? 5538000 : 221000));
+                    if (!national) continue; // above the EU thresholds: on TED
+                    const ends = [...x.matchAll(/<cac:TenderSubmissionDeadlinePeriod>\s*<cbc:EndDate>([^<]+)<\/cbc:EndDate>\s*(?:<cbc:EndTime>([^<]+)<)?/g)]
+                        .map((m) => { const tz = (m[1].match(/([+-]\d{2}:\d{2})$/) || [])[1] || '+02:00'; return iso(`${m[1].slice(0, 10)}T${(m[2] || '23:59:00').slice(0, 8)}${tz}`); })
+                        .filter(Boolean).sort();
+                    const company = g(x, /<efac:Company>([\s\S]*?)<\/efac:Company>/) || '';
+                    const procNo = g(x, /procurement\/(\d+)\//);
+                    const ref = g(body, /<cac:ProcurementProject>\s*<cbc:ID>([^<]+)</);
+                    notices.push({
+                        folder: g(body, /<cbc:ContractFolderID>([^<]+)</),
+                        version: `${g(body, /<cbc:IssueDate>([^<]+)</) || ''}${g(body, /<cbc:VersionID>([^<]+)</) || ''}`,
+                        item: {
+                            id: `ee-${procNo || ref}`,
+                            portal: 'estonia',
+                            title: clean(g(body, /<cac:ProcurementProject>[\s\S]*?<cbc:Name[^>]*>([^<]+)</)),
+                            text: clean(g(body, /<cac:ProcurementProject>[\s\S]*?<cbc:Description[^>]*>([^<]+)</)).slice(0, 600),
+                            reference: `RHR ${ref || procNo}`,
+                            buyer: clean(g(company, /<cac:PartyName>\s*<cbc:Name[^>]*>([^<]+)</)) || null,
+                            city: clean(g(company, /<cbc:CityName>([^<]+)</)) || null,
+                            deadline: ends[ends.length - 1] || null,
+                            date: iso(g(body, /<cbc:IssueDate>([^<]+)</)?.slice(0, 10)),
+                            type: clean(g(body, /<cac:TenderingProcess>\s*<cbc:Description[^>]*>([^<]+)</)) || 'Below EU threshold',
+                            value: value > 0 ? value : null,
+                            cpv: [...new Set([...x.matchAll(/<cbc:ItemClassificationCode listName="cpv">(\d+)</g)].map((m) => m[1]))],
+                            link: procNo ? `https://riigihanked.riik.ee/rhr-web/#/procurement/${procNo}/general-info` : 'https://riigihanked.riik.ee/rhr-web/',
+                        },
+                    });
+                }
+                this.months.set(key, { at: Date.now(), notices });
+                await wait(2000);
+            }
+            for (const key of this.months.keys()) if (!keys.includes(key)) this.months.delete(key);
+            const latest = new Map(); // procurement → its newest notice version
+            for (const key of keys) {
+                for (const n of this.months.get(key)?.notices || []) {
+                    const k = n.folder || n.item.id;
+                    if (!latest.has(k) || n.version >= latest.get(k).version) latest.set(k, n);
+                }
+            }
+            const t = Date.now();
+            return [...latest.values()].map((n) => n.item).filter((c) => c.title && c.deadline && new Date(c.deadline).getTime() >= t);
+        },
+    },
+
+    lithuania: {
+        country: 'Lithuania',
+        name: 'CVP IS (Lithuania)',
+        website: 'https://viesiejipirkimai.lt/epps/home.do',
+        currency: 'EUR',
+        // The Central Public Procurement Information System (CVP IS) public "latest procurements"
+        // list: ~2,000 open calls, 10 a page, newest first. Each call that matches the company
+        // keywords is opened once (kept in memory): "… tarptautinio pirkimo vertės ribos: Žemiau"
+        // = below the international (EU) threshold, national (kept); "Virš" = on TED (left out).
+        // Later loads read the list only until they reach calls already seen.
+        // "kai" = when, and many word forms end in -kai ("diagnostikai"); Norwegian "kai" = quay
+        ignore: /\p{L}*kai(?![\p{L}])/giu,
+        seen: new Map(),    // resourceId → list entry
+        details: new Map(), // resourceId → { below, cpv, deadline }
+        async load(health, { wanted }) {
+            const H = 'https://viesiejipirkimai.lt';
+            const jar = {};
+            const take = (res) => (res.headers['set-cookie'] || []).forEach((c) => { const kv = c.split(';')[0]; const i = kv.indexOf('='); jar[kv.slice(0, i)] = kv.slice(i + 1); });
+            const headers = () => ({ Accept: 'text/html,application/xhtml+xml', Cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ') });
+            take(await http(health, { url: `${H}/epps/home.do`, headers: headers(), responseType: 'text' }));
+            const MON = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
+            // "Wed Dec 09 09:00:00 EET 2026"
+            const when = (s) => { const m = String(s).match(/(\w{3}) (\d{2}) (\d{2}:\d{2}:\d{2}) (EET|EEST) (\d{4})/); return m && MON[m[1]] ? iso(`${m[5]}-${MON[m[1]]}-${m[2]}T${m[3]}${m[4] === 'EEST' ? '+03:00' : '+02:00'}`) : null; };
+            const first = !this.seen.size;
+            let pages = 250;
+            let pager = 'd-3680175-p';
+            let knownRun = 0;
+            for (let page = 1; page <= Math.min(pages, 250); page++) {
+                const res = await http(health, { url: `${H}/epps/quickSearchAction.do?searchType=cftFTS&latest=true&${pager}=${page}`, headers: headers(), responseType: 'text' });
+                take(res);
+                const html = String(res.data);
+                if (page === 1) {
+                    pager = (html.match(/\?(d-\d+-p)=\d+/) || [])[1] || pager;
+                    const total = Number(((html.match(/([\d,]+)\s+rezultat/) || [])[1] || '').replace(/,/g, ''));
+                    if (total) pages = Math.ceil(total / 10);
+                }
+                const $ = cheerio.load(html);
+                const rows = $('tbody tr').toArray();
+                let fresh = 0;
+                for (const tr of rows) {
+                    const td = $(tr).find('td');
+                    const a = td.eq(1).find('a').first();
+                    const id = ((a.attr('href') || '').match(/resourceId=(\d+)/) || [])[1];
+                    if (!id) continue;
+                    if (!this.seen.has(id)) fresh++;
+                    const title = clean(a.text());
+                    const about = clean(td.eq(4).find('img').attr('title'));
+                    const value = Number(clean(td.eq(11).text()));
+                    this.seen.set(id, {
+                        id: `lt-${id}`,
+                        portal: 'lithuania',
+                        title,
+                        text: about && about !== title ? about.slice(0, 600) : '',
+                        reference: `CVP IS ${id}`,
+                        buyer: clean(td.eq(3).text()).replace(/\s*\(PV\)$/, '') || null,
+                        city: null,
+                        deadline: when(td.eq(6).text()),
+                        date: when(td.eq(5).text()),
+                        type: clean(td.eq(7).text()) || null,
+                        value: value > 0 ? value : null,
+                        cpv: [],
+                        link: `${H}/epps/cft/prepareViewCfTWS.do?resourceId=${id}`,
+                    });
+                }
+                if (!rows.length) break;
+                knownRun = fresh ? 0 : knownRun + 1;
+                if (!first && knownRun >= 2) break; // reached calls already seen
+                await wait(900);
+            }
+            const now = Date.now();
+            const items = [];
+            for (const [id, c] of this.seen) {
+                if (!c.deadline || new Date(c.deadline).getTime() < now) { this.seen.delete(id); this.details.delete(id); continue; }
+                if (!wanted(c)) continue;
+                let d = this.details.get(id);
+                if (!d) {
+                    try {
+                        const det = await http(health, { url: c.link, headers: headers(), responseType: 'text' });
+                        const text = String(det.data).replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, '\n').replace(/&nbsp;/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n');
+                        const level = (text.match(/tarptautinio pirkimo vertės ribos:\n(Žemiau|Virš)/i) || [])[1] || '';
+                        const dl = text.match(/pateikimo terminas ?:\n(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})/);
+                        d = {
+                            above: /^Virš/i.test(level),
+                            cpv: [...new Set([...text.matchAll(/\n(\d{8})-/g)].map((m) => m[1]))],
+                            nature: clean((text.match(/Pirkimo objekto tipas:\n([^\n]+)/) || [])[1]) || null,
+                            deadline: dl ? iso(`${dl[3]}-${dl[2]}-${dl[1]}T${dl[4]}:00+02:00`) : null,
+                        };
+                    }
+                    catch { continue; }
+                    this.details.set(id, d);
+                    await wait(600);
+                }
+                if (d.above) continue; // above the international threshold: on TED
+                items.push({ ...c, cpv: d.cpv, type: [c.type, d.nature, 'below EU threshold'].filter(Boolean).join(' · ') });
+            }
+            return items;
+        },
+    },
+
     poland: {
         country: 'Poland',
         name: 'e-Zamówienia BZP (Poland)',
@@ -1055,7 +1302,10 @@ let timer = null;
 function classify(c, k) {
     // English-language portals (Ireland): the title itself is matched too
     const own = PORTALS[c.portal]?.english ? `${c.title} ${c.text || ''}` : '';
-    const english = [own, europeKeywords(`${c.title} ${c.text || ''}`), cpvWords(c.cpv)].filter(Boolean).join(' ');
+    // (a portal can drop words of its language that mean something else in another: Lithuanian
+    // "kai" = when, Norwegian "kai" = quay)
+    const words = `${c.title} ${c.text || ''}`.replace(PORTALS[c.portal]?.ignore || /$^/, ' ');
+    const english = [own, europeKeywords(words), cpvWords(c.cpv)].filter(Boolean).join(' ');
     const all = `${c.title} ${c.text || ''} ${english}`.toLowerCase();
     if (k.exclude.some((w) => all.includes(w))) return false;
     const matched = k.include.filter((x) => x.match(english.toLowerCase()));
@@ -1070,7 +1320,9 @@ function classify(c, k) {
     c.categories = detectCategories(english).map((x) => x.category).slice(0, 4);
     c.is_priority = matched.some((x) => x.priority === 1) || c.categories.some((x) => PRIORITY_CATS.has(x));
     // (+ the reference and the portal's name, so a notice number or "boamp" finds it)
-    c.search_text = `${all} ${c.keywords.join(' ')} ${c.buyer || ''} ${c.city || ''} ${PORTALS[c.portal].country} ${c.reference || ''} ${PORTALS[c.portal].name}`.toLowerCase();
+    // (+ the buyer and city without accents, so "riga" / "klaipeda" find "Rīga" / "Klaipėda")
+    const plain = `${c.buyer || ''} ${c.city || ''}`.normalize('NFD').replace(/[̀-ͯ]/g, '');
+    c.search_text = `${all} ${c.keywords.join(' ')} ${c.buyer || ''} ${c.city || ''} ${plain} ${PORTALS[c.portal].country} ${c.reference || ''} ${PORTALS[c.portal].name}`.toLowerCase();
     return true;
 }
 
@@ -1196,7 +1448,10 @@ function list({ region, city, category, search, sortBy } = {}) {
         && (!cityQ || c.search_text.includes(cityQ))
         && (!category || c.categories.includes(category))
         && (!q || matches(c.search_text)));
-    const pri = (a, b) => Number(b.is_priority) - Number(a.is_priority);
+    // the closest matches to the search first (words in the title / its English keywords)
+    const rel = require('../services/search.service').relevance(q);
+    const score = new Map(q ? out.map((c) => [c.id, rel(`${c.title} ${c.keywords.join(' ')}`)]) : []);
+    const pri = (a, b) => ((score.get(b.id) || 0) - (score.get(a.id) || 0)) || Number(b.is_priority) - Number(a.is_priority);
     if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') out.sort((a, b) => pri(a, b) || String(a.deadline).localeCompare(String(b.deadline)));
     else out.sort((a, b) => pri(a, b) || String(b.date).localeCompare(String(a.date)));
     return out;
@@ -1311,7 +1566,7 @@ async function sourceInfo({ fresh = false, offline = false } = {}) {
         adapter: 'europe-national',
         name: `Europe national portals (${Object.values(PORTALS).map((p) => p.name).join(', ')})`,
         type: 'live',
-        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch · etenders.gov.ie · udbud.dk · dados.gov.pt · kommersannons.se · ogd.ankoe.at · cerpp.eprocurement.gov.gr · vvz.nipez.cz',
+        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch · etenders.gov.ie · udbud.dk · dados.gov.pt · kommersannons.se · ogd.ankoe.at · cerpp.eprocurement.gov.gr · vvz.nipez.cz · open.iub.gov.lv · riigihanked.riik.ee · viesiejipirkimai.lt',
         website: PORTALS.boamp.website,
         open_path: '/tenders?country=Europe',
         region_label: 'Europe (with TED)',

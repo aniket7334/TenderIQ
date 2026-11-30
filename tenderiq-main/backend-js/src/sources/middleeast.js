@@ -917,7 +917,10 @@ async function searchTenders({ region, city, category, search, page = 1, pageSiz
     const list = openNotices({ region, city, category, search });
     // Tenders naming the searched city first, then marine-sector (priority) ones, then the rest
     const cityFirst = (a, b) => (list.cityHit ? Number(list.cityHit.has(b.id)) - Number(list.cityHit.has(a.id)) : 0);
-    const pri = (a, b) => cityFirst(a, b) || Number(b.is_priority) - Number(a.is_priority);
+    // then the closest matches to the search (the words typed in the English title)
+    const rel = require('../services/search.service').relevance(search);
+    const score = new Map(String(search || '').trim() ? list.map((c) => [c.id, rel(c.title_en || c.title)]) : []);
+    const pri = (a, b) => cityFirst(a, b) || ((score.get(b.id) || 0) - (score.get(a.id) || 0)) || Number(b.is_priority) - Number(a.is_priority);
     if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') list.sort((a, b) => pri(a, b) || String(a.deadline).localeCompare(String(b.deadline)));
     else list.sort((a, b) => pri(a, b) || String(b.date).localeCompare(String(a.date)));
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), 100);

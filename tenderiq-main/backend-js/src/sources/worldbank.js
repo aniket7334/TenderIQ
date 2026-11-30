@@ -262,7 +262,10 @@ function toTender(c) {
 async function searchTenders({ region, city, category, search, page = 1, pageSize = 20, sortBy } = {}) {
     await ready();
     const list = openNotices({ region, city, category, search });
-    const pri = (a, b) => Number(b.is_priority) - Number(a.is_priority);
+    // the closest matches to the search first (the words typed in the title)
+    const rel = require('../services/search.service').relevance(search);
+    const score = new Map(String(search || '').trim() ? list.map((c) => [c.id, rel(c.title_en || c.title)]) : []);
+    const pri = (a, b) => ((score.get(b.id) || 0) - (score.get(a.id) || 0)) || Number(b.is_priority) - Number(a.is_priority);
     if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') list.sort((a, b) => pri(a, b) || String(a.deadline).localeCompare(String(b.deadline)));
     else list.sort((a, b) => pri(a, b) || String(b.date).localeCompare(String(a.date)));
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
@@ -448,7 +451,9 @@ const status = async () => ({
 function tendersFor(names, { city, category, search } = {}) {
     if (!lastSyncAt || !require('./index').isActive('worldbank')) return [];
     const list = [].concat(names || []).flatMap((n) => openNotices({ region: `${COUNTRY_PREFIX}${n}`, city, category, search }));
-    list.sort((a, b) => Number(b.is_priority) - Number(a.is_priority) || String(b.date).localeCompare(String(a.date)));
+    const rel = require('../services/search.service').relevance(search);
+    const score = new Map(String(search || '').trim() ? list.map((c) => [c.id, rel(c.title_en || c.title)]) : []);
+    list.sort((a, b) => ((score.get(b.id) || 0) - (score.get(a.id) || 0)) || Number(b.is_priority) - Number(a.is_priority) || String(b.date).localeCompare(String(a.date)));
     return list.map(toTender);
 }
 
