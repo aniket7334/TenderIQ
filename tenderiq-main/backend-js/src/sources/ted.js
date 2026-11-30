@@ -342,10 +342,15 @@ async function searchTenders(opts = {}) {
     const size = Math.min(Math.max(Number(opts.pageSize) || 20, 1), 100);
     const pageNo = Math.max(Number(opts.page) || 1, 1);
     // (switched off in Admin → Sources → TED's tenders only)
-    const natList = (require('./index').isActive('eunational') ? national.list(opts) : []).map(national.toTender);
+    const { dedupe, keysOf, tenderKey } = require('./dedupe');
+    let natList = (require('./index').isActive('eunational') ? national.list(opts) : []).map(national.toTender);
     // + World Bank notices of these countries (Romania, Poland …), so a country is one entry
     // in the Region dropdown with all its tenders
     natList.push(...require('./worldbank').tendersFor(opts.region === EUROPE ? Object.keys(EUROPE_COUNTRIES) : [opts.region], opts));
+    // one entry per tender: the same tender from two sources is listed once
+    natList = dedupe(natList);
+    const natKeys = keysOf(natList);
+    const notListed = (t) => !natKeys.has(tenderKey(t));
     const N = natList.length;
     const start = (pageNo - 1) * size;
     const items = natList.slice(start, start + size);
@@ -354,6 +359,7 @@ async function searchTenders(opts = {}) {
     const tedPage = Math.floor(tedOffset / size) + 1;
     const within = tedOffset % size;
     let ted;
+    let dropped = 0;
     try {
         ted = await tedSearchTenders({ ...opts, page: tedPage, pageSize: size });
         if (need > 0) {
@@ -362,7 +368,12 @@ async function searchTenders(opts = {}) {
                 const next = await tedSearchTenders({ ...opts, page: tedPage + 1, pageSize: size });
                 tedItems = tedItems.concat(next.items);
             }
-            items.push(...tedItems.slice(0, need));
+            // a TED notice already listed from a national portal / the World Bank is not listed again
+            // (and TED's own repeats: a tender re-published as a new notice — the newest is kept,
+            // TED lists newest first)
+            const fresh = dedupe(tedItems.filter(notListed));
+            dropped = tedItems.length - fresh.length;
+            items.push(...fresh.slice(0, need));
         }
     }
     catch (err) {
@@ -370,7 +381,7 @@ async function searchTenders(opts = {}) {
         if (!N) throw err;
         ted = { total: 0, synced_at: null };
     }
-    const total = N + Number(ted.total || 0);
+    const total = N + Number(ted.total || 0) - dropped;
     return {
         items,
         total,

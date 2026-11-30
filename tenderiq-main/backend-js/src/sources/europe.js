@@ -23,6 +23,9 @@
  *   Switzerland  SIMAP REST search + details (cookie session)  ~360 open national tenders
  *   Ireland      eTenders below-threshold list (HTML)           ~340 open national tenders
  *   Denmark      udbud.dk search API (DKE = below threshold)    ~30 open national tenders
+ *   Portugal     BASE / IMPIC open-data file (daily)            ~680 open national tenders
+ *   Sweden       Kommersannons list + details (Annan LOU)       ~45 open national tenders
+ *   Austria      ANKÖ Kerndaten eForms feed (E3, incremental)   ~175 open national tenders
  *
  * Kept in memory, reloaded every 60 minutes, and in a small disk cache (like the Middle East
  * module) so a restart shows tenders at once.
@@ -40,10 +43,11 @@ const ID_PREFIX = 'eun-';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 let SYNC_MS = 60 * 60 * 1000;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', aring: 'å', Aring: 'Å', auml: 'ä', Auml: 'Ä', ouml: 'ö', Ouml: 'Ö',
+    uuml: 'ü', Uuml: 'Ü', oslash: 'ø', Oslash: 'Ø', aelig: 'æ', AElig: 'Æ', eacute: 'é', egrave: 'è', szlig: 'ß' };
 const clean = (s) => String(s || '').replace(/<[^>]*>/g, ' ')
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&([a-z]+);/gi, (m, n) => ENTITIES[n.toLowerCase()] ?? m)
+    .replace(/&([a-z]+);/gi, (m, n) => ENTITIES[n] ?? ENTITIES[n.toLowerCase()] ?? m)
     .replace(/[ \s]+/g, ' ').trim();
 const iso = (v) => { if (!v) return null; const d = new Date(v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
 const PRIORITY_CATS = new Set(['Dredging', 'Port', 'Jetty', 'Wharf', 'Breakwater', 'Harbour', 'Berth', 'Dock', 'Maritime',
@@ -647,6 +651,223 @@ const PORTALS = {
         },
     },
 
+    portugal: {
+        country: 'Portugal',
+        name: 'BASE / IMPIC open data (Portugal)',
+        website: 'https://www.base.gov.pt/',
+        currency: 'EUR',
+        // The portals (base.gov.pt, diariodarepublica.pt) refuse automated access, so the official
+        // open-data file of every BASE notice of the year is used (dados.gov.pt, IMPIC, updated
+        // weekly — newest notices up to a week late; ~66 MB, read once a day). Open = procedure /
+        // urgent notices with a future proposal deadline; an amendment replaces its earlier notice
+        // (one entry per procedure). There is no "on TED" flag: notices above the EU thresholds
+        // (works ≥ €5.538 M, others ≥ €221 k) or saying "JOUE" / "Publicidade Internacional" are on
+        // TED and left out.
+        cache: null,
+        async load(health) {
+            if (this.cache && Date.now() - this.cache.at < 20 * 3600 * 1000) return this.cache.items;
+            const year = new Date().getFullYear();
+            const ds = await http(health, { url: 'https://dados.gov.pt/api/1/datasets/contratos-publicos-portal-base-impic-anuncios-de-2012-a-2026/' });
+            const res = (ds.data?.resources || []).find((r) => String(r.title || '').toLowerCase() === `anuncios${year}.json`);
+            if (!res?.url) throw new Error(`the open-data set has no anuncios${year}.json`);
+            const file = await http(health, { url: res.url, timeout: 300000, maxContentLength: 300 * 1024 * 1024 });
+            const rows = Array.isArray(file.data) ? file.data : [];
+            const today = new Date().toISOString().slice(0, 10);
+            const latest = new Map(); // procedure → newest notice (procedure / urgent / amendment)
+            for (const a of rows) {
+                const act = String(a.tipoActo || '');
+                if (!/procedimento|urgente|altera/i.test(act)) continue;
+                const root = (a.anuncioAnterior || []).map((p) => p.antNAnuncio).filter(Boolean)[0] || a.nAnuncio;
+                const prev = latest.get(root);
+                if (!prev || String(a.dataPublicacao) >= String(prev.dataPublicacao)) latest.set(root, a);
+            }
+            const items = [];
+            for (const a of latest.values()) {
+                if (!a.DataLimitePropostas || String(a.DataLimitePropostas) < today) continue;
+                const title = clean(a.descricaoAnuncio);
+                const price = Number(a.PrecoBase) || 0;
+                const works = (a.tiposContrato || []).some((t) => /empreitada/i.test(t));
+                if (/JOUE|publicidade internacional/i.test(title) || price >= (works ? 5538000 : 221000)) continue; // on TED
+                items.push({
+                    id: `pt-${a.IDAnuncio || a.nAnuncio}`,
+                    portal: 'portugal',
+                    title,
+                    text: [...new Set(a.tiposContrato || [])].join(' · '),
+                    reference: `DR ${a.nAnuncio}`,
+                    buyer: clean(a.designacaoEntidade) || null,
+                    city: null,
+                    deadline: iso(`${String(a.DataLimitePropostas).slice(0, 10)}T23:59:00+00:00`),
+                    date: iso(a.dataPublicacao),
+                    type: [a.modeloAnuncio, a.tipoActo].filter(Boolean).join(' · '),
+                    value: price > 0 ? price : null,
+                    cpv: (a.CPVs || []).map((c) => String(c).split(' ')[0]),
+                    link: a.url || a.PecasProcedimento || 'https://www.base.gov.pt/',
+                });
+            }
+            this.cache = { at: Date.now(), items };
+            return items;
+        },
+    },
+
+    sweden: {
+        country: 'Sweden',
+        name: 'Kommersannons (Sweden)',
+        website: 'https://www.kommersannons.se/Notices/TenderNotices',
+        currency: 'SEK',
+        // Sweden has ~6 registered notice databases; e-Avrop and Visma TendSign forbid robots,
+        // Mercell / Opic sit behind a bot check. Kommersannons (Trafikverket, Stockholm, Gothenburg
+        // and other buyers) is public: 40 notices a page (~19 pages, page 2+ is the page's own form
+        // with its token and cookie). The list has no deadline or legal basis, so each notice that
+        // matches the company keywords is opened once (kept in memory): "Rättslig grund: Annan
+        // LOU" = national (kept), "Direktiv 2014/2x/EU" = on TED (left out).
+        details: new Map(),
+        async load(health, { wanted }) {
+            const H = 'https://www.kommersannons.se';
+            const jar = {};
+            const cookie = () => Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+            const take = (res) => (res.headers['set-cookie'] || []).forEach((c) => { const kv = c.split(';')[0]; const i = kv.indexOf('='); jar[kv.slice(0, i)] = kv.slice(i + 1); });
+            const headers = () => ({ Accept: 'text/html,application/xhtml+xml', Cookie: cookie() });
+            const now = Date.now();
+            const items = [];
+            let token = '';
+            let last = 1;
+            for (let page = 1; page <= Math.min(last, 40); page++) {
+                const res = page === 1
+                    ? await http(health, { url: `${H}/Notices/TenderNotices`, headers: headers(), responseType: 'text' })
+                    : await http(health, {
+                        method: 'post', url: `${H}/Notices/TenderNotices`, responseType: 'text',
+                        headers: { ...headers(), 'Content-Type': 'application/x-www-form-urlencoded' },
+                        data: new URLSearchParams({ PageIndex: String(page), SearchString: '', SortAscending: 'True', __RequestVerificationToken: token }).toString(),
+                    });
+                take(res);
+                const html = String(res.data);
+                const $ = cheerio.load(html);
+                if (page === 1) {
+                    token = $('input[name="__RequestVerificationToken"]').first().attr('value') || '';
+                    last = Number((html.match(/\d+\s*\/\s*(\d+)/) || [])[1]) || 1;
+                }
+                const cards = $('h4 a[href*="/Notices/"]');
+                for (const el of cards.toArray()) {
+                    const a = $(el);
+                    const href = a.attr('href') || '';
+                    const id = (href.match(/\/(\d+)$/) || [])[1];
+                    const card = a.closest('h4').parent();
+                    const head = clean(a.text());
+                    const [ref, ...rest] = head.split(' - ');
+                    const c = {
+                        id: `se-${href.replace(/\D+/g, '-').replace(/^-|-$/g, '')}`,
+                        portal: 'sweden',
+                        title: clean(rest.join(' - ')) || head,
+                        text: clean(card.find('p').first().text()).slice(0, 600),
+                        reference: clean(ref) || `Kommers ${id}`,
+                        buyer: null, city: null, deadline: null,
+                        date: iso((card.text().match(/publicering\s+(\d{4}-\d{2}-\d{2})/) || [])[1]),
+                        type: /Qualification/.test(href) ? 'Qualification notice' : 'Tender notice',
+                        value: null, cpv: [],
+                        link: `${H}${href}`,
+                    };
+                    if (!id || !wanted(c)) continue;
+                    let d = this.details.get(href);
+                    if (!d) {
+                        const det = await http(health, { url: `${H}${href.replace('/Notices/', '/Notice/')}`, headers: headers(), responseType: 'text' });
+                        const text = String(det.data).replace(/<[^>]+>/g, '\n').replace(/&nbsp;/g, ' ').replace(/\s*\n\s*/g, '\n');
+                        const grab = (label) => clean((text.match(new RegExp(`${label}\\s*:?\\s*\\n?\\s*([^\\n]+)`)) || [])[1]);
+                        // the date and the time are on separate lines: "30/11/2026" "23:59 +01:00"
+                        const after = (label) => { const i = text.indexOf(label); return i < 0 ? '' : text.slice(i + label.length, i + label.length + 80).replace(/\n/g, ' '); };
+                        const dl = after('Tidsfrist för mottagande av anbud').match(/(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})\s*([+-]\d{2}:\d{2})?/);
+                        d = {
+                            national: /Rättslig grund\s*:?\s*\n?\s*Annan/i.test(text),
+                            eu: /Direktiv 2014\/2[345]\/EU/i.test(text),
+                            deadline: dl ? iso(`${dl[3]}-${dl[2]}-${dl[1]}T${dl[4]}:${dl[5]}:00${dl[6] || '+01:00'}`) : null,
+                            buyer: grab('Officiellt namn') || null,
+                            city: grab('Ort') || null,
+                            cpv: (text.match(/Huvudklassificering\s*\(\s*cpv\s*\)\s*:\s*(\d{8})/) || [])[1] || null,
+                        };
+                        this.details.set(href, d);
+                        await wait(600);
+                    }
+                    if (!d.national || d.eu || !d.deadline || new Date(d.deadline).getTime() < now) continue;
+                    items.push({ ...c, deadline: d.deadline, buyer: d.buyer, city: d.city, cpv: [d.cpv].filter(Boolean) });
+                }
+                if (!cards.length) break;
+                await wait(1000);
+            }
+            if (this.details.size > 5000) this.details.clear();
+            return items;
+        },
+    },
+
+    austria: {
+        country: 'Austria',
+        name: 'ANKÖ Kerndaten (Austria)',
+        website: 'https://www.ankoe.at/',
+        currency: 'EUR',
+        // The legally required open-data feed ("Kerndaten", BVergG 2018) of the ANKÖ platform: an
+        // index of every notice (newest first) and each notice as eForms XML. EVI / USP forbid
+        // robots on their search pages, so this feed is used. National = notice subtype E3
+        // (below-threshold contract notice); EU subtypes (16/17/20, directive 2014/2x) are on TED.
+        // First load reads notices changed in the last 30 days (~1,300); later loads only new or
+        // changed ones. Contact e-mails / phones in the XML are not read.
+        known: new Map(),   // id → item or null (not a national open call)
+        lastmod: null,
+        async load(health) {
+            const idx = await http(health, { url: 'https://ogd.ankoe.at/api/v1/notices', responseType: 'text', timeout: 180000 });
+            const entries = [...String(idx.data).matchAll(/<item[^>]*id="([^"]+)"[^>]*lastmod="([^"]+)"/g)].map((m) => ({ id: m[1], lastmod: m[2] }));
+            const since = this.lastmod || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 19);
+            const todo = entries.filter((e) => e.lastmod > since).slice(0, 2500);
+            const g = (x, re) => (x.match(re) || [])[1];
+            const now = Date.now();
+            let newest = this.lastmod;
+            const queue = [...todo];
+            const worker = async () => {
+                for (let e = queue.shift(); e; e = queue.shift()) {
+                    if (!newest || e.lastmod > newest) newest = e.lastmod;
+                    let xml;
+                    try { xml = String((await http(health, { url: `https://ogd.ankoe.at/api/v1/notices/${e.id}`, responseType: 'text' })).data); }
+                    catch { continue; }
+                    await wait(250);
+                    const sub = g(xml, /<cbc:SubTypeCode[^>]*>([^<]+)</);
+                    if (sub !== 'E3' || !/ContractNotice/.test(xml.slice(0, 400))) { this.known.set(e.id, null); continue; }
+                    const end = g(xml, /<cac:TenderSubmissionDeadlinePeriod>[\s\S]*?<cbc:EndDate>([^<]+)</);
+                    const endTime = g(xml, /<cac:TenderSubmissionDeadlinePeriod>[\s\S]*?<cbc:EndTime>([^<]+)</);
+                    const tz = (String(end || '').match(/([+-]\d{2}:\d{2})$/) || [])[1] || '+01:00';
+                    const deadline = end ? iso(`${end.slice(0, 10)}T${(endTime || '23:59:00').slice(0, 8)}${tz}`) : null;
+                    // the buyer: the first organisation of the notice (eForms efac:Company)
+                    const party = g(xml, /<efac:Company>([\s\S]*?)<\/efac:Company>/) || '';
+                    const value = Number(g(xml, /<cbc:EstimatedOverallContractAmount[^>]*>([\d.]+)</));
+                    this.known.set(e.id, {
+                        id: `at-${e.id.slice(0, 13)}`,
+                        portal: 'austria',
+                        title: clean(g(xml, /<cac:ProcurementProject>[\s\S]*?<cbc:Name[^>]*>([^<]+)</)),
+                        text: clean(g(xml, /<cac:ProcurementProject>[\s\S]*?<cbc:Description[^>]*>([^<]+)</)).slice(0, 600),
+                        reference: `ANKÖ ${e.id.slice(0, 8).toUpperCase()}`,
+                        buyer: clean(g(party, /<cac:PartyName>\s*<cbc:Name[^>]*>([^<]+)</)) || null,
+                        city: clean(g(party, /<cbc:CityName>([^<]+)</)) || null,
+                        deadline,
+                        date: iso(g(xml, /<cbc:IssueDate>([^<]+)</)?.slice(0, 10)),
+                        type: 'Below EU threshold',
+                        value: value > 0 ? value : null,
+                        cpv: [...new Set([...xml.matchAll(/<cbc:ItemClassificationCode listName="cpv">(\d+)</g)].map((m) => m[1]))],
+                        link: `https://ogd.ankoe.at/api/v1/notices/${e.id}`,
+                    });
+                }
+            };
+            await Promise.all([worker(), worker()]);
+            if (newest) this.lastmod = newest;
+            const items = [];
+            for (const [id, c] of this.known) {
+                if (!c) continue;
+                if (!c.deadline || new Date(c.deadline).getTime() < now) { this.known.delete(id); continue; }
+                items.push(c);
+            }
+            return items;
+        },
+        seed(items, at) {
+            for (const c of items) this.known.set(c.id.replace(/^at-/, ''), c);
+            this.lastmod = new Date(new Date(at).getTime() - 3600 * 1000).toISOString().slice(0, 19);
+        },
+    },
+
     poland: {
         country: 'Poland',
         name: 'e-Zamówienia BZP (Poland)',
@@ -976,7 +1197,7 @@ async function sourceInfo({ fresh = false, offline = false } = {}) {
         adapter: 'europe-national',
         name: `Europe national portals (${Object.values(PORTALS).map((p) => p.name).join(', ')})`,
         type: 'live',
-        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch · etenders.gov.ie · udbud.dk',
+        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch · etenders.gov.ie · udbud.dk · dados.gov.pt · kommersannons.se · ogd.ankoe.at',
         website: PORTALS.boamp.website,
         open_path: '/tenders?country=Europe',
         region_label: 'Europe (with TED)',

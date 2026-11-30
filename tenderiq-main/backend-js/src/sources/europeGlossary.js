@@ -271,11 +271,60 @@ const ENTRIES = [
     ['slæbebåd', 'tug tugboat', 'part'],
     ['fyrtårn|afmærkning af sejlløb|sejlrende', 'lighthouse navigation', 'part'],
     ['søkabel|havkabel', 'subsea cable', 'part'],
+
+    /* ---------------- Portuguese (whole words / word starts) ---------------- */
+    ['dragagem|dragagens|desassoreamento', 'dredging', 'word'],
+    ['porto|portos|portuári[oa]s?|zona portuária|marina|marinas', 'port', 'word'],
+    ['cais|ancoradouros?|atracação', 'quay berth', 'word'],
+    ['pontões|pontão|passadiço flutuante', 'jetty', 'word'],
+    ['molhes?|quebra-mar|quebra-mares|esporões|esporão|enrocamentos?', 'breakwater coastal protection', 'word'],
+    ['obras marítimas|obra marítima|marítim[oa]s?', 'marine maritime', 'word'],
+    ['orla costeira|costeir[oa]s?|litoral|defesa costeira|alimentação artificial de praias', 'coastal protection coastal', 'word'],
+    ['emissário submarino|emissários submarinos|captação de água do mar', 'outfall pipeline intake pipeline', 'word'],
+    ['condutas?|adutoras?|redes? de abastecimento|abastecimento de água|redes? de água', 'pipeline water supply', 'word'],
+    ['saneamento|águas residuais|etar|drenagem', 'water supply', 'word'],
+    ['estacas|estacaria|cortinas? de estacas|fundações indiretas', 'piling marine foundation', 'word'],
+    ['túnel|túneis', 'tunnelling', 'word'],
+    ['ponte|pontes|viaduto|viadutos|passagem superior', 'bridge', 'word'],
+    ['estradas?|arruamentos?|pavimentação|repavimentação|rotunda|rodoviári[oa]s?|beneficiação da en|caminhos? municipa', 'road', 'word'],
+    ['autoestrada|auto-estrada', 'highway', 'word'],
+    ['ferroviári[oa]s?|via férrea|linha férrea', 'railway', 'word'],
+    ['empreitada|empreitadas|construção|reconstrução|reabilitação|requalificação|ampliação|edifício|edifícios', 'construction building', 'word'],
+    ['navios?|embarcações?|rebocadores?|lanchas?', 'vessel', 'word'],
+    ['estaleiros? nava|reparação naval', 'shipbuilding ship repair', 'start'],
+    ['faróis|farol|balizagem', 'lighthouse navigation', 'word'],
+    ['batimétric|hidrográfic', 'hydrographic survey', 'start'],
+
+    /* ---------------- Swedish ---------------- */
+    ['muddring|muddra|muddrings', 'dredging', 'part'],
+    // whole words / word starts only: town names end in -hamn (Kristinehamn, Oskarshamn, Karlshamn)
+    ['hamn|hamnen|hamnar|hamnarna|hamnens', 'port', 'word'],
+    ['hamnområde|hamnanläggning|hamnbassäng|hamnplan|hamnkaj', 'port', 'start'],
+    ['kaj\\b|kajen|kajer|kajkonstruktion|kajanläggning', 'quay', 'part'],
+    ['pir\\b|piren|brygga|bryggor|bryggan|flytbrygga|färjeläge', 'jetty berth', 'part'],
+    ['vågbrytare', 'breakwater', 'part'],
+    ['erosionsskydd|strandskydd|kustskydd|strandfodring', 'coastal protection', 'part'],
+    ['sluss|slussar|slussen|kanal\\b|farled|farleden', 'waterway navigation', 'part'],
+    ['spont|pålning|pålar\\b|grundläggning', 'piling', 'part'],
+    ['va-ledning|va-ledningar|ledningsarbete|ledningsnät|vatten- och avlopp|vatten och avlopp|överföringsledning|sjöledning', 'pipeline water supply', 'part'],
+    ['styrd borrning', 'hdd horizontal directional drilling', 'part'],
+    ['tunnel', 'tunnelling', 'part'],
+    ['bro|broar|bron|broarna|brokonstruktion|viadukt', 'bridge', 'word'],
+    ['vägbygge|vägarbete|vägunderhåll|beläggning|gatuarbete|gatuarbeten|vägmarkering|ombyggnad av väg', 'road', 'part'],
+    ['motorväg', 'highway', 'part'],
+    ['järnväg|spårväg|spårarbete', 'railway', 'part'],
+    ['nybyggnad|ombyggnad|tillbyggnad|renovering|byggentreprenad|totalentreprenad|anläggningsarbete|byggnation', 'construction building', 'part'],
+    ['vvs-arbete|vvs-entreprenad|vvs-installation', 'plumbing', 'part'],
+    ['fartyg|båt|båtar|färja|färjor|arbetsbåt', 'vessel', 'word'],
+    ['varv\\b|varvet|fartygsreparation', 'shipbuilding ship repair', 'part'],
+    ['bogserbåt', 'tug tugboat', 'part'],
+    ['fyr\\b|fyrar|sjömärke|utmärkning', 'lighthouse navigation', 'part'],
+    ['sjökabel', 'subsea cable', 'part'],
 ];
 
 // Removed before matching: airports / street names that contain a "port" word
 // (and city names ending in -haven / -hafen: Bremerhaven, Ludwigshafen … say nothing about the work)
-const REMOVE = /københavns?|frederikshavns?|lufthavn|vejledning|brochure|ayuntamiento de astillero|el astillero|porto cristo|portocolom|puerto real|el puerto de santa maría|puerto del rosario|puerto de la cruz|puertollano|puerto lumbreras|flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
+const REMOVE = /município do porto|câmara municipal do porto|cidade do porto|universidade do porto|politécnico do porto|área metropolitana do porto|metro do porto|vinho do porto|porto de mós|porto santo|hamngatan|københavns?|frederikshavns?|lufthavn|vejledning|brochure|ayuntamiento de astillero|el astillero|porto cristo|portocolom|puerto real|el puerto de santa maría|puerto del rosario|puerto de la cruz|puertollano|puerto lumbreras|flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
 
 const RX = ENTRIES.map(([body, en, kind]) => [
     kind === 'word' ? new RegExp(`(^|[^\\p{L}])(${body})(?![\\p{L}])`, 'iu')

@@ -46,6 +46,17 @@ const TO_USD = {
   BDT: 0.0091,
   LKR: 0.0033,
   NPR: 0.0075,
+  // Europe's national portals and the Middle East (without these, values fell back to the INR rate)
+  SEK: 0.095,
+  DKK: 0.145,
+  PLN: 0.25,
+  CZK: 0.043,
+  HUF: 0.0027,
+  RON: 0.22,
+  BGN: 0.55,
+  ISK: 0.0072,
+  JOD: 1.41,
+  ILS: 0.27,
 };
 
 /**

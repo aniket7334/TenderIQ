@@ -927,8 +927,9 @@ async function searchTenders({ region, city, category, search, page = 1, pageSiz
     // Region dropdown with all its tenders; listed after the portals' own tenders
     const named = countryInText(search);
     const wbCountry = regionCountry(region) || named?.country;
-    const all = list.map(toTender).concat(require('./worldbank').tendersFor(wbCountry ? [wbCountry] : Object.keys(COUNTRY_WORDS),
-        { city, category, search: named ? named.rest : search }));
+    // one entry per tender: a World Bank notice that is also on the country's portal is listed once
+    const all = require('./dedupe').dedupe(list.map(toTender).concat(require('./worldbank').tendersFor(wbCountry ? [wbCountry] : Object.keys(COUNTRY_WORDS),
+        { city, category, search: named ? named.rest : search })));
     return {
         items: all.slice((pageNo - 1) * size, pageNo * size),
         total: all.length,
