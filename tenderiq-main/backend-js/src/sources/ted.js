@@ -310,7 +310,10 @@ async function tedSearchTenders({ region, city, category, search, page = 1, page
     if (city && quote(city)) parts.push(`buyer-city="${quote(city)}"`);
     const cat = categoryClause(category ? [category] : PRIORITY_GROUP);
     if (cat) parts.push(cat);
-    if (search && quote(search)) parts.push(`FT~"${quote(search)}"`);
+    // a TED notice number ("757708-2026") finds that notice; other text is a full-text search
+    const pubNo = (String(search || '').trim().match(/^(?:ted\s+)?(\d{5,8}-\d{4})$/i) || [])[1];
+    if (pubNo) parts.push(`publication-number=${pubNo}`);
+    else if (search && quote(search)) parts.push(`FT~"${quote(search)}"`);
     const sort = sortBy === 'submission_deadline' || sortBy === 'submission_end_date'
         ? ' SORT BY deadline-receipt-tender-date-lot'
         : ' SORT BY publication-date DESC';

@@ -26,6 +26,8 @@
  *   Portugal     BASE / IMPIC open-data file (daily)            ~680 open national tenders
  *   Sweden       Kommersannons list + details (Annan LOU)       ~45 open national tenders
  *   Austria      ANKÖ Kerndaten eForms feed (E3, incremental)   ~175 open national tenders
+ *   Greece       KIMDIS open-data API (κάτω των ορίων)          ~5,400 open national tenders
+ *   Czechia      VVZ eForms API (uverejnitTed false)            ~125 open national tenders
  *
  * Kept in memory, reloaded every 60 minutes, and in a small disk cache (like the Middle East
  * module) so a restart shows tenders at once.
@@ -868,6 +870,117 @@ const PORTALS = {
         },
     },
 
+    greece: {
+        country: 'Greece',
+        name: 'KIMDIS open data (Greece)',
+        website: 'https://cerpp.eprocurement.gov.gr/',
+        currency: 'EUR',
+        // KIMDIS (the central public-procurement register) open-data API: calls with a deadline in
+        // the next 180 days, 50 a page (~150 pages). National = legalContext "κάτω των ορίων"
+        // (below the EU thresholds); "άνω των ορίων" ones are on TED. Cancelled notices are dropped
+        // and an amendment replaces the notice it amends (one entry per call). The person who
+        // signed / authored a notice (signers, authorEmail) is never read.
+        async load(health) {
+            const day = (d) => d.toISOString().slice(0, 10);
+            const body = { finalDateFrom: `${day(new Date())} 00:00`, finalDateTo: `${day(new Date(Date.now() + 179 * 86400000))} 23:59` };
+            const now = Date.now();
+            const byRef = new Map();
+            const amended = new Set();
+            for (let page = 0; page < 300; page++) {
+                let res;
+                try {
+                    res = await http(health, { method: 'post', url: `https://cerpp.eprocurement.gov.gr/khmdhs-opendata/notice?page=${page}`, data: body, headers: { 'Content-Type': 'application/json' } });
+                }
+                catch (err) {
+                    if (/HTTP 404/.test(err.message)) break; // 404 = no (more) notices
+                    // the connection dropped late in a long read: keep the pages already read
+                    if (page >= 20) { console.warn(`[Europe national] KIMDIS stopped at page ${page}: ${err.message} — keeping what was read`); break; }
+                    throw err;
+                }
+                const rows = res.data?.content || [];
+                for (const x of rows) {
+                    if (x.amendedNoticeADAM) amended.add(x.amendedNoticeADAM);
+                    if (x.cancelled || x.revoked) continue;
+                    if (!/κάτω των ορίων/.test(String(x.legalContext?.value || ''))) continue; // above thresholds → on TED
+                    const deadline = x.finalSubmissionDate ? iso(`${String(x.finalSubmissionDate).slice(0, 19)}+02:00`) : null;
+                    if (!deadline || new Date(deadline).getTime() < now) continue;
+                    const cpv = (x.objectDetails || []).flatMap((o) => (o.cpvs || []).map((c) => String(c.key || '').split('-')[0])).filter(Boolean);
+                    byRef.set(x.referenceNumber, {
+                        id: `gr-${x.referenceNumber}`,
+                        portal: 'greece',
+                        title: clean(x.title),
+                        text: clean((x.objectDetails || []).map((o) => o.shortDescription).filter((t) => t && t !== x.title).join(' · ')).slice(0, 600),
+                        reference: `KIMDIS ${x.referenceNumber}`,
+                        buyer: clean(x.organization?.value) || null,
+                        city: clean(x.nutsCity) || null,
+                        deadline,
+                        date: iso(x.submissionDate || x.signedDate),
+                        type: [x.contractType?.value, x.typeOfProcedure?.value].filter(Boolean).join(' · '),
+                        value: Number(x.totalCostWithoutVAT) > 0 ? Number(x.totalCostWithoutVAT) : null,
+                        cpv: [...new Set(cpv)],
+                        link: x.diavgeiaLink || x.documentLink || x.biddingWebsite || 'https://cerpp.eprocurement.gov.gr/',
+                    });
+                }
+                if (res.data?.last || !rows.length) break;
+                await wait(400);
+            }
+            for (const ref of amended) byRef.delete(ref); // the amendment is the current notice
+            return [...byRef.values()];
+        },
+    },
+
+    czechia: {
+        country: 'Czechia',
+        name: 'Věstník veřejných zakázek (Czechia)',
+        website: 'https://vvz.nipez.cz/',
+        currency: 'CZK',
+        // The public eForms API of the Czech procurement journal (VVZ): calls for competition with
+        // a future deadline (~1,400, 100 a page). National = uverejnitTed false (below threshold);
+        // the rest also go to TED. Cancelled / invalidated forms are left out. The API's user fields
+        // (owner, createdBy, updatedBy) are never read.
+        async load(health) {
+            const FORMS = ['10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', 'F02', 'F05', 'F12', 'F17', 'F21', 'F22', 'F23', 'F24', 'CZ02', 'CZ07'];
+            const items = [];
+            const now = Date.now();
+            for (let page = 1; page <= 40; page++) {
+                const q = new URLSearchParams([
+                    ['formGroup', 'vz'], ['form', 'vz'], ['workflowPlace', 'UVEREJNENO_VVZ'],
+                    ['data.formularZneplatnen', 'false'], ['data.zakazkaZrusena', 'false'],
+                    ...FORMS.map((f) => ['data.druhFormulare[]', f]),
+                    ['data.lhutaNabidkyZadosti[gte]', new Date().toISOString()],
+                    ['order[data.lhutaNabidkyZadosti]', 'ASC'], ['page', String(page)], ['limit', '100'],
+                ]);
+                const res = await http(health, { url: `https://api.vvz.nipez.cz/api/submissions/search?${q}` });
+                const rows = Array.isArray(res.data) ? res.data : [];
+                for (const x of rows) {
+                    const d = x.data || {};
+                    if (d.uverejnitTed !== false) continue; // on TED
+                    const deadline = iso(d.lhutaNabidkyZadosti);
+                    if (!deadline || new Date(deadline).getTime() < now) continue;
+                    items.push({
+                        id: `cz-${x.id}`,
+                        portal: 'czechia',
+                        title: clean(d.nazevZakazky),
+                        text: '',
+                        reference: `VVZ ${d.evCisloZakazkyVvz || x.variableId}`,
+                        buyer: clean((d.zadavatele || [])[0]?.nazev) || null,
+                        city: null,
+                        deadline,
+                        date: iso(d.datumUverejneniVvz),
+                        type: 'Below EU threshold',
+                        value: null,
+                        cpv: [],
+                        link: `https://vvz.nipez.cz/vyhledat-formular/${x.id}`,
+                    });
+                }
+                const total = Number(res.headers['x-total-count'] || 0);
+                if (rows.length < 100 || page * 100 >= total) break;
+                await wait(1200);
+            }
+            return items;
+        },
+    },
+
     poland: {
         country: 'Poland',
         name: 'e-Zamówienia BZP (Poland)',
@@ -956,7 +1069,8 @@ function classify(c, k) {
     c.keywords = (literal.length ? literal : matched.slice(0, 1)).map((x) => x.word);
     c.categories = detectCategories(english).map((x) => x.category).slice(0, 4);
     c.is_priority = matched.some((x) => x.priority === 1) || c.categories.some((x) => PRIORITY_CATS.has(x));
-    c.search_text = `${all} ${c.keywords.join(' ')} ${c.buyer || ''} ${c.city || ''} ${PORTALS[c.portal].country}`.toLowerCase();
+    // (+ the reference and the portal's name, so a notice number or "boamp" finds it)
+    c.search_text = `${all} ${c.keywords.join(' ')} ${c.buyer || ''} ${c.city || ''} ${PORTALS[c.portal].country} ${c.reference || ''} ${PORTALS[c.portal].name}`.toLowerCase();
     return true;
 }
 
@@ -1197,7 +1311,7 @@ async function sourceInfo({ fresh = false, offline = false } = {}) {
         adapter: 'europe-national',
         name: `Europe national portals (${Object.values(PORTALS).map((p) => p.name).join(', ')})`,
         type: 'live',
-        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch · etenders.gov.ie · udbud.dk · dados.gov.pt · kommersannons.se · ogd.ankoe.at',
+        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch · etenders.gov.ie · udbud.dk · dados.gov.pt · kommersannons.se · ogd.ankoe.at · cerpp.eprocurement.gov.gr · vvz.nipez.cz',
         website: PORTALS.boamp.website,
         open_path: '/tenders?country=Europe',
         region_label: 'Europe (with TED)',

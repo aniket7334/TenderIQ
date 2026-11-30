@@ -106,7 +106,8 @@ const ENTRIES = [
     ['mudring|mudre', 'dredging', 'part'],
     ['havn|havne', 'port', 'part'],
     ['kai\\b|kaier|kaien|kaifront|kaianlegg|kaikonstruksjon', 'quay', 'part'],
-    ['molo|bølgebryter', 'breakwater', 'part'],
+    // whole words ("OIKONOMOLOGOY" is not a molo)
+    ['molo|moloen|moloer|moloanlegg|bølgebryter', 'breakwater', 'word'],
     ['brygge|flytebrygge|ferjekai|ferjeleie|tilleggskai', 'jetty berth', 'part'],
     ['sjøarbeid|marin\\b|marine', 'marine', 'part'],
     ['sjøledning|sjøledninger|undervannsledning', 'marine pipeline subsea pipeline', 'part'],
@@ -320,11 +321,57 @@ const ENTRIES = [
     ['bogserbåt', 'tug tugboat', 'part'],
     ['fyr\\b|fyrar|sjömärke|utmärkning', 'lighthouse navigation', 'part'],
     ['sjökabel', 'subsea cable', 'part'],
+
+    /* ---------------- Czech (word starts) ---------------- */
+    ['bagrován|bagrovac|odbahněn|odbahnění|těžba sediment', 'dredging', 'start'],
+    // port word forms only: "přístavba" is a building extension
+    ['přístav|přístavu|přístavy|přístavní|přístavech', 'port', 'word'],
+    ['nábřež|nábřeží', 'quay', 'start'],
+    ['přístaviště|plovoucí mol|molo\\b', 'jetty', 'start'],
+    ['vodní cest|plavební|zdymadl|plavebn', 'waterway navigation', 'start'],
+    ['protipovodň', 'waterway coastal protection', 'start'],
+    ['mikropilot|pilot\\b|piloty\\b|pilotáž|štětov', 'piling', 'start'],
+    ['potrubí|kanalizac|výtlačn|řad\\b|vodovodní řad', 'pipeline water supply', 'start'],
+    ['vodovod|úpravn[ay] vody|čistírn[ay] odpadních vod|čov\\b', 'water supply', 'start'],
+    ['tunel|tunelu|tunely', 'tunnelling', 'word'],
+    ['most|mostu|mosty|mostní|lávk', 'bridge', 'start'],
+    ['silnic|komunikac|vozovk|chodník|cyklostezk|parkovišt', 'road', 'start'],
+    ['dálnic', 'highway', 'start'],
+    ['železnic|železniční|trať|tratě|tramvaj', 'railway', 'start'],
+    ['stavb|stavební|rekonstrukc|přestavb|výstavb|modernizac|zateplen|novostavb|přístavb', 'construction building', 'start'],
+    ['zdravotechnik', 'plumbing', 'start'],
+    ['loď|lodi|plavidl', 'vessel', 'start'],
 ];
+
+// Greek: titles are often in capitals without accents, so Greek is matched on text with the
+// accents removed and in lower case (word parts). Left out: σκαφ- (σκαφή = digging / σκάφος =
+// hull), οδικ- alone (περιοδικ- = periodic), φαρ- (too short).
+const GREEK = [
+    ['βυθοκορησ|εκβαθυνσ', 'dredging'],
+    ['λιμαν|λιμεν', 'port'],
+    ['κρηπιδωμα|προβλητ|μωλο|μολου|λιμενοβραχιον', 'quay jetty berth'],
+    ['κυματοθραυστ|προσηνεμ|υπηνεμ', 'breakwater'],
+    ['ακτογραμμ|παρακτι|διαβρωσ ακτ|προστασια ακτ', 'coastal protection coastal'],
+    ['θαλασσι|ναυτιλ', 'marine maritime'],
+    ['πλοι|λεμβ|ρυμουλκ', 'vessel'],
+    ['καταθλιπτικ|αγωγου|αγωγων|αγωγος', 'pipeline'],
+    ['υδρευσ|αποχετευσ|ευαρ|βιολογικου καθαρισμου', 'water supply'],
+    ['υδραυλικ', 'plumbing'],
+    ['πασσαλ|πασσαλοσανιδ', 'piling'],
+    ['σηραγγ', 'tunnelling'],
+    ['γεφυρ', 'bridge'],
+    ['οδοποι|ασφαλτ|οδοστρωμ|οδικου δικτυου|οδικο δικτυο|πεζοδρομ', 'road'],
+    ['σιδηροδρομ|τραμ', 'railway'],
+    ['κατασκευ|ανακατασκευ|ανεγερσ|αποκαταστασ|ανακαινισ|επισκευη κτιρ|επισκευη και συντηρηση κτιρ|οικοδομ|κτιρι|ενεργειακη αναβαθμιση', 'construction building'],
+    ['υποδομ', 'infrastructure'],
+];
+const stripGreek = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/ς/g, 'σ');
+const GREEK_RX = GREEK.map(([body, en]) => [new RegExp(`(${stripGreek(body)})`, 'u'), en]);
+const hasGreek = (s) => /[Ͱ-Ͽ]/.test(String(s || ''));
 
 // Removed before matching: airports / street names that contain a "port" word
 // (and city names ending in -haven / -hafen: Bremerhaven, Ludwigshafen … say nothing about the work)
-const REMOVE = /município do porto|câmara municipal do porto|cidade do porto|universidade do porto|politécnico do porto|área metropolitana do porto|metro do porto|vinho do porto|porto de mós|porto santo|hamngatan|københavns?|frederikshavns?|lufthavn|vejledning|brochure|ayuntamiento de astillero|el astillero|porto cristo|portocolom|puerto real|el puerto de santa maría|puerto del rosario|puerto de la cruz|puertollano|puerto lumbreras|flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
+const REMOVE = /statutární město most|město most|most nad|município do porto|câmara municipal do porto|cidade do porto|universidade do porto|politécnico do porto|área metropolitana do porto|metro do porto|vinho do porto|porto de mós|porto santo|hamngatan|københavns?|frederikshavns?|lufthavn|vejledning|brochure|ayuntamiento de astillero|el astillero|porto cristo|portocolom|puerto real|el puerto de santa maría|puerto del rosario|puerto de la cruz|puertollano|puerto lumbreras|flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
 
 const RX = ENTRIES.map(([body, en, kind]) => [
     kind === 'word' ? new RegExp(`(^|[^\\p{L}])(${body})(?![\\p{L}])`, 'iu')
@@ -366,6 +413,10 @@ function europeKeywords(text) {
     const s = String(text || '').replace(REMOVE, ' ');
     const out = new Set();
     for (const [rx, en] of RX) if (rx.test(s)) out.add(en);
+    if (hasGreek(s)) {
+        const g = stripGreek(s);
+        for (const [rx, en] of GREEK_RX) if (rx.test(g)) out.add(en);
+    }
     return [...out].join(' ');
 }
 

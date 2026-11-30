@@ -157,6 +157,11 @@ async function listTenders(params) {
         conditions.push('t.source_id = ?');
         queryParams.push(params.sourceId);
     }
+    // several sources (smart search "CPPP" = every source read from CPPP)
+    if (params.sourceIds?.length) {
+        conditions.push('t.source_id IN (?)');
+        queryParams.push(params.sourceIds);
+    }
 
     if (params.location) {
         conditions.push('t.location LIKE ?');
@@ -211,6 +216,14 @@ async function listTenders(params) {
     if (params.dateTo) {
         conditions.push('t.submission_end_date <= ?');
         queryParams.push(new Date(params.dateTo));
+    }
+
+    // "open" / "closed" in the search box (smart search): by the bid deadline
+    if (params.openOnly) {
+        conditions.push('(t.submission_end_date IS NULL OR t.submission_end_date >= NOW())');
+    }
+    if (params.closedOnly) {
+        conditions.push('t.submission_end_date < NOW()');
     }
 
     if (params.isShortlisted !== undefined) {

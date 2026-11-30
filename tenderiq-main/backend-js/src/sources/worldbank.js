@@ -106,7 +106,7 @@ function classify(c) {
     const english = stripPlaceNames([c.title_en, isEnglish(c.lang) ? c.title : '', glossaryKeywords(c.title)].filter(Boolean).join(' '));
     c.categories = detectCategories(english).map((x) => x.category).slice(0, 4);
     c.is_priority = isPriorityText(english) || c.categories.some((x) => PRIORITY_GROUP_CATS.has(x));
-    c.search_text = `${c.title} ${c.title_en || ''} ${c.project || ''} ${c.country || ''} ${c.buyer || ''}`.toLowerCase();
+    c.search_text = `${c.title} ${c.title_en || ''} ${c.project || ''} ${c.country || ''} ${c.buyer || ''} ${c.reference || ''} ${c.id} ${c.project_id || ''}`.toLowerCase();
 }
 
 async function sync() {
@@ -214,7 +214,10 @@ function openNotices({ region, city, category, search } = {}) {
         && (!country || c.country === country)
         && (!cityQ || String(c.city || '').toLowerCase().includes(cityQ))
         // A search looks through every open notice; without one, the default marine sectors
-        && (category ? (category === 'Procurement' && c.group === 'Goods') || c.categories.includes(category) : (q ? true : c.is_priority))
+        // A country (or a search) lists every open notice (marine ones first — see searchTenders), so
+        // it matches the country's count in the Region dropdown; "All World Bank countries" opens
+        // on the marine sectors
+        && (category ? (category === 'Procurement' && c.group === 'Goods') || c.categories.includes(category) : (q || country ? true : c.is_priority))
         && (!q || matches(c.search_text)));
 }
 
@@ -259,8 +262,9 @@ function toTender(c) {
 async function searchTenders({ region, city, category, search, page = 1, pageSize = 20, sortBy } = {}) {
     await ready();
     const list = openNotices({ region, city, category, search });
-    if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') list.sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)));
-    else list.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const pri = (a, b) => Number(b.is_priority) - Number(a.is_priority);
+    if (sortBy === 'submission_deadline' || sortBy === 'submission_end_date') list.sort((a, b) => pri(a, b) || String(a.deadline).localeCompare(String(b.deadline)));
+    else list.sort((a, b) => pri(a, b) || String(b.date).localeCompare(String(a.date)));
     const size = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
     const pageNo = Math.max(Number(page) || 1, 1);
     return {

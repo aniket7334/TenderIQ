@@ -53,11 +53,40 @@ router.use((req, res, next) => {
     next();
 });
 // GET / - List tenders
+// Stored sources (for the smart search: "GeM", "CPPP", "JNPA" …), re-read every 10 minutes
+let dbSourcesCache = { at: 0, list: [] };
+async function dbSources() {
+    if (Date.now() - dbSourcesCache.at < 10 * 60 * 1000) return dbSourcesCache.list;
+    try {
+        const { pool } = require('../db');
+        const [rows] = await pool.query('SELECT id, name, adapter_type FROM tender_sources');
+        dbSourcesCache = { at: Date.now(), list: rows };
+    }
+    catch { /* keep the old list */ }
+    return dbSourcesCache.list;
+}
+// Regions that contain other regions (a search can narrow "Europe" to "Portugal")
+const PARENT_REGION = (r) => (live.ted.EUROPE_COUNTRIES[r] ? 'Europe' : String(r || '').startsWith('Middle East: ') ? 'Middle East'
+    : String(r || '').startsWith('World Bank: ') ? 'World Bank' : ['England', 'Scotland', 'Wales', 'Northern Ireland'].includes(r) ? 'United Kingdom' : null);
+
 router.get('/', auth_1.authenticate, async (req, res) => {
-    // Region "Europe" or a European country → live from TED, nothing stored
-    // No region picked but the search names a Middle East country ("qatar", "saudi port") →
-    // the live Middle East list (those tenders are not in the database)
-    const region = req.query.country || (req.query.search && live.middleeast.countryInText(req.query.search) ? live.middleeast.REGION : undefined);
+    // Smart search: the search text can name a region / country / city ("portugal", "hamburg port",
+    // "jorden"), a source ("GeM", "CPPP", "TED", "BOAMP") or a status ("open", "closed",
+    // "shortlisted"); those become filters and the other words stay the search.
+    const intent = require('../services/searchIntent.service').parse(req.query.search, {
+        dbSources: await dbSources(),
+        wbCountries: live.isActive('worldbank') ? live.worldbank.countries().map((c) => c.label) : [],
+    });
+    // A TED notice number ("757708-2026", "TED 757708-2026") → Europe
+    const tedNumber = (String(req.query.search || '').trim().match(/^(?:ted\s+)?(\d{5,8}-\d{4})$/i) || [])[1];
+    if (tedNumber && !req.query.country) { intent.region = 'Europe'; intent.rest = tedNumber; intent.understood.push('TED notice number'); }
+    const chosen = req.query.country || '';
+    // the search's region is used when no Region is chosen, or when it narrows the chosen one
+    const searchRegion = intent.region && (!chosen || PARENT_REGION(intent.region) === chosen) ? intent.region : null;
+    const region = searchRegion || chosen || undefined;
+    const search = intent.understood.length ? intent.rest : req.query.search;
+    const city = req.query.city || intent.city || undefined;
+    const understood = intent.understood.length ? { search_intent: intent.understood, search_region: searchRegion } : {};
     const entry = live.entryForRegion(region);
     if (entry && !entry.active) {
         // Source switched off in Admin → Sources
@@ -66,28 +95,39 @@ router.get('/', auth_1.authenticate, async (req, res) => {
     }
     const liveSource = entry?.module;
     if (liveSource) {
+        // live lists hold open tenders only (never shortlisted: they are not stored)
+        if (intent.status === 'closed' || intent.shortlisted) {
+            return res.json({ items: [], total: 0, page: 1, page_size: 20, total_pages: 1, live_source: entry.id, ...understood,
+                detail: intent.shortlisted ? 'Live tenders are not stored, so they cannot be shortlisted.' : 'Live sources list open tenders only.' });
+        }
         try {
-            return res.json(await liveSource.searchTenders({
+            const out = await liveSource.searchTenders({
                 region,
-                city: req.query.city,
+                city,
                 category: req.query.category,
-                search: req.query.search,
+                search,
                 page: req.query.page,
                 pageSize: req.query.page_size,
                 sortBy: req.query.sort_by,
-            }));
+            });
+            return res.json({ ...out, ...understood });
         }
         catch (err) {
             return sendError(res, err);
         }
     }
     try {
-        const { search, status, internal_status, source_id, location, country, category, min_value, max_value, date_from, date_to, is_shortlisted, page, page_size, sort_by, sort_order, priority_first, } = req.query;
+        const { status, internal_status, location, category, min_value, max_value, date_from, date_to, page, page_size, sort_by, sort_order, priority_first, } = req.query;
+        const country = region;
+        const source_id = req.query.source_id || intent.sourceId || undefined;
+        const source_ids = !req.query.source_id && !intent.sourceId && intent.sourceIds?.length ? intent.sourceIds : undefined;
+        const is_shortlisted = req.query.is_shortlisted || (intent.shortlisted ? 'true' : undefined);
         const dbList = (pageNo, size) => tenderService.listTenders({
             search: search,
             status: status,
             internal_status: internal_status,
             sourceId: source_id,
+            sourceIds: source_ids,
             location: location,
             country: country,
             category: category,
@@ -105,13 +145,15 @@ router.get('/', auth_1.authenticate, async (req, res) => {
             sortBy: sort_by,
             sortOrder: sort_order,
             priorityFirst: priority_first === '1' || priority_first === 'true',
+            openOnly: intent.status === 'open',
+            closedOnly: intent.status === 'closed',
         });
         const pageNo = page ? Number(page) : 1;
         const size = page_size ? Number(page_size) : 20;
         let result;
         // India: + the World Bank's open notices for India (listed first), so India is one entry in
         // the Region dropdown with all its tenders. Not with filters only stored tenders have.
-        const wb = country === 'India' && !status && !internal_status && !source_id && !min_value && !max_value && !date_from && !date_to && !is_shortlisted
+        const wb = country === 'India' && !status && !internal_status && !source_id && !source_ids && !intent.status && !min_value && !max_value && !date_from && !date_to && !is_shortlisted
             ? live.worldbank.tendersFor(['India'], { category, search }) : [];
         if (!wb.length) result = await dbList(pageNo, size);
         else {
@@ -130,7 +172,7 @@ router.get('/', auth_1.authenticate, async (req, res) => {
         }
         // What the search was understood as (shown on the Tenders page)
         if (search) result.search_understood = require('../services/search.service').explain(search);
-        res.json(result);
+        res.json({ ...result, ...understood });
     }
     catch (err) {
         if (err instanceof errorHandler_1.AppError)

@@ -218,6 +218,8 @@ function TendersPageContent() {
   const [liveSectors, setLiveSectors] = useState(null);
   // Tender counts per country / nation of the live regions ({ Germany: 2726, 'Middle East: Jordan': 361 … })
   const [regionCounts, setRegionCounts] = useState({});
+  // What the search text was understood as ("region: Portugal", "source: CPPP", "status: open")
+  const [searchIntent, setSearchIntent] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
 
   const [selectedCategory, setSelectedCategory] = useState(searchParams.get('category') || '');
@@ -351,6 +353,7 @@ function TendersPageContent() {
 
       const res = await api.get('/tenders', { params });
       setTenders(res.data.items);
+      setSearchIntent(res.data.search_intent?.length ? { parts: res.data.search_intent, region: res.data.search_region } : null);
       setLiveInfo(res.data.live_source ? { source: res.data.live_source, defaultSectors: res.data.default_sectors, syncedAt: res.data.synced_at, inactive: !!res.data.inactive, detail: res.data.detail, loadingCountries: res.data.loading_countries || [] } : null);
       setTotal(res.data.total);
       setSearchUnderstood(res.data.search_understood || null);
@@ -966,11 +969,11 @@ function TendersPageContent() {
         </div>
       </div>
 
-      {!europeMode && liveInfo?.source === 'Middle East' && (
+      {searchIntent && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-          Your search names a Middle East country, so these are <span className="font-medium">live Middle East tenders</span>{' '}
-          (Saudi Arabia, Qatar, Bahrain, UAE, Oman, Jordan, Israel) — they are not stored with the Indian tenders. Pick a country under
-          "Middle East" in Region to browse all of them.
+          Your search was understood as <span className="font-medium">{searchIntent.parts.join(' · ')}</span>
+          {searchIntent.region && !selectedCountry ? " — showing that region's tenders (live regions are not stored with the Indian tenders)." : '.'}
+          {' '}The other words are searched in the tenders.
         </div>
       )}
       {europeMode && liveInfo?.loadingCountries?.length > 0 && (
@@ -1009,7 +1012,7 @@ function TendersPageContent() {
                 <span className="font-medium text-gray-900">Live from TED</span>, the EU's official tender journal — open
                 calls for tender only, nothing is stored. Listed first: smaller <span className="font-medium text-gray-900">national
                 tenders</span> (not on TED) from BOAMP (France), Öffentliche Vergabe (Germany), Doffin (Norway), HILMA (Finland),
-                TenderNed (Netherlands), e-Zamówienia (Poland), PLACSP (Spain), ANAC (Italy), SIMAP (Switzerland), eTenders (Ireland), udbud.dk (Denmark), BASE (Portugal), Kommersannons (Sweden) and ANKÖ (Austria) that match your company keywords — each tender listed once.{' '}
+                TenderNed (Netherlands), e-Zamówienia (Poland), PLACSP (Spain), ANAC (Italy), SIMAP (Switzerland), eTenders (Ireland), udbud.dk (Denmark), BASE (Portugal), Kommersannons (Sweden), ANKÖ (Austria), KIMDIS (Greece) and VVZ (Czechia) that match your company keywords — each tender listed once.{' '}
               </>
             )}
             {(!selectedCategory) && (meMode ? 'Showing every open tender, dredging / marine / pipeline / shipping ones first — pick a Sector to narrow it. ' : 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. ')}
