@@ -18,6 +18,9 @@
  *   Finland      HILMA search                                  ~40 % of 1,550 national
  *   Netherlands  TenderNed public API                          ~10 % of 2,800 national
  *   Poland       e-Zamówienia (BZP) notices                    below-EU-threshold notices
+ *   Spain        PLACSP open-data ATOM feed (incremental)      ~1,300 open national tenders
+ *   Italy        ANAC Pubblicità Legale API (keyword searches) calls with a future deadline
+ *   Switzerland  SIMAP REST search + details (cookie session)  ~360 open national tenders
  *
  * Kept in memory, reloaded every 60 minutes, and in a small disk cache (like the Middle East
  * module) so a restart shows tenders at once.
@@ -326,6 +329,218 @@ const PORTALS = {
         },
     },
 
+    spain: {
+        country: 'Spain',
+        name: 'PLACSP (Spain)',
+        website: 'https://contrataciondelestado.es/',
+        currency: 'EUR',
+        // The open-data ATOM feed (CODICE) of every tender update, newest first, ~2 days a file
+        // (~10 MB), each file linking to the previous one. The first load reads back 4 weeks
+        // (~14 files); later loads only the files newer than what is already known. Notices sent
+        // to the EU journal ("DOUE") are on TED and left out; only "PUB" (open) ones are kept.
+        // The feed also carries buyers' contact e-mails / phones — not read.
+        known: new Map(),
+        newest: null,
+        seed(items, at) {
+            for (const c of items) this.known.set(c.id, c);
+            this.newest = new Date(new Date(at).getTime() - 3600 * 1000).toISOString();
+        },
+        async load(health) {
+            const g = (e, re) => (e.match(re) || [])[1];
+            const now = Date.now();
+            const stopAt = this.newest || new Date(now - 28 * 86400000).toISOString();
+            const seen = new Set();
+            let url = 'https://contrataciondelestado.es/sindicacion/sindicacion_643/licitacionesPerfilesContratanteCompleto3.atom';
+            let newest = null;
+            for (let file = 0; file < 16 && url; file++) {
+                const res = await http(health, { url, responseType: 'text', timeout: 180000, headers: { Accept: 'application/atom+xml, text/xml, */*' } });
+                const xml = String(res.data);
+                if (!xml.includes('<feed')) throw new Error('the feed answered with a web page (blocked?)');
+                const entries = xml.split('<entry>').slice(1).map((e) => e.split('</entry>')[0]);
+                let older = false;
+                for (const e of entries) {
+                    const updated = iso(g(e, /<updated>([^<]+)</));
+                    if (!newest || (updated && updated > newest)) newest = updated;
+                    if (updated && updated < stopAt) { older = true; continue; }
+                    const num = g(e, /<id>[^<]*\/(\d+)<\/id>/);
+                    if (!num || seen.has(num)) continue; // the newest version of a tender comes first
+                    seen.add(num);
+                    const id = `es-${num}`;
+                    const status = g(e, /ContractFolderStatusCode[^>]*>([^<]+)</);
+                    const endDate = g(e, /<cac:TenderSubmissionDeadlinePeriod>[\s\S]*?<cbc:EndDate>([^<]+)</);
+                    const endTime = g(e, /<cac:TenderSubmissionDeadlinePeriod>[\s\S]*?<cbc:EndTime>([^<]+)</) || '23:59:00';
+                    const deadline = endDate ? iso(`${endDate.slice(0, 10)}T${endTime.slice(0, 8)}+01:00`) : null;
+                    if (status !== 'PUB' || /DOUE/.test(e) || !deadline || new Date(deadline).getTime() < now) {
+                        this.known.delete(id); // awarded / closed / on TED since
+                        continue;
+                    }
+                    const party = g(e, /<cac-place-ext:LocatedContractingParty>([\s\S]*?)<\/cac-place-ext:LocatedContractingParty>/) || '';
+                    const value = Number(g(e, /<cbc:TaxExclusiveAmount[^>]*>([\d.]+)</) || g(e, /<cbc:EstimatedOverallContractAmount[^>]*>([\d.]+)</));
+                    const typeCode = g(e, /<cac:ProcurementProject>[\s\S]*?<cbc:TypeCode[^>]*>(\d+)</);
+                    this.known.set(id, {
+                        id,
+                        portal: 'spain',
+                        title: clean(g(e, /<title>([\s\S]*?)<\/title>/)),
+                        text: '',
+                        reference: `PLACSP ${clean(g(e, /<cbc:ContractFolderID>([^<]+)</)) || num}`,
+                        buyer: clean(g(party, /<cac:PartyName>\s*<cbc:Name>([^<]+)</)) || null,
+                        city: clean(g(party, /<cbc:CityName>([^<]+)</)) || clean(g(e, /<cac:RealizedLocation>\s*<cbc:CountrySubentity>([^<]+)</)) || null,
+                        deadline,
+                        date: updated,
+                        type: { 1: 'Supplies', 2: 'Services', 3: 'Works', 7: 'Works concession', 8: 'Services concession', 21: 'Public works concession' }[typeCode] || null,
+                        value: value > 0 ? value : null,
+                        cpv: [...e.matchAll(/<cbc:ItemClassificationCode[^>]*>(\d+)</g)].map((m) => m[1]),
+                        link: clean(g(e, /<link href="([^"]+)"/)).replace(/&amp;/g, '&') || 'https://contrataciondelestado.es/',
+                    });
+                }
+                if (older) break;
+                url = clean(g(xml, /<link href="([^"]+)" rel="next"/)) || null;
+                await wait(1500);
+            }
+            if (newest) this.newest = newest;
+            for (const [id, c] of this.known) if (!c.deadline || new Date(c.deadline).getTime() < now) this.known.delete(id);
+            return [...this.known.values()];
+        },
+    },
+
+    simap: {
+        country: 'Switzerland',
+        name: 'SIMAP (Switzerland)',
+        website: 'https://www.simap.ch/',
+        currency: 'CHF',
+        // The public REST search the site uses (a session cookie first: the site answers the first
+        // request with a cookie check). Newest calls for tender first, 20 a page, last 60 days.
+        // The list has no deadline, so the publication details are read — only for tenders that
+        // match the company keywords, and once each (kept in memory). "publicationTed" ones are
+        // on TED. The details also carry contact names / phones / e-mails — not kept.
+        details: new Map(),
+        async load(health, { wanted }) {
+            const H = 'https://www.simap.ch';
+            const jar = {};
+            const get = async (url, params) => {
+                for (let hop = 0; hop < 5; hop++) {
+                    const res = await http(health, {
+                        url, params: hop === 0 ? params : undefined, maxRedirects: 0, validateStatus: (s) => s < 400,
+                        paramsSerializer: { indexes: null },
+                        headers: { Cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ') },
+                    });
+                    (res.headers['set-cookie'] || []).forEach((c) => { const kv = c.split(';')[0]; const i = kv.indexOf('='); jar[kv.slice(0, i)] = kv.slice(i + 1); });
+                    if (res.status >= 300 && res.headers.location) { url = new URL(res.headers.location, url).href; continue; }
+                    return res;
+                }
+                throw new Error('too many redirects (cookie check)');
+            };
+            const pick = (o) => clean(o?.de || o?.fr || o?.it || o?.en);
+            const cutoff = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+            const now = Date.now();
+            const items = [];
+            let lastItem;
+            for (let page = 0; page < 250; page++) {
+                const res = await get(`${H}/rest/publications/v2/project/project-search`, {
+                    lang: ['de', 'fr', 'it', 'en'], orderAddressCountryOnlySwitzerland: false, newestPubTypes: 'tender', ...(lastItem ? { lastItem } : {}),
+                });
+                const projects = res.data?.projects || [];
+                let older = false;
+                for (const p of projects) {
+                    if (p.publicationDate && p.publicationDate < cutoff) { older = true; continue; }
+                    if (p.pubType !== 'tender') continue;
+                    const c = {
+                        id: `ch-${p.projectNumber}`,
+                        portal: 'simap',
+                        title: pick(p.title),
+                        text: (p.lots || []).map((l) => pick(l.title)).filter(Boolean).join(' · ').slice(0, 600),
+                        reference: `SIMAP ${p.publicationNumber || p.projectNumber}`,
+                        buyer: pick(p.procOfficeName) || null,
+                        city: [pick(p.orderAddress?.city), p.orderAddress?.cantonId].filter(Boolean).join(', ') || null,
+                        deadline: null,
+                        date: iso(p.publicationDate),
+                        type: [p.projectSubType, p.processType].filter(Boolean).join(' · '),
+                        value: null,
+                        cpv: [],
+                        link: `${H}/en/project-detail/${p.id}`,
+                    };
+                    if (!c.title || !wanted(c)) continue;
+                    let d = this.details.get(p.publicationId);
+                    if (!d) {
+                        const det = await get(`${H}/rest/publications/v1/project/${p.id}/publication-details/${p.publicationId}`);
+                        d = { deadline: iso(det.data?.dates?.offerDeadline), ted: !!det.data?.['project-info']?.publicationTed };
+                        this.details.set(p.publicationId, d);
+                        await wait(400);
+                    }
+                    if (d.ted || !d.deadline || new Date(d.deadline).getTime() < now) continue;
+                    items.push({ ...c, deadline: d.deadline });
+                }
+                lastItem = res.data?.pagination?.lastItem;
+                if (older || projects.length < 20 || !lastItem) break;
+                await wait(600);
+            }
+            if (this.details.size > 5000) this.details.clear();
+            return items;
+        },
+    },
+
+    anac: {
+        country: 'Italy',
+        name: 'ANAC Pubblicità Legale (Italy)',
+        website: 'https://pubblicitalegale.anticorruzione.it/bandi',
+        currency: 'EUR',
+        // Italy's legal publication platform (since 2024): public JSON API. It is slow (up to ~20 s
+        // a request) and its notice-type filter barely works, so it is searched with Italian
+        // subject words over the last 60 days and only notices with a future deadline
+        // (dataScadenza — calls for tender) and no TED link are kept. Award notices (with the
+        // winners' tax codes) have no deadline and are dropped; those fields are never read.
+        async load(health) {
+            const API = 'https://pubblicitalegale.anticorruzione.it/api/v0/avvisi';
+            const fmt = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+            const now = new Date();
+            const base = {
+                dataPubblicazioneStart: fmt(new Date(now.getTime() - 60 * 86400000)), dataPubblicazioneEnd: fmt(now),
+                codiceScheda: '1,3,5a,5b,6,8b,10', sortField: 'dataPubblicazione', sortDirection: 'desc', size: 50,
+            };
+            const WORDS = ['dragaggio', 'portuale', 'banchina', 'molo', 'pontile', 'scogliera', 'opere marittime', 'difesa costiera', 'ripascimento',
+                'condotta sottomarina', 'darsena', 'palificazione', 'galleria stradale', 'tunnel', 'ponte', 'viadotto', 'stradale', 'ferroviaria', 'metropolitana',
+                'acquedotto', 'fognatura', 'depuratore', 'impianti idraulici', 'ristrutturazione', 'nuova costruzione', 'riqualificazione'];
+            const items = new Map();
+            for (const w of WORDS) {
+                for (let page = 0; page < 2; page++) {
+                    let res;
+                    try { res = await http(health, { url: API, params: { ...base, page, keywords: w }, timeout: 90000 }); }
+                    catch (err) { if (/HTTP 5/.test(err.message)) break; throw err; }
+                    const rows = res.data?.content || [];
+                    for (const a of rows) {
+                        if (!a.dataScadenza || new Date(a.dataScadenza) < now) continue;
+                        const t = a.templates?.[0]?.template || {};
+                        if (t.metadata?.link_eform_ted) continue; // on TED
+                        const secs = Object.fromEntries((t.sections || []).map((x) => [x.name, x]));
+                        const sa = (secs['SEZ. A - Committente']?.fields?.soggetti_sa || [])[0]?.denominazione_amministrazione;
+                        const lots = secs['SEZ. C - Oggetto']?.items || [];
+                        const lot = lots[0] || {};
+                        const value = lots.reduce((s, l) => s + (Number(l.importo_complessivo_appalto || l.valore_appalto) || 0), 0);
+                        items.set(a.idAvviso, {
+                            id: `it-${a.idAvviso}`,
+                            portal: 'anac',
+                            title: clean(t.metadata?.titolo || t.metadata?.descrizione || lot.descrizione),
+                            text: clean(lots.map((l) => l.descrizione).filter(Boolean).join(' · ')).slice(0, 600),
+                            reference: lot.cig ? `CIG ${lot.cig}` : `ANAC ${String(a.idAvviso).slice(0, 8)}`,
+                            buyer: clean(sa) || null,
+                            city: clean(lot.luogo_istat) || null,
+                            deadline: iso(a.dataScadenza),
+                            date: iso(a.dataPubblicazione),
+                            type: [lot.natura_principale, a.tipologia].filter(Boolean).join(' · ').replace(/_/g, ' ').toLowerCase(),
+                            value: value > 0 ? value : null,
+                            cpv: [],
+                            link: lot.documenti_di_gara_link && !/superset/.test(lot.documenti_di_gara_link) ? lot.documenti_di_gara_link : `https://pubblicitalegale.anticorruzione.it/bandi/${a.idAvviso}`,
+                        });
+                    }
+                    if (rows.length < 50) break;
+                    await wait(1500);
+                }
+                await wait(1500);
+            }
+            return [...items.values()];
+        },
+    },
+
     poland: {
         country: 'Poland',
         name: 'e-Zamówienia BZP (Poland)',
@@ -423,7 +638,9 @@ async function syncPortal(key) {
         const p = PORTALS[key];
         try {
             const k = await keywords();
-            const list = await p.load(st.health);
+            // wanted(c): would this tender match the company keywords? (lets a portal skip the
+            // extra detail request for tenders that would be dropped anyway)
+            const list = await p.load(st.health, { wanted: (c) => classify({ ...c }, k) });
             const now = Date.now();
             const kept = new Map();
             for (const c of list) {
@@ -495,6 +712,8 @@ async function loadCache() {
         st.last_sync_at = v.at;
         st.read = v.read || 0;
         st.from_cache = true;
+        // a portal read incrementally (Spain's feed) continues from the cached list
+        PORTALS[key].seed?.(v.items || [], v.at);
     }
 }
 
@@ -649,7 +868,7 @@ async function sourceInfo({ fresh = false, offline = false } = {}) {
         adapter: 'europe-national',
         name: `Europe national portals (${Object.values(PORTALS).map((p) => p.name).join(', ')})`,
         type: 'live',
-        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl',
+        base_url: 'boamp.fr · oeffentlichevergabe.de · doffin.no · hankintailmoitukset.fi · tenderned.nl · ezamowienia.gov.pl · contrataciondelestado.es · pubblicitalegale.anticorruzione.it · simap.ch',
         website: PORTALS.boamp.website,
         open_path: '/tenders?country=Europe',
         region_label: 'Europe (with TED)',

@@ -178,7 +178,8 @@ const ENTRIES = [
     ['drog|ulic|jezdni|nawierzchni', 'road', 'start'],
     ['autostrad|ekspresow', 'highway', 'start'],
     ['kolej|torowisk|tramwaj', 'railway', 'start'],
-    ['metra\\b|metro\\b', 'metro', 'start'],
+    // (not "metro" alone: in Spanish / Italian it is also the unit "metre")
+    ['linii metra|budowy metra|stacji metra|metra warszawskiego', 'metro', 'start'],
     ['budow|przebudow|rozbudow|remont|termomodernizac|modernizac', 'construction building', 'start'],
     ['instalacji wod-kan|instalacja sanitarn|instalacji sanitarn', 'plumbing', 'start'],
     ['statek|statku|jednostk[ai] pływając', 'vessel', 'start'],
@@ -187,11 +188,70 @@ const ENTRIES = [
     ['latarni|oznakowania nawigac', 'lighthouse navigation', 'start'],
     ['hydrograf|batymetr|sondaż', 'hydrographic survey', 'start'],
     ['kabla podmorsk|kabel podmorski', 'subsea cable', 'start'],
+
+    /* ---------------- Spanish (whole words / word starts) ---------------- */
+    ['dragado|dragados|dragas?', 'dredging', 'word'],
+    ['puertos?|portuari[oa]s?', 'port', 'word'],
+    ['muelles?|atraques?|amarres?', 'quay berth', 'word'],
+    ['pantalanes?|embarcaderos?|pasarela flotante', 'jetty', 'word'],
+    ['diques?|escolleras?|rompeolas|espigones?', 'breakwater coastal protection', 'word'],
+    ['obras marítimas|obra marítima|marítim[oa]s?', 'marine maritime', 'word'],
+    // (not "costa" alone: names / places — "Bernat Costa", "Costa del Sol")
+    ['costas|coster[oa]s?|litoral|playas?|regeneración de playa|frente marítimo', 'coastal', 'word'],
+    ['emisarios? submarinos?|emisarios?|captación de agua de mar', 'outfall pipeline intake pipeline', 'word'],
+    ['conducciones?|tuberías?|colectores?|abastecimiento de agua|red de abastecimiento', 'pipeline water supply', 'word'],
+    ['saneamiento|depuradora|edar|alcantarillado', 'water supply', 'word'],
+    ['fontanería', 'plumbing', 'word'],
+    ['pilotes?|pilotaje|tablestacas?|cimentaciones? profundas?', 'piling marine foundation', 'word'],
+    ['perforación horizontal dirigida|perforación dirigida', 'hdd horizontal directional drilling', 'word'],
+    ['túnel|túneles|tunel', 'tunnelling', 'word'],
+    ['puentes?|pasarelas?|viaductos?', 'bridge', 'word'],
+    ['carreteras?|viales?|calzadas?|pavimentación|asfaltado|aglomerado', 'road', 'word'],
+    ['autovías?|autopistas?', 'highway', 'word'],
+    ['ferroviari[oa]s?|vías? férreas?|tranvía|cercanías', 'railway', 'word'],
+    // (not "metro" alone: also the unit, "metro cuadrado")
+    ['metro de madrid|metro de barcelona|metro de sevilla|metro de málaga|línea de metro|líneas de metro', 'metro', 'word'],
+    ['obras? de construcción|construcción|edificios?|rehabilitación|reforma|ampliación|urbanización', 'construction building', 'word'],
+    ['buques?|embarcaciones?|remolcadores?|lanchas?', 'vessel', 'word'],
+    ['astilleros?|reparación naval', 'shipbuilding ship repair', 'word'],
+    ['faros?|balizamiento|ayudas a la navegación', 'lighthouse navigation', 'word'],
+    ['batimetrí|hidrográfic', 'hydrographic survey', 'start'],
+    ['cables? submarinos?', 'subsea cable', 'word'],
+
+    /* ---------------- Italian (whole words / word starts) ---------------- */
+    ['dragaggio|dragaggi|escavo dei fondali|escavazione', 'dredging', 'word'],
+    ['porto|porti|portuale|portuali|darsena|darsene', 'port', 'word'],
+    ['banchina|banchine|ormeggio|ormeggi', 'quay berth', 'word'],
+    ['pontile|pontili|molo|moli|approdo|approdi', 'jetty', 'word'],
+    ['diga foranea|frangiflutti|scogliera|scogliere|pennelli|barriera soffolta', 'breakwater coastal protection', 'word'],
+    ['opere marittime|opera marittima|marittim[oaie]', 'marine maritime', 'word'],
+    ['difesa costiera|ripascimento|litorale|fascia costiera|erosione costiera', 'coastal protection coastal', 'word'],
+    ['condotta sottomarina|condotte sottomarine|scarico a mare|presa a mare', 'marine pipeline outfall pipeline intake pipeline', 'word'],
+    ['condotta|condotte|tubazioni?|acquedotto|rete idrica|adduzione', 'pipeline water supply', 'word'],
+    ['fognatura|fognature|depuratore|depurazione|impianto idrico', 'water supply', 'word'],
+    // (not "idraulico" alone: a truck's hydraulic system)
+    ['impianto idraulico|impianti idraulici|impianti idrico-sanitari|impianto idrico-sanitario', 'plumbing', 'word'],
+    ['pali|palificata|palificazione|palancole|fondazioni profonde', 'piling marine foundation', 'word'],
+    ['perforazione orizzontale|trivellazione orizzontale controllata|toc', 'hdd horizontal directional drilling', 'word'],
+    // (not "galleria" alone: also a gallery / shooting range "in galleria")
+    ['galleria stradale|gallerie stradali|galleria ferroviaria|gallerie ferroviarie|galleria naturale|tunnel', 'tunnelling', 'word'],
+    ['ponte|ponti|viadotto|viadotti|cavalcavia', 'bridge', 'word'],
+    ['strada|strade|stradale|stradali|viabilità|asfaltatura|pavimentazione', 'road', 'word'],
+    ['autostrada|autostrade|superstrada', 'highway', 'word'],
+    ['ferrovia|ferroviari[oaie]|binari|tranvia|tranviaria', 'railway', 'word'],
+    ['metropolitana', 'metro', 'word'],
+    ['lavori di costruzione|costruzione|edificio|edifici|ristrutturazione|riqualificazione|ampliamento|manutenzione straordinaria|nuova costruzione|edilizi[oa]', 'construction building', 'word'],
+    // (not "nave" alone: in Spanish a hall / warehouse — "nave multiusos")
+    ['unità navale|unità navali|imbarcazione|imbarcazioni|rimorchiatore|rimorchiatori|motovedetta|motovedette', 'vessel', 'word'],
+    ['cantiere navale|cantieri navali|riparazione navale', 'shipbuilding ship repair', 'word'],
+    ['faro|fari|segnalamenti marittimi', 'lighthouse navigation', 'word'],
+    ['batimetric|idrografic', 'hydrographic survey', 'start'],
+    ['cavo sottomarino|cavi sottomarini', 'subsea cable', 'word'],
 ];
 
 // Removed before matching: airports / street names that contain a "port" word
 // (and city names ending in -haven / -hafen: Bremerhaven, Ludwigshafen … say nothing about the work)
-const REMOVE = /flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
+const REMOVE = /ayuntamiento de astillero|el astillero|porto cristo|portocolom|puerto real|el puerto de santa maría|puerto del rosario|puerto de la cruz|puertollano|puerto lumbreras|flughafen|flughäfen|luchthaven|lufthavn|lentoasema|lotnisk|aéroport|aeroport|satamakatu|hafenstraße|hafenstrasse|havnegata|havneveien|rue du port|transport|sport|rapport|support|passeport|import|export|bremerhaven|wilhelmshaven|cuxhaven|ludwigshafen|friedrichshafen|offenbach|bremerhafen|scheveningen|harderwijk|zandvoort/giu;
 
 const RX = ENTRIES.map(([body, en, kind]) => [
     kind === 'word' ? new RegExp(`(^|[^\\p{L}])(${body})(?![\\p{L}])`, 'iu')

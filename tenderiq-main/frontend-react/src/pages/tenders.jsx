@@ -996,7 +996,7 @@ function TendersPageContent() {
                 <span className="font-medium text-gray-900">Live from TED</span>, the EU's official tender journal — open
                 calls for tender only, nothing is stored. Listed first: smaller <span className="font-medium text-gray-900">national
                 tenders</span> (not on TED) from BOAMP (France), Öffentliche Vergabe (Germany), Doffin (Norway), HILMA (Finland),
-                TenderNed (Netherlands) and e-Zamówienia (Poland) that match your company keywords.{' '}
+                TenderNed (Netherlands), e-Zamówienia (Poland), PLACSP (Spain), ANAC (Italy) and SIMAP (Switzerland) that match your company keywords.{' '}
               </>
             )}
             {(!selectedCategory) && (meMode ? 'Showing every open tender, dredging / marine / pipeline / shipping ones first — pick a Sector to narrow it. ' : 'Showing dredging, marine, pipeline & shipping tenders — pick a Sector to see others. ')}
