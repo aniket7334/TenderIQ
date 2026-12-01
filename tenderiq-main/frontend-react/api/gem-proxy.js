@@ -1,19 +1,33 @@
-// GeM relay. GeM refuses connections from the API server's region (Render,
-// Singapore), but accepts them from India — this function runs in Vercel's
-// Mumbai region (vercel.json "regions": ["bom1"]) and forwards the API
-// server's requests to GeM.
+// India relay (started as the GeM relay). GeM and the Indian government tender portals (CPPP,
+// etenders.gov.in, the NIC state portals, KPPP, AP eProcurement, port websites …) do not answer
+// the API server's region (Render, Singapore), but answer from India — this function runs in
+// Vercel's Mumbai region (vercel.json "regions": ["bom1"]) and forwards the API server's
+// requests to them. Public pages only; robots.txt is respected by the readers themselves.
 //
 // Locked down: only callers with the shared key (GEM_PROXY_KEY, set on both
-// Vercel and Render) are served, and only GeM hosts can be reached.
+// Vercel and Render) are served, and only the hosts below can be reached.
 
 import axios from 'axios';
 
-const ALLOWED_HOSTS = new Set(['bidplus.gem.gov.in', 'gem.gov.in', 'mkp.gem.gov.in']);
+const ALLOWED_HOSTS = new Set([
+  // GeM
+  'bidplus.gem.gov.in', 'gem.gov.in', 'mkp.gem.gov.in',
+  // CPPP and the central NIC portals
+  'eprocure.gov.in', 'etenders.gov.in', 'defproc.gov.in',
+  'coalindiatenders.nic.in', 'eprocurentpc.nic.in', 'iocletenders.nic.in',
+  // state portals
+  'tntenders.gov.in', 'etenders.kerala.gov.in', 'tendersodisha.gov.in', 'mahatenders.gov.in',
+  'kppp.karnataka.gov.in', 'tender.apeprocurement.gov.in',
+  // ports' and agencies' own websites
+  'gmbports.org', 'www.gmbports.org', 'dredge-india.com', 'paradipport.gov.in', 'www.paradipport.gov.in',
+  'newmangaloreport.gov.in', 'www.kamarajarport.in', 'kamarajarport.in',
+  'mumbaiport.gov.in', 'www.deendayalport.gov.in', 'cochinport.gov.in', 'www.cochinport.gov.in',
+]);
 const PASS_HEADERS = ['accept', 'content-type', 'cookie', 'referer', 'origin', 'user-agent', 'x-requested-with'];
 // Vercel caps a function response at ~4.5 MB; base64 adds a third
 const MAX_BYTES = 3 * 1024 * 1024;
 
-export const config = { maxDuration: 30 };
+export const config = { maxDuration: 60 }; // NIC portals can take 20–40 s
 
 export default async function handler(req, res) {
   const key = process.env.GEM_PROXY_KEY;
@@ -49,8 +63,9 @@ export default async function handler(req, res) {
       data: method === 'POST' && typeof body === 'string' ? body : undefined,
       responseType: 'arraybuffer',
       maxRedirects: 5,
+      // let every status through: the reader decides (403 / 404 / maintenance pages)
       validateStatus: () => true,
-      timeout: 25000,
+      timeout: 55000,
     });
     const buf = Buffer.from(r.data || []);
     if (buf.length > MAX_BYTES) {
@@ -66,6 +81,10 @@ export default async function handler(req, res) {
       body_base64: buf.toString('base64'),
     });
   } catch (err) {
-    res.status(200).json({ status: 0, error: err.code || err.cause?.code || err.name || err.message });
+    // Vercel stops this function at 60 s: a portal slower than 55 s gets a clear "timed out"
+    // (etenders.gov.in took up to 44 s per page on 1 Dec 2026) instead of a cut-off reply
+    const code = err.code || err.cause?.code || err.name || err.message;
+    const timedOut = code === 'ECONNABORTED' || code === 'ETIMEDOUT' || /timeout/i.test(String(err.message));
+    res.status(200).json({ status: 0, error: timedOut ? `ETIMEDOUT (no answer within 55 s)` : code });
   }
 }

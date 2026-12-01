@@ -18,6 +18,9 @@ const useProxy = !!(PROXY_URL && PROXY_KEY);
 
 async function relayAdapter(config) {
     const url = axios.getUri(config);
+    // "GeM relay …" for GeM, "India relay …" for the other Indian portals (see indiaRelay.js)
+    const label = /gem.gov.in/i.test(url) ? 'GeM relay' : 'India relay';
+    const site = (() => { try { return new URL(url).host; } catch { return 'the site'; } })();
     const headers = {};
     const raw = typeof config.headers?.toJSON === 'function' ? config.headers.toJSON() : (config.headers || {});
     for (const [k, v] of Object.entries(raw)) {
@@ -32,17 +35,17 @@ async function relayAdapter(config) {
             body: typeof config.data === 'string' ? config.data : undefined,
         }, {
             headers: { 'x-proxy-key': PROXY_KEY, 'Content-Type': 'application/json' },
-            timeout: Math.max(config.timeout || 0, 30000) + 5000,
+            timeout: Math.max(config.timeout || 0, 30000) + 30000,
         });
     }
     catch (err) {
-        const e = new Error(`GeM relay unreachable: ${err.response ? `HTTP ${err.response.status}` : (err.code || err.message)}`);
+        const e = new Error(`${label} unreachable: ${err.response ? `HTTP ${err.response.status}` : (err.code || err.message)}`);
         e.code = err.code || 'ERELAY';
         throw e;
     }
     const r = relay.data || {};
     if (!r.status) {
-        const e = new Error(`GeM relay could not reach GeM: ${r.error || 'unknown error'}`);
+        const e = new Error(`${label} could not reach ${label === 'GeM relay' ? 'GeM' : site}: ${r.error || 'unknown error'}`);
         e.code = r.error || 'ERELAY';
         throw e;
     }
@@ -76,4 +79,4 @@ gemHttp.viaRelay = useProxy;
 
 if (useProxy) console.log('[GeM] Requests go through the GeM relay');
 
-module.exports = { gemHttp };
+module.exports = { gemHttp, relayAdapter, useProxy, PROXY_URL };

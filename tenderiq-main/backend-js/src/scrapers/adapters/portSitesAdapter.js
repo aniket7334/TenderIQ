@@ -13,6 +13,8 @@
  * The same tender on CPPP is merged into one entry by its reference number.
  */
 const cheerio = require('cheerio');
+const axiosModule = require('axios');
+const axios = axiosModule.default || axiosModule;
 const { BaseAdapter } = require('../base/baseAdapter');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
@@ -154,12 +156,12 @@ class PortSitesAdapter extends BaseAdapter {
         for (const url of site.pages) {
             let html;
             try {
-                const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html' }, signal: AbortSignal.timeout(45000) });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                html = await res.text();
+                // axios, not fetch: on the live server it goes through the India relay (indiaRelay.js)
+                const res = await axios.get(url, { headers: { 'User-Agent': UA, Accept: 'text/html' }, timeout: 45000, responseType: 'text' });
+                html = String(res.data);
             }
             catch (err) {
-                lastErr = `${site.label}: ${err.cause?.code || err.message}`;
+                lastErr = `${site.label}: ${err.response ? `HTTP ${err.response.status}` : (err.code || err.cause?.code || err.message)}`;
                 if (url === site.pages[0]) break; // first page failed: the site is down
                 continue;
             }

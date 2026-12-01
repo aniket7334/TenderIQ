@@ -42,6 +42,8 @@ function explain(error) {
     if (/PORTAL DOWN/.test(e)) return 'is down on its side (it answers every page, even its home page, with "Problem in accessing the portal") — it will work again when the portal is back';
     if (/Cloudflare/i.test(e)) return 'refuses automated readers (Cloudflare bot check)';
     if (/GeM relay unreachable/i.test(e)) return 'cannot be reached: the GeM relay (Vercel, Mumbai) does not answer — check that the Vercel site is up and GEM_PROXY_URL / GEM_PROXY_KEY match on Render and Vercel';
+    if (/India relay unreachable/i.test(e)) return 'cannot be reached: the India relay (Vercel, Mumbai) does not answer — check that the Vercel site is up and GEM_PROXY_URL / GEM_PROXY_KEY match on Render and Vercel';
+    if (/India relay could not reach/i.test(e)) return 'does not answer, even from the India relay in Mumbai — the portal is down or refuses the relay';
     if (/GeM relay could not reach GeM/i.test(e)) return 'cannot be reached even from the GeM relay in Mumbai — GeM is down or refuses the relay';
     if (/ECONNREFUSED/i.test(e)) return 'refused our connection — the website may be blocking servers outside India';
     if (/ECONNRESET|socket hang up|UND_ERR_SOCKET/i.test(e)) return 'dropped the connection (often bot protection on the website refusing our requests)';
@@ -63,6 +65,7 @@ function shortLabel(error) {
     if (/PORTAL DOWN/.test(e)) return 'Portal down on its side';
     if (/Cloudflare/i.test(e)) return 'Blocked by bot check';
     if (/GeM relay/i.test(e)) return 'GeM relay problem';
+    if (/India relay/i.test(e)) return 'India relay problem';
     if (/ECONNRESET|socket hang up|UND_ERR_SOCKET/i.test(e)) return 'Connection dropped';
     if (/ECONNREFUSED/i.test(e)) return 'Connection refused';
     if (/ETIMEDOUT|ECONNABORTED|timeout|aborted/i.test(e)) return 'Site not responding';
