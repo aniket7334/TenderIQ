@@ -365,14 +365,14 @@ Not tested yet: whether each works from Render (Singapore) — some Indian gover
 | 6 | Coal India (coalindiatenders.nic.in) | ✅ **New**, keyword-filtered | NIC maintenance today |
 | 7 | NTPC (eprocurentpc.nic.in) | ✅ **New**, keyword-filtered | NIC maintenance today |
 | 8 | Indian Oil (iocletenders.nic.in) | ✅ **New**, keyword-filtered | NIC maintenance today |
-| 9 | Maharashtra eTendering (mahatenders.gov.in) | ✅ Maharashtra Maritime Board **+ new: all departments, keyword-filtered** | Did not answer today |
+| 9 | Maharashtra eTendering (mahatenders.gov.in) | ⛔ **Switched off** (Maharashtra Maritime Board; the all-departments source is not added any more) | robots.txt forbids all robots since 1 Dec 2026 |
 | 10 | Karnataka (eproc.karnataka.gov.in) | ❌ Not added | robots.txt forbids all robots (KPPP — the Karnataka Public Procurement Portal — is read for the ports / water-transport departments) |
 
 **How the new whole-portal sources work:** `nic_state` / `etenders` adapters with `config.allOrgs` read the portal's whole "Latest Active Tenders" list (`page=FrontEndLatestActiveTenders`, newest first, 20 a page, newest 25 pages = 500 tenders a run, every 2 hours); with `config.keywordsOnly` the scrape keeps only tenders that match the company keyword list (`keyword.service` `filterTender`, the same matching as the search box, "exclude" words drop a tender). The buyer is each row's organisation. A tender already stored from a port's own source is merged, not stored twice (`crossSource`). Added once per database by `ensureBuiltInSources` (migration ids `source_*_all_2026_11`, `source_coalindia_2026_11` …). While NIC shows its maintenance page each run is recorded as "not working: MAINTENANCE" and admins are told (existing source-health alerts).
 
 ### Not accessible — every region in one list (checked 30 Nov 2026)
 
-Countries / portals that are **not** read, and why. TenderIQ never gets around a robots.txt ban, a CAPTCHA / bot check, a login or a consent banner, and never calls a site's internal (unpublished) API. Re-check this list after each deploy (Render, Singapore, may reach sites that India can't) and when a portal publishes an open feed; the user wants to be told when any of them opens up.
+Countries / portals that are **not** read, and why. **Re-checked 1 Dec 2026:** none of them opened up — UNGM's robots.txt allows its notice page, but the notices load only through a script under a disallowed path (`/Scripts/`), so it stays out; Cal eProcure, Peru, Malaysia, Indonesia, Cambodia still answer 403; Cyprus still rejects the request; Romania, Ecuador, Argentina, Bolivia time out; Myanmar's domain no longer resolves; Venezuela's public calls list (sistemaintegrado.snc.gob.ve) is an app on an internal API; Guyana's list is still not updated (newest deadline 18 Feb 2026); NIC (CPPP, Coal India, NTPC, IOCL) still shows its maintenance page; Defence still HTTP 500; and **Mahatenders' robots.txt now forbids all robots** (its sources switched off). TenderIQ never gets around a robots.txt ban, a CAPTCHA / bot check, a login or a consent banner, and never calls a site's internal (unpublished) API. Re-check this list after each deploy (Render, Singapore, may reach sites that India can't) and when a portal publishes an open feed; the user wants to be told when any of them opens up.
 
 | Region | Country / portal | Why not | Covered meanwhile by |
 |---|---|---|---|
@@ -421,7 +421,8 @@ Countries / portals that are **not** read, and why. TenderIQ never gets around a
 | India | Karnataka e-Procurement (eproc.karnataka.gov.in) | robots.txt forbids all robots | KPPP (kppp.karnataka.gov.in, port / water-transport tenders) |
 | India | CPPP, Coal India, NTPC, IOCL (NIC portals) | **Temporarily:** every page redirects to NIC's "Portal Under Maintenance" notice (30 Nov 2026). Sources are added and start reading by themselves when NIC is back | GeM, the ports' own sites |
 | India | Defence eProcurement (defproc.gov.in) | **Temporarily:** HTTP 500 (30 Nov 2026). Source added | — |
-| India | Mahatenders, eTenders (etenders.gov.in) | **Temporarily:** did not answer from India (30 Nov 2026). Sources added | Ports' own CPPP / eTenders sources (when back) |
+| India | Mahatenders (mahatenders.gov.in) | robots.txt forbids all robots (since 1 Dec 2026) — its sources (Maharashtra Maritime Board, all departments) are switched off; tenders already stored stay | — |
+| India | eTenders (etenders.gov.in) | **Temporarily:** did not answer from India (30 Nov – 1 Dec 2026). Sources added | Ports' own eTenders sources (when back) |
 | India | Andhra Pradesh Maritime Board | The list gives no title / closing date per tender (see the India sources) | — |
 
 ### Europe — live from TED (not stored)
@@ -935,6 +936,7 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 83. **UK: Contracts Finder, Public Contracts Scotland, eTendersNI** merged into the UK views with Find a Tender (one entry per tender — Find a Tender's kept); Sell2Wales (API HTTP 500), Crown Commercial Service (frameworks, not tenders) and the Jaggaer / In-Tend / Atamis / Proactis platforms (one site per buyer) checked and not added. **One list of every country / portal not accessible, with the reason, for all regions** (new docs section "Not accessible — every region in one list").
 84. **Southeast Asia region (batch 1): Singapore (GeBIZ), Philippines (PhilGEPS)** — new live module `sources/southeastasia.js` (+ World Bank notices of the region), Region dropdown group with counts, banner, dashboard total, smart search. Malaysia, Indonesia, Vietnam, Thailand, Cambodia, Laos, Myanmar and Brunei checked and added to the not-accessible list with the reason.
 85. **India sources checked against the project** — new keyword-filtered whole-portal sources: Coal India, NTPC, IOCL, Defence eProcurement, Mahatenders (all departments), CPPP and eTenders (all organisations) (`config.allOrgs` + `config.keywordsOnly`); IREPS switched off (robots.txt forbids robots); Karnataka eProc not added (robots.txt). On 30 Nov 2026 NIC's portals showed "Portal Under Maintenance" — the sources start reading when it ends.
+86. **Re-check of every not-accessible portal (1 Dec 2026)** — none opened up (UNGM, Cal eProcure, Cyprus, Bulgaria EOP, Venezuela and Guyana looked closer: still out); **mahatenders.gov.in now forbids all robots** → its sources (Maharashtra Maritime Board, all departments) switched off by a one-time migration (`mahatenders_off_robots_2026_12`), the all-departments source removed from the built-in list.
 
 
 
@@ -974,7 +976,7 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 
 **Deployed on 30 Nov 2026:** `f2e3346` AP Maritime Board source (62) · `618ba31` Middle East region (63) · `11d17e2` tenders while portals load (64) · `b450a91` country search, full totals, UAE, Oman (65) · `66a3227` Jordan, Israel, Hebrew glossary (66) · `fe07fb0` faster Middle East, clear "Not working" reasons (67) · `4ef69ed` misspellings and city names (68).
 
-**Not committed yet:** nothing — steps 81–85 committed locally (not pushed).
+**Not committed yet:** nothing — step 86 committed locally (not pushed).
 
 **After the deploy, check:** each new source's first run from Render (Singapore) — Admin → Sources badges and "Source not working" alerts; sources refused from Render need the Vercel Mumbai relay (as GeM). Search "dredging" on the live site should list the GeM dredging tenders.
 

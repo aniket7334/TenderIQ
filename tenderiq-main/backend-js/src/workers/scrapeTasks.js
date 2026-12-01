@@ -423,7 +423,6 @@ const BUILT_IN_SOURCES = [
         ['source_ntpc_2026_11', 'NTPC eProcurement', 'https://eprocurentpc.nic.in', 'nic_state', 'NTPC'],
         ['source_iocl_2026_11', 'Indian Oil (IOCL) eProcurement', 'https://iocletenders.nic.in', 'nic_state', 'Indian Oil'],
         ['source_defproc_2026_11', 'Defence eProcurement', 'https://defproc.gov.in', 'nic_state', 'Defence'],
-        ['source_mahatenders_all_2026_11', 'Maharashtra eTendering (all departments)', 'https://mahatenders.gov.in', 'nic_state', 'Maharashtra'],
         ['source_cppp_all_2026_11', 'CPPP eProcure (all organisations)', 'https://eprocure.gov.in', 'etenders', 'CPPP'],
         ['source_etenders_all_2026_11', 'eTenders CPSEs (all organisations)', 'https://etenders.gov.in', 'etenders', 'eTenders'],
     ].map(([migration, name, host, adapter, label]) => ({
@@ -598,6 +597,13 @@ async function ensureBuiltInSources() {
     if (!irepsOff) {
         const [r] = await pool.query("UPDATE tender_sources SET is_active = 0, updated_at = NOW() WHERE adapter_type = 'ireps'");
         await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', ['ireps_off_robots_2026_11', `IREPS switched off (robots.txt): ${r.affectedRows} source(s)`]);
+    }
+    // One time: mahatenders.gov.in's robots.txt forbids all robots since 1 Dec 2026 — its sources
+    // (Maharashtra Maritime Board, all departments) are switched off.
+    const [[mahaOff]] = await pool.query('SELECT id FROM app_migrations WHERE id = ?', ['mahatenders_off_robots_2026_12']);
+    if (!mahaOff) {
+        const [r] = await pool.query("UPDATE tender_sources SET is_active = 0, updated_at = NOW() WHERE base_url LIKE '%mahatenders.gov.in%' OR config LIKE '%mahatenders.gov.in%'");
+        await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', ['mahatenders_off_robots_2026_12', `Mahatenders switched off (robots.txt): ${r.affectedRows} source(s)`]);
     }
     await tidyPortalTenders();
     return added;
