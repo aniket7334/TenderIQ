@@ -29,6 +29,7 @@ import { useLiveTenders } from '@/hooks/useLiveTenders';
 import { useRefreshAll } from '@/hooks/useRefreshAll';
 import { RefreshAllButton } from '@/components/ui/refresh-all-button';
 import { LiveStatus } from '@/components/ui/live-status';
+import TitleHoverCard from '@/components/tender/title-hover-card';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 
 const STATUS_OPTIONS = [
@@ -1388,9 +1389,12 @@ function TendersPageContent() {
                             onClick={() => rememberList(tender.id)}
                             className="block min-w-0"
                           >
-                            <p className="truncate text-sm font-semibold text-gray-900 group-hover:text-blue-600">
-                              {tender.title}
-                            </p>
+                            {/* Hover: full title, buyer, place, closing date and sector in a small card */}
+                            <TitleHoverCard tender={tender}>
+                              <p className="truncate text-sm font-semibold text-gray-900 group-hover:text-blue-600">
+                                {tender.title}
+                              </p>
+                            </TitleHoverCard>
                             {tender.reference_number && (
                               <p className="mt-0.5 truncate font-mono text-[11px] text-gray-400">
                                 {tender.priority_level >= 3 && <span className="mr-1.5 align-middle font-sans"><FocusLabel dredging={tender.priority_level >= 5} /></span>}
