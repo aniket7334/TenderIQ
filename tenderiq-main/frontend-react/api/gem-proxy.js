@@ -6,6 +6,8 @@
 // Locked down: only callers with the shared key (GEM_PROXY_KEY, set on both
 // Vercel and Render) are served, and only GeM hosts can be reached.
 
+import axios from 'axios';
+
 const ALLOWED_HOSTS = new Set(['bidplus.gem.gov.in', 'gem.gov.in', 'mkp.gem.gov.in']);
 const PASS_HEADERS = ['accept', 'content-type', 'cookie', 'referer', 'origin', 'user-agent', 'x-requested-with'];
 // Vercel caps a function response at ~4.5 MB; base64 adds a third
@@ -38,26 +40,32 @@ export default async function handler(req, res) {
   }
 
   try {
-    const r = await fetch(target, {
+    // axios (Node's own http client), the same as the GeM reader: since 1 Dec 2026 GeM's bot
+    // protection drops fetch()'s (undici) search requests (UND_ERR_SOCKET) but answers these.
+    const r = await axios.request({
+      url: target.toString(),
       method,
       headers: outHeaders,
-      body: method === 'POST' && typeof body === 'string' ? body : undefined,
-      redirect: 'follow',
-      signal: AbortSignal.timeout(25000),
+      data: method === 'POST' && typeof body === 'string' ? body : undefined,
+      responseType: 'arraybuffer',
+      maxRedirects: 5,
+      validateStatus: () => true,
+      timeout: 25000,
     });
-    const buf = Buffer.from(await r.arrayBuffer());
+    const buf = Buffer.from(r.data || []);
     if (buf.length > MAX_BYTES) {
       return res.status(200).json({ status: 413, error: `GeM file too large to relay (${Math.round(buf.length / 1024)} KB)` });
     }
+    const setCookie = r.headers['set-cookie'];
     res.status(200).json({
       status: r.status,
       headers: {
-        'content-type': r.headers.get('content-type') || '',
-        'set-cookie': typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : [],
+        'content-type': String(r.headers['content-type'] || ''),
+        'set-cookie': Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [],
       },
       body_base64: buf.toString('base64'),
     });
   } catch (err) {
-    res.status(200).json({ status: 0, error: err.cause?.code || err.name || err.message });
+    res.status(200).json({ status: 0, error: err.code || err.cause?.code || err.name || err.message });
   }
 }
