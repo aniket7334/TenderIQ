@@ -52,6 +52,8 @@ const TOPICS = [
     { name: 'outfall pipelines', aliases: ['outfall pipeline', 'outfall'], terms: ['outfall', 'outfall pipeline'] },
     { name: 'marine subsea pipelines', aliases: ['marine pipelines', 'subsea pipelines', 'marine pipeline', 'subsea pipeline', 'submarine pipeline'], terms: ['marine pipeline', 'subsea pipeline', 'submarine pipeline', 'offshore pipeline', 'undersea pipeline', 'subsea pipe'] },
     { name: 'cooling water intake outfall', aliases: ['cooling water intake', 'cooling water outfall', 'cooling water'], terms: ['cooling water', 'seawater intake', 'sea water intake', 'outfall'] },
+    // Vessel / dredger chartering ("charter" alone also finds Chartered Accountants — left out below)
+    { name: 'chartering', aliases: ['charter', 'charters', 'charter hire', 'vessel charter', 'time charter', 'chartering of vessels'], terms: ['charter', 'charters', 'chartering', 'charter hire', 'time charter', 'bareboat charter', 'charter party', 'chartered vessel', 'chartered vessels'], not: 'charter' },
     { name: 'tunnelling', aliases: ['tunneling', 'tunnel', 'tunnels'], terms: ['tunnel', 'tunnelling', 'tunneling', 'tbm', 'tunnel boring', 'micro tunnelling', 'microtunnelling'], not: 'tunnel' },
     { name: 'subsea marine tunnels', aliases: ['subsea tunnels', 'marine tunnels', 'subsea tunnel', 'undersea tunnel', 'marine tunnel'], terms: ['subsea tunnel', 'undersea tunnel', 'marine tunnel', 'underwater tunnel'] },
     { name: 'tbm', aliases: ['tunnel boring machine', 'tunnel boring'], terms: ['tbm', 'tunnel boring'] },
@@ -103,6 +105,11 @@ const NOT_CONTEXT = {
     dock: {
         unless: '(^|[^a-z0-9])(dry[^a-z0-9]*dock|dockyards?|floating[^a-z0-9]+docks?|ships?|vessels?|boats?|launch(es)?|tugs?|barges?|dredgers?|naval|marine|harbou?rs?|ports?|auvs?|rovs?|underwater|subsea)([^a-z0-9]|$)',
         not: '(^|[^a-z0-9])(docking[^a-z0-9]+stations?|(usb|laptop|notebook|type[^a-z0-9]*c)[^a-z0-9]+docks?|docks?[^a-z0-9]+(station|hub)s?)([^a-z0-9]|$)',
+    },
+    // "charter": Chartered Accountants (audit firms), charter flights / buses are not vessel chartering
+    charter: {
+        unless: '(^|[^a-z0-9])(vessels?|ships?|tugs?|barges?|dredgers?|dredges?|boats?|launch(es)?|crafts?|ferr(y|ies)|tankers?|mv|osv|psv|ahts|offshore|marine|bareboat|time[^a-z0-9]+charter|charter[^a-z0-9]+party)([^a-z0-9]|$)',
+        not: '(^|[^a-z0-9])(chartered[^a-z0-9]+accountants?|ca[^a-z0-9]+firms?|accountancy|audit(or|ors|ing)?|charter(ed)?[^a-z0-9]+(flights?|aircraft|planes?|helicopters?|jets?|bus(es)?|coach(es)?|cars?|taxis?)|(air|aircraft|helicopter|bus)[^a-z0-9]+charter)([^a-z0-9]|$)',
     },
     tunnel: {
         unless: '(^|[^a-z0-9])(tunnel(l)?ing|tbm|tunnel[^a-z0-9]+(boring|construction|lining|excavation|works?))',

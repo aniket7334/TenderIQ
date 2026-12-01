@@ -219,6 +219,9 @@ const COMPANY_KEYWORDS = [
 const COMPANY_KEYWORD_BATCHES = [
   { id: COMPANY_KEYWORDS_ID, words: COMPANY_KEYWORDS },
   { id: 'company_keywords_2026_11b', words: ['shipping', 'dock', 'harbour', 'bridge', 'water supply', 'plumbing', 'vessel'] },
+  // Vessel / dredger chartering (search.service topic "chartering": Chartered Accountants,
+  // charter flights and buses are left out)
+  { id: 'company_keywords_2026_12_charter', words: ['charter'] },
 ];
 async function ensureCompanyKeywords() {
   const added = [];
