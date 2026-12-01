@@ -5,12 +5,12 @@
  * Every portal list read at once (20-odd European portals, Portugal's ~66 MB JSON, SAM.gov's
  * ~220 MB CSV stream, Estonia's monthly XML, the Middle East, South America …) peaked at ~830 MB
  * on a server start — more than Render's free plan has (512 MB): the server crashed while starting
- * and could not wake. On Render (it sets RENDER=true) 2 lists are read at a time, locally 4;
+ * and could not wake. On Render (it sets RENDER=true) 1 list is read at a time, locally 4;
  * LIVE_LOAD_CONCURRENCY overrides both. Portals marked `light` (slow but small pages: Brazil's
  * PNCP, the ePPS portals, Sweden, SIMAP) are not held back, so a one-hour read never blocks the
  * others.
  */
-const LIMIT = Math.max(1, Number(process.env.LIVE_LOAD_CONCURRENCY) || (process.env.RENDER ? 2 : 4));
+const LIMIT = Math.max(1, Number(process.env.LIVE_LOAD_CONCURRENCY) || (process.env.RENDER ? 1 : 4));
 let running = 0;
 const waiting = [];
 
