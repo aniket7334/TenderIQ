@@ -260,7 +260,10 @@ function relevance(query) {
     const raw = normalise(query);
     const words = raw.split(' ').filter((w) => w && !STOPWORDS.has(w)).map(singular);
     if (!words.length) return () => 0;
-    const res = words.map((w) => new RegExp(`(^|[^a-z0-9])${escapeRegex(w)}`));
+    // a word's family counts too: "dredging" → dredge / dredger / dredged ("dredg…"),
+    // "piling" → pile / piles, "construction" → construct …
+    const stem = (w) => (w.length > 5 ? w.replace(/(ings?|ers?|ed|ion|ions|es|e)$/, '') : w);
+    const res = words.map((w) => new RegExp(`(^|[^a-z0-9])${escapeRegex(stem(w).length >= 4 ? stem(w) : w)}`));
     return (title) => {
         const s = normalise(title);
         if (!s) return 0;

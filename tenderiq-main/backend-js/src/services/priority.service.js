@@ -104,7 +104,7 @@ const FOCUS_PATTERNS = [
     'piling', 'pile foundations?', 'marine foundations?', 'sheet piles?', 'bored piles?', '(mooring |berthing )?dolphins?',
     // Intake / outfall / marine pipelines
     '(water|raw water|sea ?water|river|cooling[- ]water) intakes?', 'intake (wells?|structures?|pipe ?lines?|pump ?house|channel|jett(y|ies)|works?)',
-    'outfalls?', 'cooling[- ]water', '(marine|subsea|submarine|undersea|offshore) pipe ?lines?',
+    'outfalls?', 'cooling[- ]water (intakes?|outfalls?|systems?|pump ?houses?|pipe ?lines?|channels?|culverts?)', '(marine|subsea|submarine|undersea|offshore) pipe ?lines?',
     // Tunnelling, trenching, HDD
     'tunnel(l)?ing', 'tbm', 'tunnel boring( machines?)?', 'micro ?tunnel(l)?ing', 'tunnel (construction|lining|excavation|works?)',
     '(road|rail|railway|metro|subsea|undersea|marine|utility|cable|water) tunnels?',
@@ -114,29 +114,62 @@ const FOCUS_PATTERNS = [
     '(subsea|submarine|undersea|marine|offshore) cables?', 'duct banks?', 'cable landing',
     'hydrographic( surveys?)?', 'bathymetr(y|ic)( surveys?)?', '(marine|offshore) geotechnical', 'geotechnical investigations?', 'seabed surveys?',
     'mld', '[0-9]+ ?mld', 'million lit(re|er)s? per day',
-    // Added to the top list (Nov 2026): shipping, dock, harbour, bridge, water / plumbing, vessel
-    'shipping', 'docks?', 'dry ?docks?', 'dockyards?', 'floating docks?', 'harbou?rs?', 'bridges?',
+    // marine docks / harbours are core marine work
+    'dry ?docks?', 'dry ?docking', 'dockyards?', 'floating docks?', 'harbou?rs?',
+];
+// The broader words added to the company list (Nov 2026): shipping, dock, bridge, water supply,
+// plumbing, vessel — still the top group (level 3), but below the core marine work (level 4),
+// so dredging / jetties / berths / ports come first and water-supply or bridge supply bids
+// don't push them down.
+const BROAD_FOCUS_PATTERNS = [
+    'shipping', 'docks?', 'bridges?',
     'water supply', 'plumbing', 'drainage', 'sewage', 'sewerage', 'sewers?( lines?)?', 'water (pipe ?lines?|treatment|distribution)',
     'vessels?',
 ];
 const FOCUS = toRegex(FOCUS_PATTERNS);
+const BROAD_FOCUS = toRegex(BROAD_FOCUS_PATTERNS);
 // Other meanings of the added words, left out of the TOP level only
-const NOT_FOCUS = ['reclamation estates?', '(sewree|sewri|mazgaon|colaba|wadala|haji bunder|frere) reclamation', '(usb[- ]?c?|laptop|docking) docks?', 'weigh(ing)? ?bridges?', 'diode bridges?', '(rectifier|thyristor|scr) bridges?', '(cryogenic|vacuum|mixing|culture|lpg|gas|chemical|process) vessels?', 'bridge rectifiers?', 'wheatstone bridges?', 'network bridges?', 'h[- ]bridges?', 'bridge (cameras?|amplifiers?|circuits?)'];
+const NOT_FOCUS = ['reclamation estates?', '(sewree|sewri|mazgaon|colaba|wadala|haji bunder|frere) reclamation', '(usb[- ]?c?|laptop|docking) docks?', 'weigh(ing)? ?bridges?', 'diode bridges?', '(rectifier|thyristor|scr) bridges?', '(cryogenic|vacuum|mixing|culture|lpg|gas|chemical|process) vessels?', 'bridge rectifiers?', 'wheatstone bridges?', 'network bridges?', 'h[- ]bridges?', 'bridge (cameras?|amplifiers?|circuits?)',
+    // desilting / cleaning of septic tanks, small drains, pits and toilets is sanitation, not dredging
+    'mechani[sz]ed cleaning', '(pits?|toilets?|drains?|floors?),? (&|and )?(pits? (&|and )?toilets?,? )?de-?silting','(de-?silting|desiltation|cleaning) (and de-?silting )?of (small |storm )?(septic tanks?|drains?|sewers?|manholes?|toilets?|pits?|nallahs?|gutters?|soak pits?)', 'septic tanks?',
+    '(de-?silting|desiltation) of [0-9.]+ ?(million )?(tons?|tonnes?|mt) (of )?slime',
+    // measuring instruments called "bridges" (DCC / LCR / Kelvin resistance bridges)
+    '(dcc |dc |ac |lcr |kelvin |schering |maxwell |wien |measuring |impedance |capacitance )?resistance bridges?', 'lcr bridges?', '(kelvin|schering|maxwell|wien|measuring|impedance|capacitance) bridges?'];
 const NEGATIVE_FOCUS = new RegExp(`(${NOT_FOCUS.join('|')})`, 'gi');
 
 // Procurement: the MIDDLE of the list (below marine, above everything else) — it
 // matches about a quarter of all tenders, mostly GeM supply bids
 const PROCUREMENT = toRegex(['procurement', 'supply', 'purchase', 'equipments?']);
 
+// DREDGING — the company's first priority, above all other work: dredging and everything
+// done with or for it (dredgers, desilting of reservoirs / rivers / channels, sediment removal,
+// reclamation by dredged fill, dredged-material disposal)
+const DREDGING_PATTERNS = [
+    'dredg\\w*', 'desilting', 'de-silting', 'desiltation', 'silt removal', 'sediment (removal|management|dredging)',
+    '(land )?reclamation', 'reservoir (dredging|desilting|de-silting)', 'capital dredging', 'maintenance dredging',
+    'cutter suction', 'trailer suction', 'grab dredger', 'backhoe dredger', 'hopper barges?', 'spoil disposal',
+];
+const DREDGING = toRegex(DREDGING_PATTERNS);
+/** Is this a dredging (or dredging-related) tender? Same exclusions as the top level. */
+function isDredgingText(text) {
+    if (!text) return false;
+    return DREDGING.test(String(text).replace(NEGATIVE, ' ').replace(NEGATIVE_FOCUS, ' '));
+}
+
 /**
  * Priority level (stored in tenders.is_priority, higher = listed first):
- *   3 = company keyword list (top)            2 = other marine / shipping / pipeline
- *   1 = procurement (middle)                  0 = everything else
+ *   5 = DREDGING and dredging-related work (first of all)
+ *   4 = company keyword list, core marine work (jetties, berths, ports, piling …)
+ *   3 = company keyword list, broader words (shipping, dock, bridge, water supply, plumbing, vessel)
+ *   2 = other marine / shipping / pipeline    1 = procurement (middle)    0 = everything else
  */
 function priorityLevel(text) {
     if (!text) return 0;
     const clean = String(text).replace(NEGATIVE, ' ');
-    if (FOCUS.test(clean.replace(NEGATIVE_FOCUS, ' '))) return 3;
+    const focus = clean.replace(NEGATIVE_FOCUS, ' ');
+    if (DREDGING.test(focus)) return 5;
+    if (FOCUS.test(focus)) return 4;
+    if (BROAD_FOCUS.test(focus)) return 3;
     if (POSITIVE.test(clean)) return 2;
     return PROCUREMENT.test(clean) ? 1 : 0;
 }
@@ -218,8 +251,9 @@ async function refreshPriority({ ids, since } = {}) {
         params.push(since, since);
     }
     const [rows] = await pool.query(`SELECT id, title, name_of_work, is_priority FROM tenders ${where}`, params);
-    // is_priority holds the LEVEL: 3 company keyword list, 2 other marine, 1 procurement, 0 other
-    const byLevel = { 0: [], 1: [], 2: [], 3: [] };
+    // is_priority holds the LEVEL: 4 company list (core marine), 3 company list (broader words),
+    // 2 other marine, 1 procurement, 0 other
+    const byLevel = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [] };
     for (const r of rows) {
         const want = priorityLevel(`${r.title || ''} ${r.name_of_work || ''}`);
         if (want !== Number(r.is_priority || 0)) byLevel[want].push(r.id);
@@ -230,11 +264,8 @@ async function refreshPriority({ ids, since } = {}) {
             await pool.query(`UPDATE tenders SET is_priority = ? WHERE id IN (${chunk.map(() => '?').join(',')})`, [value, ...chunk]);
         }
     };
-    await apply(byLevel[3], 3);
-    await apply(byLevel[2], 2);
-    await apply(byLevel[1], 1);
-    await apply(byLevel[0], 0);
-    return byLevel[0].length + byLevel[1].length + byLevel[2].length + byLevel[3].length;
+    for (const level of [5, 4, 3, 2, 1, 0]) await apply(byLevel[level], level);
+    return Object.values(byLevel).reduce((n, l) => n + l.length, 0);
 }
 
 /** Server start: column, Pipeline tags for older tenders, full refresh. */
@@ -243,7 +274,7 @@ async function initPriority() {
         await ensureSchema();
         const tagged = await backfillSectorTags();
         const changed = await refreshPriority();
-        const [[{ c, top }]] = await pool.query('SELECT SUM(is_priority >= 2) AS c, SUM(is_priority = 3) AS top FROM tenders');
+        const [[{ c, top }]] = await pool.query('SELECT SUM(is_priority >= 2) AS c, SUM(is_priority >= 3) AS top FROM tenders');
         console.log(`[Priority] ready — ${c} priority tenders (${top} from the company keyword list) (${changed} flags updated, ${tagged} sector tags added to older tenders)`);
     }
     catch (err) {
@@ -251,4 +282,4 @@ async function initPriority() {
     }
 }
 
-module.exports = { initPriority, refreshPriority, isPriorityReady, isPriorityText, priorityLevel };
+module.exports = { initPriority, refreshPriority, isPriorityReady, isPriorityText, isDredgingText, priorityLevel };

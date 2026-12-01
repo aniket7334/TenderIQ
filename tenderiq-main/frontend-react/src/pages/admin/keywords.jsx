@@ -152,10 +152,12 @@ export default function KeywordsPage() {
     }
   };
 
+  // 1 = top (the company's focus list: those tenders are listed first), 5 = lowest
   const getPriorityBadge = (priority) => {
-    if (priority >= 4) return <Badge variant="danger">{priority}</Badge>;
-    if (priority >= 3) return <Badge variant="warning">{priority}</Badge>;
-    return <Badge variant="default">{priority}</Badge>;
+    const p = priority || 3;
+    if (p === 1) return <Badge variant="danger">1 · Top</Badge>;
+    if (p === 2) return <Badge variant="warning">2 · High</Badge>;
+    return <Badge variant="default">{p}</Badge>;
   };
 
   if (!isAdmin) {
@@ -320,7 +322,7 @@ export default function KeywordsPage() {
             </select>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-700">Priority (1-5)</label>
+            <label className="mb-1.5 block text-sm font-medium text-gray-700">Priority (1 = top, listed first · 5 = lowest)</label>
             <div className="flex items-center gap-3">
               <input
                 type="range"

@@ -308,6 +308,7 @@ async function scrapeSource(sourceId, opts = {}) {
                 'UPDATE tender_sources SET last_scraped_at = NOW() WHERE id = ?',
                 [sourceId]
             );
+        return { found: tendersFound, new: tendersNew, error: emptyRun ? adapter.lastError : null };
     }
     catch (err) {
         await pool.execute(
@@ -316,6 +317,7 @@ async function scrapeSource(sourceId, opts = {}) {
         );
         console.error(`Scrape failed for source ${source.name}:`, err);
         await require('../services/sourceHealth.service').recordRun(source, { found: 0, error: err.code || err.message });
+        return { found: 0, new: 0, error: err.code || err.message };
     }
 }
 
@@ -323,25 +325,100 @@ async function scrapeSource(sourceId, opts = {}) {
 let allRun = { running: false, startedAt: null, finishedAt: null, total: 0, done: 0, current: null, failed: [] };
 let allRunPromise = null;
 
-/** Scrape every active source, one after another. A second call while one runs joins it. */
-function scrapeAllSources() {
+// The live (not stored) regions the Refresh button also reads again: id in sources/index.js → module
+const LIVE_REFRESH = ['eunational', 'fts', 'worldbank', 'mideast', 'southamerica', 'northamerica', 'southeastasia'];
+const LIVE_LABEL = { eunational: 'Europe national portals', fts: 'UK (Find a Tender)', worldbank: 'World Bank', mideast: 'Middle East', southamerica: 'South America', northamerica: 'North America', southeastasia: 'Southeast Asia' };
+const LIVE_WAIT_MS = 90 * 1000; // the run is "done" after this; slower live portals finish in the background
+
+/**
+ * Every active source at once — the hourly job and the Refresh button.
+ * Stored sources (GeM, CPPP, eTenders, ports, state portals …): one queue per website (sources on
+ * the same portal one after another, so no site gets parallel requests), up to 8 websites at a
+ * time. opts.quick (the Refresh button): only the newest pages of each source (3 pages, at most 2
+ * minutes a source) — new tenders are on the first pages.
+ * Live regions (Europe national portals, UK, World Bank, Middle East, South / North America,
+ * Southeast Asia): each is read again in parallel; their new tenders are counted from the ids
+ * listed before and after. The run counts as done when the stored sources are and the live ones
+ * have finished or 90 s have passed (big live lists — Brazil's PNCP, SAM.gov — keep loading in the
+ * background and appear in the list when ready).
+ * A second call while one runs joins it.
+ */
+function scrapeAllSources(opts = {}) {
     if (allRunPromise) return allRunPromise;
     allRunPromise = (async () => {
         const [sources] = await pool.execute(
             'SELECT * FROM tender_sources WHERE is_active = 1 ORDER BY priority DESC'
         );
-        allRun = { running: true, startedAt: new Date(), finishedAt: null, total: sources.length, done: 0, current: null, failed: [] };
-        for (const source of sources) {
-            allRun.current = source.name;
+        const live = require('../sources');
+        const liveIds = LIVE_REFRESH.filter((id) => live.isActive(id));
+        allRun = {
+            running: true, startedAt: new Date(), finishedAt: null, quick: !!opts.quick,
+            total: sources.length + liveIds.length, done: 0, current: null, failed: [],
+            live: Object.fromEntries(liveIds.map((id) => [id, { label: LIVE_LABEL[id], status: 'running', new: 0 }])),
+            liveNew: 0,
+        };
+        const run = allRun; // a later run replaces allRun; this one keeps writing to its own object
+        // --- live regions, in parallel ---
+        const modules = { eunational: live.europe, fts: live.fts, worldbank: live.worldbank, mideast: live.middleeast, southamerica: live.southamerica, northamerica: live.northamerica, southeastasia: live.southeastasia };
+        const liveJobs = liveIds.map(async (id) => {
+            const m = modules[id];
+            const before = new Set(m.liveIds ? m.liveIds() : []);
             try {
-                await scrapeSource(source.id);
+                await m.sync();
+                // (a list still empty before — first load after a server start — has no "new" tenders)
+                const added = before.size ? (m.liveIds ? m.liveIds() : []).filter((x) => !before.has(x)).length : 0;
+                run.live[id] = { ...run.live[id], status: 'done', new: added };
+                run.liveNew += added;
             }
             catch (err) {
-                allRun.failed.push(source.name);
-                console.error(`Failed to scrape source ${source.name}:`, err);
+                run.live[id] = { ...run.live[id], status: 'failed', error: err.message };
+                run.failed.push(LIVE_LABEL[id]);
             }
-            allRun.done++;
-        }
+            run.done++;
+        });
+        // --- stored sources: one queue per website, 8 websites at a time ---
+        const hostOf = (s) => { try { const cfg = typeof s.config === 'string' ? JSON.parse(s.config) : s.config; return new URL((cfg && cfg.host) || s.base_url).host; } catch { return s.base_url; } };
+        const queues = new Map();
+        for (const s of sources) { const h = hostOf(s); if (!queues.has(h)) queues.set(h, []); queues.get(h).push(s); }
+        const hosts = [...queues.values()];
+        const running = new Set();
+        const scrapeOpts = opts.quick ? { maxPages: 3, maxMinutes: 2 } : {};
+        // A website that is down (timed out, unreachable, under maintenance) for one source is down
+        // for the others on it too: the rest of its queue is skipped in a quick run instead of
+        // each waiting out its own time-outs (etenders.gov.in holds 8 sources)
+        const DOWN = /time ?out|ETIMEDOUT|ECONNABORTED|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|Unreachable|MAINTENANCE|PORTAL DOWN|HTTP 50[234]/i;
+        const worker = async () => {
+            for (let q = hosts.shift(); q; q = hosts.shift()) {
+                let down = null;
+                for (const source of q) {
+                    if (down) {
+                        run.failed.push(`${source.name} (site down: ${down})`);
+                        run.done++;
+                        continue;
+                    }
+                    running.add(source.name);
+                    run.current = [...running].slice(0, 3).join(', ');
+                    try {
+                        const r = await scrapeSource(source.id, scrapeOpts);
+                        if (r?.error) {
+                            run.failed.push(source.name);
+                            if (opts.quick && DOWN.test(r.error)) down = String(r.error).slice(0, 60);
+                        }
+                    }
+                    catch (err) {
+                        run.failed.push(source.name);
+                        console.error(`Failed to scrape source ${source.name}:`, err.message);
+                    }
+                    running.delete(source.name);
+                    run.done++;
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(8, hosts.length || 1) }, worker));
+        // live regions: wait for them, up to 90 s after the run started
+        const left = LIVE_WAIT_MS - (Date.now() - run.startedAt.getTime());
+        if (left > 0) await Promise.race([Promise.all(liveJobs), new Promise((r) => setTimeout(r, left))]);
+        for (const [id, st] of Object.entries(run.live)) if (st.status === 'running') run.live[id] = { ...st, status: 'background' };
     })().finally(() => {
         allRun = { ...allRun, running: false, current: null, finishedAt: new Date() };
         allRunPromise = null;
@@ -349,14 +426,14 @@ function scrapeAllSources() {
     return allRunPromise;
 }
 
-/** Where the "all sources" run is, and how many tenders it has added so far. */
+/** Where the "all sources" run is, and how many tenders it has added so far (stored + live). */
 async function getScrapeAllStatus() {
-    let newTenders = 0;
+    let stored = 0;
     if (allRun.startedAt) {
         const [[r]] = await pool.query('SELECT COUNT(*) AS n FROM tenders WHERE created_at >= ?', [allRun.startedAt]);
-        newTenders = Number(r.n);
+        stored = Number(r.n);
     }
-    return { ...allRun, newTenders };
+    return { ...allRun, storedNew: stored, newTenders: stored + (allRun.liveNew || 0) };
 }
 exports.getScrapeAllStatus = getScrapeAllStatus;
 

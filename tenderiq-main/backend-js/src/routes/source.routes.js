@@ -77,10 +77,11 @@ router.post('/', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (r
 });
 // POST /scrape-all - Trigger scrape all (admin only)
 // NOTE: Must be defined before /:source_id routes to avoid "scrape-all" matching as a source_id
-router.post('/scrape-all', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (_req, res) => {
+router.post('/scrape-all', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (req, res) => {
     try {
-        // Fire and forget - start scraping in background
-        (0, scrapeTasks_1.scrapeAllSources)()
+        // Fire and forget - start scraping in background. The Refresh button sends { quick: true }:
+        // only the newest pages of each source, every website in parallel, live regions too.
+        (0, scrapeTasks_1.scrapeAllSources)({ quick: !!(req.body && req.body.quick) })
             .then(() => console.log('[Scrape] All sources scrape completed'))
             .catch((err) => console.error('[Scrape] All sources scrape failed:', err));
         res.json({ message: 'Scrape all task started - fetching tenders from all active sources' });

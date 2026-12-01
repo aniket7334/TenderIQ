@@ -612,7 +612,9 @@ function classify(c) {
     const english = [c.title_en, isForeign(c.title) ? '' : c.title, glossaryKeywords(c.title)].filter(Boolean).join(' ');
     c.keywords_en = glossaryKeywords(c.title);
     c.categories = detectCategories(english).map((x) => x.category).slice(0, 4);
-    c.is_priority = isPriorityText(english) || c.categories.some((x) => PRIORITY_GROUP_CATS.has(x));
+    // 2 = dredging / dredging-related (first of all), 1 = marine sectors, 0 = rest
+    const top = isPriorityText(english) || c.categories.some((x) => PRIORITY_GROUP_CATS.has(x));
+    c.is_priority = require('../services/priority.service').isDredgingText(english) || c.categories.includes('Dredging') ? 2 : top ? 1 : 0;
     c.search_text = `${c.title} ${c.title_en || ''} ${c.keywords_en} ${c.reference || ''} ${c.buyer || ''} ${PORTALS[c.portal].country}`.toLowerCase();
 }
 
@@ -691,7 +693,8 @@ async function syncPortal(key) {
                 if (st.last_sync_at) return; // a reload keeps showing the previous full list instead
                 for (const c of partial) if (!st.items.has(c.id)) { c.title_en = null; classify(c); st.items.set(c.id, c); }
             };
-            const list = await p.load(st.health, onPartial);
+            // (on Render a few portal lists at a time, slow-but-small ones at once — see loadLimit.js)
+            const list = await require('./loadLimit').limited(!p.light, () => p.load(st.health, onPartial));
             const translated = await translateTitles(list.filter((c) => isForeign(c.title)).map((c) => ({ key: `me-title-${c.id}`, text: c.title })));
             st.items.clear();
             for (const c of list) {
@@ -907,6 +910,7 @@ function toTender(c) {
         source_label: `${p.name} — shown live`,
         source_url: c.link,
         is_priority: c.is_priority,
+        priority_level: c.is_priority === 2 ? 5 : c.is_priority ? 4 : 0,
         is_shortlisted: false,
         created_at: c.date,
     };
@@ -1079,4 +1083,6 @@ module.exports = {
     REGION, COUNTRY_PREFIX, isMiddleEastRegion, countryInText, ME_COUNTRIES, isLiveId: (id) => String(id || '').startsWith(ID_PREFIX),
     warmUp, stopSync, setSyncMinutes, sync, syncPortal, searchTenders, getTender, getDocuments, countMiddleEast, countries, sourceInfo, status,
     PORTALS, state,
+    // the Refresh button: which tenders are listed now (to count new ones after a sync)
+    liveIds: () => Object.values(state).flatMap((st) => [...st.items.keys()]),
 };

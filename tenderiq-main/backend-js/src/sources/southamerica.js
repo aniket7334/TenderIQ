@@ -87,6 +87,7 @@ const PORTALS = {
     brazil: {
         country: 'Brazil',
         name: 'PNCP (Brazil)',
+        light: true, // small pages, slow server: not held back by loadLimit.js
         website: 'https://pncp.gov.br/app/editais',
         currency: 'BRL',
         // The PNCP public "consulta" API: calls whose proposal period is open
@@ -328,7 +329,9 @@ function classify(c, k) {
     const literal = matched.filter((x) => lower.includes(x.word.toLowerCase()));
     c.keywords = (literal.length ? literal : matched.slice(0, 1)).map((x) => x.word);
     c.categories = detectCategories(english).map((x) => x.category).slice(0, 4);
-    c.is_priority = matched.some((x) => x.priority === 1) || c.categories.some((x) => PRIORITY_CATS.has(x));
+    // 2 = dredging / dredging-related (first of all), 1 = a priority-1 keyword or a marine sector, 0 = rest
+    const top = matched.some((x) => x.priority === 1) || c.categories.some((x) => PRIORITY_CATS.has(x));
+    c.is_priority = require('../services/priority.service').isDredgingText(english) || c.categories.includes('Dredging') ? 2 : top ? 1 : 0;
     const plain = `${c.buyer || ''} ${c.city || ''}`.normalize('NFD').replace(/[̀-ͯ]/g, '');
     c.search_text = `${all} ${c.keywords.join(' ')} ${c.buyer || ''} ${c.city || ''} ${plain} ${PORTALS[c.portal].country} ${c.reference || ''} ${PORTALS[c.portal].name}`.toLowerCase();
     return true;
@@ -346,7 +349,8 @@ async function syncPortal(key) {
                 if (st.last_sync_at) return; // a reload keeps showing the previous full list instead
                 for (const c of partial) if (classify(c, k)) st.items.set(c.id, c);
             };
-            const list = await p.load(st.health, onPartial);
+            // (on Render a few portal lists at a time, slow-but-small ones at once — see loadLimit.js)
+            const list = await require('./loadLimit').limited(!p.light, () => p.load(st.health, onPartial));
             const now = Date.now();
             const kept = new Map();
             for (const c of list) {
@@ -533,6 +537,7 @@ function toTender(c) {
         source_label: `${p.name} — shown live`,
         source_url: c.link,
         is_priority: c.is_priority,
+        priority_level: c.is_priority === 2 ? 5 : c.is_priority ? 4 : 0,
         is_shortlisted: false,
         created_at: c.date,
         national_match: c.keywords,
@@ -688,4 +693,6 @@ module.exports = {
     REGION, COUNTRY_PREFIX, SA_COUNTRIES, isSouthAmericaRegion, countryInText, isLiveId: (id) => String(id || '').startsWith(ID_PREFIX),
     warmUp, stopSync, setSyncMinutes, sync, syncPortal, searchTenders, getTender, getDocuments, countSouthAmerica, countries, sourceInfo, status,
     PORTALS, state,
+    // the Refresh button: which tenders are listed now (to count new ones after a sync)
+    liveIds: () => Object.values(state).flatMap((st) => [...st.items.keys()]),
 };

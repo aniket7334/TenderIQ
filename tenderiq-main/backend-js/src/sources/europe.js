@@ -115,6 +115,7 @@ function eppsPortal(cfg) {
     return {
         country: cfg.country,
         name: cfg.name,
+        light: true, // ePPS lists (Lithuania, Malta, Northern Ireland): small pages, not held back by loadLimit.js
         website: `${H}/epps/home.do`,
         currency: cfg.currency || 'EUR',
         english: !!cfg.english,
@@ -537,6 +538,7 @@ const PORTALS = {
     simap: {
         country: 'Switzerland',
         name: 'SIMAP (Switzerland)',
+        light: true, // small pages + details: not held back by loadLimit.js
         website: 'https://www.simap.ch/',
         currency: 'CHF',
         // The public REST search the site uses (a session cookie first: the site answers the first
@@ -794,17 +796,51 @@ const PORTALS = {
             const ds = await http(health, { url: 'https://dados.gov.pt/api/1/datasets/contratos-publicos-portal-base-impic-anuncios-de-2012-a-2026/' });
             const res = (ds.data?.resources || []).find((r) => String(r.title || '').toLowerCase() === `anuncios${year}.json`);
             if (!res?.url) throw new Error(`the open-data set has no anuncios${year}.json`);
-            const file = await http(health, { url: res.url, timeout: 300000, maxContentLength: 300 * 1024 * 1024 });
-            const rows = Array.isArray(file.data) ? file.data : [];
+            // The file is ~66 MB: read as a stream, one notice at a time (parsing it whole took
+            // several hundred MB — more than the live server has), keeping only the fields used
             const today = new Date().toISOString().slice(0, 10);
             const latest = new Map(); // procedure → newest notice (procedure / urgent / amendment)
-            for (const a of rows) {
+            const KEEP = ['tipoActo', 'nAnuncio', 'IDAnuncio', 'dataPublicacao', 'DataLimitePropostas', 'descricaoAnuncio', 'PrecoBase',
+                'tiposContrato', 'designacaoEntidade', 'modeloAnuncio', 'CPVs', 'url', 'PecasProcedimento'];
+            const take = (a) => {
                 const act = String(a.tipoActo || '');
-                if (!/procedimento|urgente|altera/i.test(act)) continue;
+                if (!/procedimento|urgente|altera/i.test(act)) return;
                 const root = (a.anuncioAnterior || []).map((p) => p.antNAnuncio).filter(Boolean)[0] || a.nAnuncio;
                 const prev = latest.get(root);
-                if (!prev || String(a.dataPublicacao) >= String(prev.dataPublicacao)) latest.set(root, a);
-            }
+                if (!prev || String(a.dataPublicacao) >= String(prev.dataPublicacao)) latest.set(root, Object.fromEntries(KEEP.map((k) => [k, a[k]])));
+            };
+            const file = await http(health, { url: res.url, timeout: 300000, responseType: 'stream' });
+            await new Promise((resolve, reject) => {
+                // split the top-level JSON array into its objects (strings and escapes respected)
+                let depth = 0; let inStr = false; let esc = false; let buf = '';
+                file.data.setEncoding('utf8');
+                file.data.on('data', (chunk) => {
+                    for (let i = 0; i < chunk.length; i++) {
+                        const ch = chunk[i];
+                        if (depth >= 2) buf += ch;
+                        if (inStr) {
+                            if (esc) esc = false;
+                            else if (ch === '\\') esc = true;
+                            else if (ch === '"') inStr = false;
+                            continue;
+                        }
+                        if (ch === '"') inStr = true;
+                        else if (ch === '{' || ch === '[') {
+                            depth++;
+                            if (depth === 2 && ch === '{') buf = '{';
+                        }
+                        else if (ch === '}' || ch === ']') {
+                            depth--;
+                            if (depth === 1 && ch === '}') {
+                                try { take(JSON.parse(buf)); } catch { /* a broken notice is skipped */ }
+                                buf = '';
+                            }
+                        }
+                    }
+                });
+                file.data.on('end', resolve);
+                file.data.on('error', reject);
+            });
             const items = [];
             for (const a of latest.values()) {
                 if (!a.DataLimitePropostas || String(a.DataLimitePropostas) < today) continue;
@@ -836,6 +872,7 @@ const PORTALS = {
     sweden: {
         country: 'Sweden',
         name: 'Kommersannons (Sweden)',
+        light: true, // small pages + details: not held back by loadLimit.js
         website: 'https://www.kommersannons.se/Notices/TenderNotices',
         currency: 'SEK',
         // Sweden has ~6 registered notice databases; e-Avrop and Visma TendSign forbid robots,
@@ -1460,7 +1497,9 @@ function classify(c, k) {
     const literal = matched.filter((x) => lower.includes(x.word.toLowerCase()));
     c.keywords = (literal.length ? literal : matched.slice(0, 1)).map((x) => x.word);
     c.categories = detectCategories(english).map((x) => x.category).slice(0, 4);
-    c.is_priority = matched.some((x) => x.priority === 1) || c.categories.some((x) => PRIORITY_CATS.has(x));
+    // 2 = dredging / dredging-related (first of all), 1 = a priority-1 keyword or a marine sector, 0 = rest
+    const top = matched.some((x) => x.priority === 1) || c.categories.some((x) => PRIORITY_CATS.has(x));
+    c.is_priority = require('../services/priority.service').isDredgingText(english) || c.categories.includes('Dredging') ? 2 : top ? 1 : 0;
     // (+ the reference and the portal's name, so a notice number or "boamp" finds it)
     // (+ the buyer and city without accents, so "riga" / "klaipeda" find "Rīga" / "Klaipėda")
     const plain = `${c.buyer || ''} ${c.city || ''}`.normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -1477,7 +1516,8 @@ async function syncPortal(key) {
             const k = await keywords();
             // wanted(c): would this tender match the company keywords? (lets a portal skip the
             // extra detail request for tenders that would be dropped anyway)
-            const list = await p.load(st.health, { wanted: (c) => classify({ ...c }, k) });
+            // (on Render a few portal lists at a time, slow-but-small ones at once — see loadLimit.js)
+            const list = await require('./loadLimit').limited(!p.light, () => p.load(st.health, { wanted: (c) => classify({ ...c }, k) }));
             const now = Date.now();
             const kept = new Map();
             for (const c of list) {
@@ -1637,6 +1677,7 @@ function toTender(c) {
         source_label: p.uk ? `${p.name} — shown live` : `${p.name} — national tender (not on TED), shown live`,
         source_url: c.link,
         is_priority: c.is_priority,
+        priority_level: c.is_priority === 2 ? 5 : c.is_priority ? 4 : 0,
         is_shortlisted: false,
         created_at: c.date,
     };
@@ -1738,6 +1779,8 @@ module.exports = {
     isLiveId: (id) => String(id || '').startsWith(ID_PREFIX),
     warmUp, stopSync, setSyncMinutes, sync, syncPortal, list, toTender, count, countries,
     getTender, getDocuments, sourceInfo, status, PORTALS, state,
+    // the Refresh button: which tenders are listed now (to count new ones after a sync)
+    liveIds: () => Object.values(state).flatMap((st) => [...st.items.keys()]),
     // the Europe views are served by ted.js, which merges these in
     searchTenders: async () => { throw new AppError('Use the Europe region', 400); },
 };

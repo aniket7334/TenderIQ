@@ -19,7 +19,11 @@ async function listKeywords(params = {}) {
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const [rows] = await pool.query(
-    `SELECT * FROM keywords ${where} ORDER BY created_at DESC`,
+    // priority 1 (the company's focus list) first, then 2, 3 …; within a priority the dredging
+    // keywords first (dredging is the first priority of all), then A–Z
+    `SELECT * FROM keywords ${where} ORDER BY COALESCE(priority, 3) ASC,
+       (LOWER(keyword) LIKE '%dredg%' OR LOWER(keyword) IN ('desilting', 'sediment removal', 'reclamation', 'silt removal')) DESC,
+       keyword ASC`,
     values
   );
 
@@ -221,6 +225,20 @@ async function ensureCompanyKeywords() {
   for (const batch of COMPANY_KEYWORD_BATCHES) {
     const r = await ensureKeywordBatch(batch.id, batch.words);
     added.push(...r.added);
+  }
+  // One time: every word of the company's list is priority 1 (top) — words that were already
+  // there before the list was added (berth, breakwater, jetty, wharf, shipping, dock, harbour,
+  // bridge, water supply, vessel) had kept priority 2 / 3. Priority 1 keywords put a tender in
+  // the top group of the live regions and are listed first on the Keywords page.
+  const id = 'company_keywords_priority1_2026_12';
+  const [[done]] = await pool.query('SELECT id FROM app_migrations WHERE id = ?', [id]);
+  if (!done) {
+    const words = COMPANY_KEYWORD_BATCHES.flatMap((b) => b.words);
+    const [r] = await pool.query(
+      "UPDATE keywords SET priority = 1, updated_at = NOW() WHERE category <> 'exclude' AND LOWER(TRIM(keyword)) IN (?) AND COALESCE(priority, 3) <> 1",
+      [words]);
+    await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', [id, `set ${r.affectedRows} company keyword(s) to priority 1`]);
+    console.log(`[Keywords] company list: ${r.affectedRows} keyword(s) set to priority 1`);
   }
   return { added };
 }

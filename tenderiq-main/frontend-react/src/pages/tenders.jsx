@@ -179,15 +179,22 @@ const CATEGORY_OPTIONS = [
   { value: 'Procurement', label: 'Procurement', color: 'bg-emerald-100 text-emerald-700' },
 ];
 
-/** Small label for tenders matching the company keyword list (listed first). */
-const FocusLabel = () => (
+/** Small label for tenders matching the company keyword list (listed first); dredging = first of all. */
+const FocusLabel = ({ dredging = false }) => (dredging ? (
+  <span
+    title="Dredging or dredging-related work — your first priority, listed first of all"
+    className="inline-flex items-center rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800"
+  >
+    Dredging
+  </span>
+) : (
   <span
     title="Matches your focus keywords — listed first"
     className="inline-flex items-center rounded-md border border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700"
   >
     Focus
   </span>
-);
+));
 
 /** Deadline already passed? (No deadline = not shown as closed.) */
 const isClosedTender = (t) => !!t.submission_deadline && new Date(t.submission_deadline).getTime() < Date.now();
@@ -477,7 +484,7 @@ function TendersPageContent() {
 
   // Refresh button (shared with the Dashboard): admins fetch from every source and the list
   // reloads as new tenders come in; others (and the live Europe / UK / World Bank views) just reload.
-  const refreshAll = useRefreshAll(() => { fetchTenders(true); fetchFacets(); }, { listOnly: europeMode });
+  const refreshAll = useRefreshAll(() => { fetchTenders(true); fetchFacets(); });
 
   useEffect(() => {
     fetchSources();
@@ -659,7 +666,7 @@ function TendersPageContent() {
             <LiveStatus sync={sync} className="mt-1" />
           )}
         </div>
-        <RefreshAllButton {...refreshAll} listOnly={europeMode} />
+        <RefreshAllButton {...refreshAll} />
       </div>
 
       {/* Top control row: Advanced Filters | density | results | Export / Columns */}
@@ -1386,7 +1393,7 @@ function TendersPageContent() {
                             </p>
                             {tender.reference_number && (
                               <p className="mt-0.5 truncate font-mono text-[11px] text-gray-400">
-                                {tender.priority_level === 3 && <span className="mr-1.5 align-middle font-sans"><FocusLabel /></span>}
+                                {tender.priority_level >= 3 && <span className="mr-1.5 align-middle font-sans"><FocusLabel dredging={tender.priority_level >= 5} /></span>}
                                 {tender.reference_number}
                               </p>
                             )}
@@ -1563,7 +1570,7 @@ function TendersPageContent() {
                       <p className="mt-0.5 text-[11px] text-gray-500">National tender · matches: {tender.title_keywords}</p>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
-                      {tender.priority_level === 3 && <FocusLabel />}
+                      {tender.priority_level >= 3 && <FocusLabel dredging={tender.priority_level >= 5} />}
                       {tender.estimated_value && (
                         <span className="font-medium text-gray-700">{formatCurrency(tender.estimated_value, tender.currency || tender.estimated_cost_currency || 'INR')}</span>
                       )}

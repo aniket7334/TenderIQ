@@ -105,7 +105,9 @@ function classify(c) {
     // project, e.g. its office IT purchase, would otherwise look like a waterway tender)
     const english = stripPlaceNames([c.title_en, isEnglish(c.lang) ? c.title : '', glossaryKeywords(c.title)].filter(Boolean).join(' '));
     c.categories = detectCategories(english).map((x) => x.category).slice(0, 4);
-    c.is_priority = isPriorityText(english) || c.categories.some((x) => PRIORITY_GROUP_CATS.has(x));
+    // 2 = dredging / dredging-related (first of all), 1 = marine sectors, 0 = rest
+    const top = isPriorityText(english) || c.categories.some((x) => PRIORITY_GROUP_CATS.has(x));
+    c.is_priority = require('../services/priority.service').isDredgingText(english) || c.categories.includes('Dredging') ? 2 : top ? 1 : 0;
     c.search_text = `${c.title} ${c.title_en || ''} ${c.project || ''} ${c.country || ''} ${c.buyer || ''} ${c.reference || ''} ${c.id} ${c.project_id || ''}`.toLowerCase();
 }
 
@@ -254,6 +256,7 @@ function toTender(c) {
         source_label: 'World Bank procurement notices (shown live)',
         source_url: `${NOTICE_PAGE}${c.id}`,
         is_priority: c.is_priority,
+        priority_level: c.is_priority === 2 ? 5 : c.is_priority ? 4 : 0,
         is_shortlisted: false,
         created_at: c.date,
     };
@@ -468,4 +471,6 @@ module.exports = {
     REGION, COUNTRY_PREFIX, isWorldBankRegion, isLiveId: (id) => String(id || '').startsWith(ID_PREFIX),
     warmUp, stopSync, setSyncMinutes, searchTenders, getTender, getDocuments, countWorldBank, countries, sourceInfo, status,
     tendersFor, countsByCountry,
+    // the Refresh button: read again now, and which notices are listed (to count new ones)
+    sync, liveIds: () => [...snapshot.keys()],
 };

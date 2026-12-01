@@ -243,7 +243,10 @@ async function listTenders(params) {
     const sortOrder = params.sortOrder === 'asc' ? 'ASC' : 'DESC';
     // Priority categories (dredging, marine, pipelines…) first, then the chosen sort
     const { isPriorityReady } = require('./priority.service');
-    const priorityFirst = params.priorityFirst && isPriorityReady() ? 't.is_priority DESC, ' : '';
+    // Open tenders first (deadline ahead or none), then dredging (5) → core marine (4) → the
+    // company's broader words (3) → other marine (2) → procurement (1) → the rest, then the sort
+    const priorityFirst = params.priorityFirst && isPriorityReady()
+        ? '(t.submission_end_date IS NULL OR t.submission_end_date >= NOW()) DESC, t.is_priority DESC, ' : '';
 
     let total;
     // With a search: how many results are still open (shown first)
@@ -256,7 +259,8 @@ async function listTenders(params) {
         // here, then load just this page's rows.
         // A search shows OPEN tenders first (deadline still ahead), then the rest
         // (closed, or no deadline given); within each group the usual order applies.
-        const openFirst = !!params.search;
+        // (a Sector list with the priority order: open ones first too)
+        const openFirst = !!params.search || !!priorityFirst;
         const [matches] = await pool.query(
             `SELECT t.id, ${priorityFirst ? 't.is_priority' : '0'} AS prio, t.${sortField} AS sort_val,
                     ${openFirst ? "CONCAT_WS(' ', t.title, t.name_of_work)" : "''"} AS title_text,

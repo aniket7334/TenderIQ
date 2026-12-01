@@ -436,6 +436,8 @@ const isLiveId = (id) => String(id || '').startsWith(ID_PREFIX);
 module.exports = {
     UK, NATIONS, isUkRegion, isLiveId, warmUp, stopSync, setSyncMinutes,
     searchTenders, getTender, getDocuments, countUk, sourceInfo,
+    // the Refresh button: read again now, and which notices are listed (to count new ones)
+    sync, liveIds: () => [...snapshot.keys()],
 };
 
 /** Small status for /health (no network call). */
