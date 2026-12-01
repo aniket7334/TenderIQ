@@ -1663,24 +1663,48 @@ function TendersPageContent() {
               </div>
             )}
 
-            <div className="flex flex-col gap-3 border-t border-gray-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <div className="flex flex-wrap items-center gap-2.5 text-sm text-gray-500">
-                <span>Rows per page</span>
-                <RowsPerPage
-                  value={filters.page_size}
-                  onChange={(n) => setFilters((prev) => ({ ...prev, page_size: n, page: 1 }))}
-                />
+            {/* Footer, by screen: phone = "Per page" + count, then ‹ Prev · Page x of y · Next ›;
+                tablet = dropdown + count left, page numbers right; laptop and up adds "Page x of y" */}
+            <div className="flex flex-col gap-3 border-t border-gray-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-4">
+              <div className="flex min-w-0 items-center justify-between gap-3 text-sm text-gray-500 sm:justify-start">
+                <div className="flex flex-shrink-0 items-center gap-2">
+                  <span className="hidden sm:inline">Rows per page</span>
+                  <span className="sm:hidden">Per page</span>
+                  <RowsPerPage
+                    value={filters.page_size}
+                    onChange={(n) => setFilters((prev) => ({ ...prev, page_size: n, page: 1 }))}
+                  />
+                </div>
                 {total > 0 && (
-                  <>
-                    <span className="text-gray-300" aria-hidden>·</span>
-                    <span>
-                      Showing <span className="font-semibold text-gray-900">{fromIdx}–{toIdx}</span> of {total.toLocaleString()}
-                    </span>
-                  </>
+                  <span className="truncate">
+                    <span className="mr-2 hidden text-gray-300 sm:inline" aria-hidden>·</span>
+                    Showing <span className="font-semibold text-gray-900">{fromIdx}–{toIdx}</span> of {total.toLocaleString()}
+                  </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1">
+              {/* Phone: big Prev / Next buttons instead of small page numbers */}
+              <div className="flex items-center justify-between gap-2 sm:hidden">
+                <button
+                  disabled={filters.page === 1}
+                  onClick={() => updateFilter('page', (filters.page || 1) - 1)}
+                  className="inline-flex h-10 items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 active:bg-gray-50 disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-4 w-4" /> Prev
+                </button>
+                <span className="text-sm text-gray-500">
+                  Page <span className="font-semibold text-gray-900">{filters.page}</span> of {Math.max(1, totalPages).toLocaleString()}
+                </span>
+                <button
+                  disabled={filters.page >= totalPages}
+                  onClick={() => updateFilter('page', (filters.page || 1) + 1)}
+                  className="inline-flex h-10 items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 active:bg-gray-50 disabled:opacity-40"
+                >
+                  Next <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="hidden flex-shrink-0 items-center gap-1 sm:flex">
                 <button
                   disabled={filters.page === 1}
                   onClick={() => updateFilter('page', (filters.page || 1) - 1)}
@@ -1714,13 +1738,16 @@ function TendersPageContent() {
                 </button>
               </div>
 
-              <p className="text-sm text-gray-500">
-                Page {filters.page} of {Math.max(1, totalPages)}
+              <p className="hidden flex-shrink-0 text-sm text-gray-500 lg:block">
+                Page {filters.page} of {Math.max(1, totalPages).toLocaleString()}
               </p>
             </div>
           </>
         )}
       </div>
+
+      {/* Phones: room under the list so the floating "+" button never covers "Next" */}
+      <div className="h-16 sm:hidden" aria-hidden />
 
       {/* Floating action button */}
       <button

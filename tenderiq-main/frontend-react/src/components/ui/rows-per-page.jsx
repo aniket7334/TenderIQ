@@ -6,7 +6,8 @@ import { clsx } from 'clsx';
  * "Rows per page" for list footers: a button with the current number that opens a small menu
  * ABOVE it (it sits at the bottom of the page). Each choice has a short hint; the current one is
  * ticked. Keyboard: Enter / Space / ↑ / ↓ open it, ↑ ↓ move, Enter picks, Escape or a click
- * outside closes it. Replaces the browser <select>, whose arrow overlapped the number.
+ * outside closes it. Replaces the browser <select>, whose arrow overlapped the number. On phones the
+ * button and the menu rows are taller, for fingers.
  */
 
 const DEFAULT_OPTIONS = [
@@ -61,7 +62,7 @@ export function RowsPerPage({ value, onChange, options = DEFAULT_OPTIONS }) {
         aria-label={`Rows per page: ${value}`}
         onClick={() => (open ? setOpen(false) : openMenu())}
         className={clsx(
-          'inline-flex h-8 items-center gap-1.5 rounded-lg border bg-white pl-3 pr-2 text-sm font-semibold text-gray-900 transition-colors',
+          'inline-flex h-9 items-center gap-1.5 rounded-lg border bg-white pl-3 pr-2 text-sm font-semibold text-gray-900 transition-colors sm:h-8',
           open ? 'border-blue-400 ring-4 ring-blue-50' : 'border-gray-200 hover:border-gray-300',
         )}
       >
@@ -87,7 +88,7 @@ export function RowsPerPage({ value, onChange, options = DEFAULT_OPTIONS }) {
                 onMouseEnter={() => setActive(i)}
                 onClick={() => pick(o.value)}
                 className={clsx(
-                  'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm',
+                  'flex w-full items-center justify-between rounded-md px-2 py-2.5 text-left text-sm sm:py-1.5',
                   selected ? 'bg-blue-50 font-semibold text-blue-700' : 'text-gray-800',
                   !selected && i === active && 'bg-gray-50',
                 )}

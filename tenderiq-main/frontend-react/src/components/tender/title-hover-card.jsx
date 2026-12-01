@@ -25,14 +25,17 @@ export default function TitleHoverCard({ tender, children }) {
   }, []);
 
   const open = () => {
+    // Phones and tablets without a mouse: a tap would flash the card just before the tender opens
+    if (!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       const r = anchor.current?.getBoundingClientRect();
       if (!r) return;
-      const left = Math.max(8, Math.min(r.left, window.innerWidth - CARD_WIDTH - 8));
+      const width = Math.min(CARD_WIDTH, window.innerWidth - 16); // never wider than the screen
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
       // room for the card (about 170–230 px with a long title) below the title, else above it
       const below = window.innerHeight - r.bottom > 240;
-      setPos(below ? { left, top: r.bottom + 6 } : { left, bottom: window.innerHeight - r.top + 6 });
+      setPos(below ? { left, width, top: r.bottom + 6 } : { left, width, bottom: window.innerHeight - r.top + 6 });
     }, OPEN_DELAY);
   };
 
@@ -61,7 +64,7 @@ export default function TitleHoverCard({ tender, children }) {
         <div
           role="tooltip"
           className="pointer-events-none fixed z-50 rounded-lg border border-gray-200 bg-white p-3 shadow-lg"
-          style={{ ...pos, width: CARD_WIDTH }}
+          style={pos}
         >
           <p className="text-sm font-semibold leading-snug text-gray-900">{tender.title}</p>
           {tender.original_title && tender.original_title !== tender.title && (
