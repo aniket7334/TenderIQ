@@ -8,6 +8,8 @@ import {
   Bell,
   CheckCircle2,
   ServerCrash,
+  MemoryStick,
+  RotateCcw,
   BellOff,
   BellRing,
   Check,
@@ -58,6 +60,9 @@ const ALERT_STYLES = {
   // Admins only: a tender source stopped working / works again
   source_failed: { icon: ServerCrash, cls: 'bg-red-50 text-red-700 ring-red-100', label: 'Source not working' },
   source_recovered: { icon: CheckCircle2, cls: 'bg-emerald-50 text-emerald-700 ring-emerald-100', label: 'Source working again' },
+  // Admins only: server memory close to its limit / server restarted after a crash
+  memory_high: { icon: MemoryStick, cls: 'bg-amber-50 text-amber-700 ring-amber-100', label: 'Server memory high' },
+  server_restarted: { icon: RotateCcw, cls: 'bg-red-50 text-red-700 ring-red-100', label: 'Server restarted' },
 };
 const alertStyle = (t) => ALERT_STYLES[t] || { icon: Info, cls: 'bg-gray-100 text-gray-600 ring-gray-200', label: 'Update' };
 

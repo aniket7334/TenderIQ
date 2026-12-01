@@ -72,6 +72,22 @@ router.get('/unread-count', auth_1.authenticate, async (req, res) => {
         res.status(500).json({ detail: 'Internal server error' });
     }
 });
+// GET /system - Unread system problems for the admin pop-up (source not working / working again,
+// server memory high, server restarted after a crash). Newest first, at most 10.
+router.get('/system', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (req, res) => {
+    try {
+        const { pool } = require('../db');
+        const types = require('../services/sourceHealth.service').SYSTEM_ALERT_TYPES;
+        const [rows] = await pool.query(
+            `SELECT id, alert_type, message, created_at FROM alerts
+              WHERE user_id = ? AND is_read = 0 AND alert_type IN (?)
+              ORDER BY created_at DESC LIMIT 10`, [req.user.id, types]);
+        res.json({ items: rows });
+    }
+    catch (err) {
+        res.status(500).json({ detail: 'Internal server error' });
+    }
+});
 // GET /today?scope=mine|all - Tenders added today (Alerts page)
 router.get('/today', auth_1.authenticate, async (req, res) => {
     try {

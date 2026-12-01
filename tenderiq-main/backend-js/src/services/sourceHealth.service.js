@@ -41,8 +41,10 @@ function explain(error) {
     if (/^MAINTENANCE:/.test(e)) return 'is under maintenance (the portal shows its own "Portal under maintenance" notice) — it will work again when the maintenance ends';
     if (/PORTAL DOWN/.test(e)) return 'is down on its side (it answers every page, even its home page, with "Problem in accessing the portal") — it will work again when the portal is back';
     if (/Cloudflare/i.test(e)) return 'refuses automated readers (Cloudflare bot check)';
+    if (/GeM relay unreachable/i.test(e)) return 'cannot be reached: the GeM relay (Vercel, Mumbai) does not answer — check that the Vercel site is up and GEM_PROXY_URL / GEM_PROXY_KEY match on Render and Vercel';
+    if (/GeM relay could not reach GeM/i.test(e)) return 'cannot be reached even from the GeM relay in Mumbai — GeM is down or refuses the relay';
     if (/ECONNREFUSED/i.test(e)) return 'refused our connection — the website may be blocking servers outside India';
-    if (/ECONNRESET|socket hang up/i.test(e)) return 'dropped the connection';
+    if (/ECONNRESET|socket hang up|UND_ERR_SOCKET/i.test(e)) return 'dropped the connection (often bot protection on the website refusing our requests)';
     if (/ETIMEDOUT|ECONNABORTED|UND_ERR_CONNECT_TIMEOUT|timeout|TimeoutError|aborted/i.test(e)) return 'is not responding (the request timed out)';
     if (/ENOTFOUND|EAI_AGAIN/i.test(e)) return 'could not be found — its web address does not resolve';
     if (/CERT|SSL|TLS|LEAF_SIGNATURE|self.signed/i.test(e)) return 'has a security certificate problem, so the connection was refused';
@@ -60,6 +62,8 @@ function shortLabel(error) {
     if (/^MAINTENANCE:/.test(e)) return 'Portal under maintenance';
     if (/PORTAL DOWN/.test(e)) return 'Portal down on its side';
     if (/Cloudflare/i.test(e)) return 'Blocked by bot check';
+    if (/GeM relay/i.test(e)) return 'GeM relay problem';
+    if (/ECONNRESET|socket hang up|UND_ERR_SOCKET/i.test(e)) return 'Connection dropped';
     if (/ECONNREFUSED/i.test(e)) return 'Connection refused';
     if (/ETIMEDOUT|ECONNABORTED|timeout|aborted/i.test(e)) return 'Site not responding';
     if (/ENOTFOUND|EAI_AGAIN/i.test(e)) return 'Address not found';
@@ -147,4 +151,16 @@ async function healthBySource() {
     return out;
 }
 
-module.exports = { recordRun, healthBySource, explain, ensureTable, FAIL_THRESHOLD };
+/**
+ * Live (not stored) region portals — Europe's national portals, the Middle East, South / North
+ * America, Southeast Asia — report each hourly read here, so a portal that stops working alerts
+ * the admins the same way as a stored source. Their id is "live:<region>:<portal>".
+ */
+function recordLive(region, key, name, result) {
+    return recordRun({ id: `live:${region}:${key}`.slice(0, 36), name: `${name} (live source)` }, result);
+}
+
+/** Alert types shown to admins as a pop-up (system problems, not tender news). */
+const SYSTEM_ALERT_TYPES = ['source_failed', 'source_recovered', 'memory_high', 'server_restarted'];
+
+module.exports = { recordRun, recordLive, healthBySource, explain, ensureTable, alertAdmins, FAIL_THRESHOLD, SYSTEM_ALERT_TYPES };

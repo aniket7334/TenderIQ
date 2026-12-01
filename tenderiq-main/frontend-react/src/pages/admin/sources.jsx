@@ -31,6 +31,54 @@ const ADAPTER_TYPES = [
   { value: 'generic', label: 'Generic' },
 ];
 
+/* Portal a source READS from (its Base URL) → a short name. Many ports publish on CPPP, so
+   several sources share eprocure.gov.in: that is where their tenders are, not a wrong link. */
+const PORTAL_NAMES = {
+  'eprocure.gov.in': 'CPPP',
+  'etenders.gov.in': 'eTenders (CPSEs)',
+  'bidplus.gem.gov.in': 'GeM',
+  'mahatenders.gov.in': 'Maharashtra eTender',
+  'tntenders.gov.in': 'Tamil Nadu eTender',
+  'etenders.kerala.gov.in': 'Kerala eTender',
+  'tendersodisha.gov.in': 'Odisha eProcurement',
+  'kppp.karnataka.gov.in': 'Karnataka KPPP',
+  'tender.apeprocurement.gov.in': 'AP eProcurement',
+};
+const hostOf = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return ''; } };
+
+function SourceLinks({ source }) {
+  const cfg = source.config && typeof source.config === 'object' ? source.config : {};
+  const readHost = hostOf(source.base_url);
+  const siteHost = hostOf(cfg.website);
+  const portal = PORTAL_NAMES[readHost];
+  const ownSite = siteHost && readHost && (siteHost === readHost || siteHost.endsWith(`.${readHost}`) || readHost.endsWith(`.${siteHost}`));
+  if (!siteHost && !readHost) return null;
+  return (
+    <span className="mt-0.5 block text-xs font-normal leading-relaxed text-gray-500">
+      {siteHost && (
+        <>
+          <a href={cfg.website} target="_blank" rel="noopener noreferrer" className="text-brand-700 hover:underline"
+            title={cfg.website_unreachable ? `Official website — ${cfg.website_unreachable}` : 'Official website'}>
+            {siteHost}
+          </a>
+          {cfg.website_unreachable && <span className="text-amber-600" title={cfg.website_unreachable}> (not found)</span>}
+          {cfg.tenders_page && (
+            <>
+              {' · '}
+              <a href={cfg.tenders_page} target="_blank" rel="noopener noreferrer" className="text-brand-700 hover:underline">tenders</a>
+            </>
+          )}
+        </>
+      )}
+      {readHost && !ownSite && (
+        <span className="block" title={source.base_url}>
+          reads from {portal ? `${portal} (${readHost})` : readHost}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export default function SourcesPage() {
   const navigate = useNavigate();
   const { user, isLoading: authLoading } = useAuth();
@@ -367,6 +415,7 @@ export default function SourcesPage() {
                     <tr key={source.id} className="group hover:bg-gray-50/50 transition-colors">
                       <td className="min-w-[110px] px-3 py-4 text-sm font-medium text-gray-900 sm:min-w-[150px] sm:px-6">
                         <span className="line-clamp-2">{source.name}</span>
+                        {!source.live && <SourceLinks source={source} />}
                         {source.live && (
                           <span className="block text-xs font-normal text-gray-500">
                             {source.region_label} · live, not stored{source.open_tenders != null ? ` · ${source.open_tenders.toLocaleString()} open` : ''}

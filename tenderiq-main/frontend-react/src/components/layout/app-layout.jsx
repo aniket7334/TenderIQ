@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
 import useAlertNotifications from '@/hooks/useAlertNotifications';
+import SystemAlertPopup from '@/components/admin/system-alert-popup';
 import useAuth from '@/hooks/useAuth';
 import { Link } from 'react-router-dom';
 import {
@@ -428,6 +429,8 @@ export default function AppLayout({ children }) {
 
         {/* Page content */}
         <main className="flex-1 overflow-y-auto p-4 lg:px-8 lg:py-7">{children}</main>
+        {/* Admins: pop-up when a source stops working, memory is high or the server restarted */}
+        <SystemAlertPopup isAdmin={user?.role === 'admin'} />
       </div>
     </div>
   );

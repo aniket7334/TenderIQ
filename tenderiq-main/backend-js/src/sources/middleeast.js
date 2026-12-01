@@ -706,12 +706,14 @@ async function syncPortal(key) {
             st.from_cache = false;
             st.health.last_ok_at = st.last_sync_at;
             st.health.last_error = null;
+            require('../services/sourceHealth.service').recordLive('middleeast', key, p.name, { found: list.length });
             console.log(`[Middle East] ${p.name}: ${st.items.size} open tenders (${[...st.items.values()].filter((c) => c.is_priority).length} in the marine sectors)`);
             saveCacheSoon();
         }
         catch (err) {
             // keep the last good list
             st.health.last_error = err.message;
+            require('../services/sourceHealth.service').recordLive('middleeast', key, PORTALS[key].name, { error: err.message });
             st.health.last_error_at = new Date().toISOString();
             console.error(`[Middle East] ${p.name} failed: ${err.message}`);
             // nothing loaded yet: try again in 10 minutes instead of waiting for the hourly reload

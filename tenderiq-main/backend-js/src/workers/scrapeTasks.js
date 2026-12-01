@@ -613,6 +613,17 @@ const BUILT_IN_SOURCES = [
         priority: 8,
         config: { org: 'Cochin Port Authority', location: 'Kochi', state: 'Kerala' },
     },
+    // The ports' / agencies' own websites: a second route besides CPPP, which carries the same
+    // tenders (merged into one entry by tender number) — when CPPP is down these still come in
+    ...[
+        ['source_site_dci_2026_12', 'Dredging Corporation of India (own website)', 'https://dredge-india.com', 'dci', 'Dredging Corporation of India', 'Visakhapatnam', 'Andhra Pradesh'],
+        ['source_site_paradip_2026_12', 'Paradip Port Authority (own website)', 'https://paradipport.gov.in', 'paradip', 'Paradip Port Authority', 'Paradip', 'Odisha'],
+        ['source_site_nmpa_2026_12', 'New Mangalore Port Authority (own website)', 'https://newmangaloreport.gov.in', 'nmpa', 'New Mangalore Port Authority', 'Mangaluru', 'Karnataka'],
+        ['source_site_kamarajar_2026_12', 'Kamarajar Port Limited (own website)', 'https://www.kamarajarport.in', 'kamarajar', 'Kamarajar Port Limited', 'Chennai (Ennore)', 'Tamil Nadu'],
+    ].map(([migration, name, base_url, site, org, location, state]) => ({
+        migration, name, base_url, adapter_type: 'port_site', scrape_interval_minutes: 60, priority: 8,
+        config: { site, org, location, state },
+    })),
     {
         migration: 'source_deendayal_port_2026_11',
         name: 'Deendayal Port Authority (Kandla)',
@@ -667,6 +678,8 @@ async function ensureBuiltInSources() {
         await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', [s.migration, exists ? 'already there' : 'source added']);
     }
     if (added.length) console.log(`[Sources] added: ${added.join(', ')}`);
+    // Each source's official website and tender page (shown on Admin → Sources; only where missing)
+    await require('../services/sourceWebsites').ensureSourceWebsites().catch((e) => console.error('[Sources] official websites not added:', e.message));
     // One time: IREPS (ireps.gov.in) forbids all robots in its robots.txt — TenderIQ respects
     // robots.txt, so its source is switched off (it read nothing anyway). An admin can see why in
     // the docs' "Not accessible" list.

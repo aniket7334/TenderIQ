@@ -13,6 +13,7 @@ const { CopaAdapter } = require("./copaAdapter");
 const { GmbAdapter } = require("./gmbAdapter");
 const { KpppAdapter } = require("./kpppAdapter");
 const { ApeprocAdapter } = require("./apeprocAdapter");
+const { PortSitesAdapter } = require("./portSitesAdapter");
 const registry = new Map();
 registry.set('generic', genericListingAdapter_1.GenericListingAdapter);
 registry.set('gem', gemAdapter_1.GemAdapter);
@@ -35,6 +36,8 @@ registry.set('gmb', GmbAdapter);
 registry.set('kppp', KpppAdapter);
 // Andhra Pradesh e-Procurement portal (tender.apeprocurement.gov.in), chosen departments
 registry.set('apeproc', ApeprocAdapter);
+// Ports' / agencies' own websites (DCI, Paradip, New Mangalore, Kamarajar) — a route besides CPPP
+registry.set('port_site', PortSitesAdapter);
 function getAdapter(adapterType, baseUrl, config) {
     const Ctor = registry.get(adapterType) || genericListingAdapter_1.GenericListingAdapter;
     return new Ctor(baseUrl, config);

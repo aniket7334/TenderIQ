@@ -103,6 +103,8 @@ const server = app.listen(port, () => {
     // Sign-up approval column + login sessions table (Render doesn't run migrate.js)
     require('./src/services/account.service').ensureSchema().catch((e) => console.error('[Accounts] setup failed:', e.message));
     (0, scheduler_1.startScheduler)();
+    // Memory near its limit / restart after a crash → admin alert + pop-up
+    require('./src/services/systemMonitor.service').start();
     // Render's free plan sleeps after 15 minutes without requests, which would
     // also stop the GeM sync. Ping our own public URL so the server stays awake.
     // (RENDER_EXTERNAL_URL is set by Render automatically; not set locally.)
@@ -118,6 +120,7 @@ const server = app.listen(port, () => {
 // ─── Graceful Shutdown ──────────────────────────────────
 const shutdown = async (signal) => {
     console.log(`\n${signal} received. Shutting down gracefully...`);
+    await require('./src/services/systemMonitor.service').markCleanExit(); // a normal stop, not a crash
     server.close(async () => {
         console.log('HTTP server closed');
         await pool.end();

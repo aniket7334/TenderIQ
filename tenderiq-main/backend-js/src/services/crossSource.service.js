@@ -151,12 +151,15 @@ async function findSame(listing, sourceId) {
     const closing = listing.submissionEndDate ? new Date(listing.submissionEndDate) : null;
     if (title.length >= 25 && closing && !Number.isNaN(closing.getTime())) {
         const dayStart = new Date(closing); dayStart.setUTCHours(0, 0, 0, 0);
-        const from = new Date(dayStart.getTime() - 6 * 3600e3); // a day in India, give or take time zones
+        // A listing that only knows the bid OPENING date (closingApprox: Paradip's own site) may close a few days
+        // earlier elsewhere: look 3 days back and allow 3 days apart (same title and buyer still needed)
+        const back = listing.closingApprox ? 78 : 6;
+        const from = new Date(dayStart.getTime() - back * 3600e3); // a day in India, give or take time zones
         const to = new Date(dayStart.getTime() + 30 * 3600e3);
         const [cands] = await pool.query(
             `${SELECT_TENDER} WHERE t.submission_end_date >= ? AND t.submission_end_date < ? AND t.source_id <> ?`, [from, to, sourceId]);
         const buyer = normBuyer(listing.clientName);
-        const sameDay = (d) => d && Math.abs(new Date(d).getTime() - closing.getTime()) < 24 * 3600e3;
+        const sameDay = (d) => d && Math.abs(new Date(d).getTime() - closing.getTime()) < (listing.closingApprox ? 72 : 24) * 3600e3;
         const hit = cands.find((c) => normTitle(c.title).slice(0, 90) === title.slice(0, 90)
             && sameDay(c.submission_end_date)
             && buyer && normBuyer(c.client_name) && (normBuyer(c.client_name).includes(buyer) || buyer.includes(normBuyer(c.client_name))));
@@ -202,10 +205,13 @@ async function updateFromSource(tender, listing, detail = {}, { ownSource = fals
     // Closing date
     const newClose = listing.submissionEndDate ? new Date(listing.submissionEndDate) : null;
     const oldClose = tender.submission_end_date ? new Date(tender.submission_end_date) : null;
-    if (newClose && !Number.isNaN(newClose.getTime())) {
+    // (not from a listing that only knows the bid opening date — closingApprox: Paradip's own site)
+    if (newClose && !Number.isNaN(newClose.getTime()) && !listing.closingApprox) {
         // Only LATER, by more than an hour: a corrigendum / extension. (Small differences
         // between sources' time formats must not keep rewriting it.)
-        const later = !oldClose || newClose.getTime() > oldClose.getTime() + 3600 * 1000;
+        // A date without a time (closingDayOnly: DCI / Kamarajar sites, read as 23:59) counts only when it
+        // is a later DAY — not 15:00 → 23:59 on the same day
+        const later = !oldClose || newClose.getTime() > oldClose.getTime() + (listing.closingDayOnly ? 24 : 1) * 3600 * 1000;
         if (later) {
             sets.push('submission_end_date = ?'); params.push(newClose);
             changes.closing_date = { from: oldClose ? oldClose.toISOString() : null, to: newClose.toISOString() };

@@ -311,11 +311,13 @@ async function syncPortal(key) {
             st.from_cache = false;
             st.health.last_ok_at = st.last_sync_at;
             st.health.last_error = null;
+            require('../services/sourceHealth.service').recordLive('northamerica', key, p.name, { found: list.length });
             console.log(`[North America] ${p.name}: ${list.length} open tenders read, ${kept.size} match the company keywords`);
             saveCacheSoon();
         }
         catch (err) {
             st.health.last_error = err.message;
+            require('../services/sourceHealth.service').recordLive('northamerica', key, PORTALS[key].name, { error: err.message });
             st.health.last_error_at = new Date().toISOString();
             console.error(`[North America] ${p.name} failed: ${err.message}`);
         }
