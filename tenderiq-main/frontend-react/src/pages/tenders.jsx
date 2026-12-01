@@ -30,6 +30,7 @@ import { useRefreshAll } from '@/hooks/useRefreshAll';
 import { RefreshAllButton } from '@/components/ui/refresh-all-button';
 import { LiveStatus } from '@/components/ui/live-status';
 import TitleHoverCard from '@/components/tender/title-hover-card';
+import { RowsPerPage } from '@/components/ui/rows-per-page';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 
 const STATUS_OPTIONS = [
@@ -1663,19 +1664,20 @@ function TendersPageContent() {
             )}
 
             <div className="flex flex-col gap-3 border-t border-gray-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <div className="flex items-center gap-2 text-sm text-gray-500">
-                <span>Rows per page:</span>
-                <select
+              <div className="flex flex-wrap items-center gap-2.5 text-sm text-gray-500">
+                <span>Rows per page</span>
+                <RowsPerPage
                   value={filters.page_size}
-                  onChange={(e) =>
-                    setFilters((prev) => ({ ...prev, page_size: Number(e.target.value), page: 1 }))
-                  }
-                  className="rounded-md border border-gray-200 bg-white px-2 py-1 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                >
-                  {[20, 50, 100].map((n) => (
-                    <option key={n} value={n}>{n}</option>
-                  ))}
-                </select>
+                  onChange={(n) => setFilters((prev) => ({ ...prev, page_size: n, page: 1 }))}
+                />
+                {total > 0 && (
+                  <>
+                    <span className="text-gray-300" aria-hidden>·</span>
+                    <span>
+                      Showing <span className="font-semibold text-gray-900">{fromIdx}–{toIdx}</span> of {total.toLocaleString()}
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="flex items-center gap-1">
