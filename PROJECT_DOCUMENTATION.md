@@ -999,9 +999,8 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 
 **Pushed on 1 Dec 2026 (second push, one commit):** step 87 (search order, Saarbrücken) · 88 (Refresh button) · 89 (keyword priority) · 90 (dredging first) · 91 (memory fix that brings Render back) · 92 (one heavy load at a time, heap cap) · 93 (GeM relay fixed).
 
-**Pushed on 1 Dec 2026 (fourth push):** step 95 (keyword "charter"). Step 94 (admin pop-up for system problems) is not committed yet.
-
-**Not committed yet:** step 96 (ports' own websites); step 97 (official websites on the Sources page).
+**Pushed on 1 Dec 2026 (fourth push):** step 95 (keyword "charter"). 
+**Committed locally on 1 Dec 2026, not pushed yet:** `45a1d2e` — step 94 (admin pop-up for system problems), step 96 (ports' own websites), step 97 (official websites on the Sources page).
 
 **After the deploy, check:** each new source's first run from Render (Singapore) — Admin → Sources badges and "Source not working" alerts; sources refused from Render need the Vercel Mumbai relay (as GeM). Search "dredging" on the live site should list the GeM dredging tenders.
 
