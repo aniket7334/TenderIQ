@@ -6,20 +6,19 @@ import useAuth from '@/hooks/useAuth';
 const POLL_MS = 2500;
 
 /**
- * The "Refresh" button on the Dashboard and the Tenders page.
- *
- * Admins: fetches new tenders from every active source — stored ones (GeM, CPPP, eTenders, ports,
+ * The "Scrape Now" button on the Dashboard and the Tenders page (one button since 2 Dec 2026; it
+ * replaced Refresh). Every role can use it:
+ * fetches new tenders from every active source — stored ones (GeM, CPPP, eTenders, ports,
  * state portals …, newest pages, every website in parallel) and the live regions (Europe, UK, World
  * Bank, Middle East, South / North America, Southeast Asia) — and follows it, calling reload() whenever new
- * tenders have come in and once more at the end. Others can't start a scrape (the server
- * refuses it), so for them refresh() just calls reload().
+ * tenders have come in and once more at the end. A press while a run is going joins that run.
  * Opening a page while a run is going (also the hourly one) shows its progress.
  *
  * reload: () => void            reloads the page's data quietly
- * Returns { refresh, run, isAdmin } — run: { running, done, total, current, newTenders } or null.
+ * Returns { refresh, run } — run: { running, done, total, current, newTenders } or null.
  */
 export function useRefreshAll(reload) {
-  const isAdmin = useAuth((s) => s.user)?.role === 'admin';
+  const signedIn = !!useAuth((s) => s.user);
   const [run, setRun] = useState(null);
   const timer = useRef(null);
   const lastNew = useRef(0);
@@ -61,18 +60,14 @@ export function useRefreshAll(reload) {
 
   // A run already going when the page opens: show its progress
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!signedIn) return;
     api.get('/sources/scrape-all/status').then(({ data }) => {
       if (data?.running) { lastNew.current = data.newTenders; follow(); }
     }).catch(() => {});
-  }, [isAdmin, follow]);
+  }, [signedIn, follow]);
 
   const refresh = useCallback(async () => {
     reloadRef.current?.();
-    if (!isAdmin) {
-      toast.success('Refreshed', { id: 'refresh-all' });
-      return;
-    }
     try {
       await api.post('/sources/scrape-all', { quick: true });
       lastNew.current = 0;
@@ -82,7 +77,7 @@ export function useRefreshAll(reload) {
     } catch {
       // the API helper already reports errors
     }
-  }, [isAdmin, follow]);
+  }, [follow]);
 
-  return { refresh, run, isAdmin };
+  return { refresh, run };
 }

@@ -10,7 +10,6 @@ import {
   ListChecks,
   Loader2,
   RefreshCw,
-  Rocket,
   Star,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -88,11 +87,12 @@ const ViewAll = ({ to }) => (
 );
 
 export default function DashboardPage() {
-  const isAdmin = useAuth((s) => s.user)?.role === 'admin';
+  const role = useAuth((s) => s.user)?.role;
+  // GeM Now / Scrape Now: admins, managers and analysts (viewers are read-only)
+  const canFetch = role === 'admin' || role === 'manager' || role === 'analyst';
   const [stats, setStats] = useState(null);
   const [recentTenders, setRecentTenders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [scraping, setScraping] = useState(false);
   const [scrapingGem, setScrapingGem] = useState(false);
   const [error, setError] = useState(null);
 
@@ -126,22 +126,9 @@ export default function DashboardPage() {
     toast.success(`${count.toLocaleString()} new tender${count === 1 ? '' : 's'} added`, { id: 'live-new' });
   });
 
-  // Refresh (same as the Tenders page): admins fetch from every source and the numbers and
-  // lists reload as new tenders come in; others just reload the dashboard.
+  // Scrape Now (same as the Tenders page; every role): fetches from every source and the numbers
+  // and lists reload as new tenders come in.
   const refreshAll = useRefreshAll(() => fetchDashboard(true));
-
-  const handleScrapeNow = async () => {
-    try {
-      setScraping(true);
-      await api.post('/sources/scrape-all');
-      toast.success('Fetching new tenders from all sources');
-      await fetchDashboard(true);
-    } catch {
-      // the API helper already reports errors
-    } finally {
-      setScraping(false);
-    }
-  };
 
   // Fetch only the newest GeM bids (since the last run) — usually done in under a minute
   const handleGemNow = async () => {
@@ -197,9 +184,8 @@ export default function DashboardPage() {
           <LiveStatus sync={sync} className="mt-2" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {/* Fetching from the portals is admin-only (the server refuses it for other roles) */}
-          {isAdmin && (
-          <>
+          {/* GeM Now: admins, managers and analysts (the server refuses viewers) */}
+          {canFetch && (
           <Button
             onClick={handleGemNow}
             loading={scrapingGem}
@@ -210,17 +196,6 @@ export default function DashboardPage() {
             <Landmark className="h-4 w-4" />
             GeM Now
           </Button>
-          <Button
-            onClick={handleScrapeNow}
-            loading={scraping}
-            variant="primary"
-            size="md"
-            title="Fetch new tenders from all sources: GeM, eTenders, CPPP and IREPS"
-          >
-            <Rocket className="h-4 w-4" />
-            Scrape Now
-          </Button>
-          </>
           )}
           <RefreshAllButton {...refreshAll} />
         </div>

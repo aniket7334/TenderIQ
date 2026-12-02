@@ -75,9 +75,9 @@ router.post('/', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (r
         res.status(500).json({ detail: 'Internal server error' });
     }
 });
-// POST /scrape-all - Trigger scrape all (admin only)
+// POST /scrape-all - Trigger scrape all (every signed-in role: the "Scrape Now" button on the Dashboard and Tenders page; a run already going is joined, never doubled)
 // NOTE: Must be defined before /:source_id routes to avoid "scrape-all" matching as a source_id
-router.post('/scrape-all', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (req, res) => {
+router.post('/scrape-all', auth_1.authenticate, async (req, res) => {
     try {
         // Fire and forget - start scraping in background. The Refresh button sends { quick: true }:
         // only the newest pages of each source, every website in parallel, live regions too.
@@ -137,7 +137,7 @@ router.post('/live/:id/sync', auth_1.authenticate, (0, auth_1.requireRole)('admi
 });
 // POST /scrape-type/:adapter - Scrape only the source(s) of one portal, e.g. "gem"
 // (used by the dashboard's "GeM Now" button). Defined before /:source_id routes.
-router.post('/scrape-type/:adapter', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (req, res) => {
+router.post('/scrape-type/:adapter', auth_1.authenticate, (0, auth_1.requireRole)('admin', 'manager', 'analyst'), async (req, res) => {
     try {
         const { pool } = require('../db');
         const adapter = String(req.params.adapter).toLowerCase();
