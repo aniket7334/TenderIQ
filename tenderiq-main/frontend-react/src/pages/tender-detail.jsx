@@ -32,6 +32,7 @@ import { Input } from '@/components/ui/input';
 import api from '@/lib/api';
 import DocumentsPanel, { WhereToApply } from '@/components/tender/documents-panel';
 import HowToApply from '@/components/tender/how-to-apply';
+import TenderTimeline from '@/components/tender/tender-timeline';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
 
@@ -837,6 +838,8 @@ export default function TenderDetailPage() {
         {/* Sidebar */}
         {isLive ? (
         <div className="space-y-6">
+          {/* Tender Timeline: first card of the right column, on every tab */}
+          <TenderTimeline tender={tender} compact />
           <div className="rounded-xl border border-gray-200 bg-white p-5">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
               <Globe className="h-4 w-4" />
@@ -857,6 +860,8 @@ export default function TenderDetailPage() {
         </div>
         ) : (
         <div className="space-y-6">
+          {/* Tender Timeline: first card of the right column, on every tab */}
+          <TenderTimeline tender={tender} compact />
           {/* Tags */}
           <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
