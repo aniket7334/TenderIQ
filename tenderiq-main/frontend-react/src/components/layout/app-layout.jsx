@@ -341,7 +341,10 @@ export default function AppLayout({ children }) {
             {/* Notifications */}
             <Link
               to="/alerts"
-              className="relative rounded-full p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700"
+              className={clsx(
+                'relative inline-flex rounded-full p-2 transition-colors hover:bg-brand-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+                isActive('/alerts') ? 'bg-gray-100 text-gray-900' : 'text-gray-500',
+              )}
               aria-label={unread ? `Alerts, ${unread} unread` : 'Alerts'}
               title={unread ? `${unread} unread alert${unread === 1 ? '' : 's'}` : 'Alerts'}
             >
@@ -353,14 +356,18 @@ export default function AppLayout({ children }) {
               )}
             </Link>
 
-            {/* Help */}
-            <button
-              type="button"
-              aria-label="Help"
-              className="hidden rounded-full p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 sm:inline-flex"
+            {/* Help → the Support page */}
+            <Link
+              to="/support"
+              aria-label="Support"
+              title="Support"
+              className={clsx(
+                'hidden rounded-full p-2 transition-colors hover:bg-brand-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:inline-flex',
+                isActive('/support') ? 'bg-gray-100 text-gray-900' : 'text-gray-500',
+              )}
             >
               <HelpCircle className="h-5 w-5" />
-            </button>
+            </Link>
 
             {/* Divider */}
             <span className="mx-1 hidden h-8 w-px bg-gray-200 sm:block" />
