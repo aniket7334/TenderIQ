@@ -319,7 +319,7 @@ export default function AppLayout({ children }) {
                 )}
                 <button
                   type="submit"
-                  className="flex h-8 w-9 items-center justify-center rounded-md bg-brand-700 text-white transition-colors hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                  className="flex h-8 w-9 items-center justify-center rounded-md bg-brand-700 text-white transition-colors hover:bg-brand-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                   aria-label="Search"
                   title="Search (Enter)"
                 >

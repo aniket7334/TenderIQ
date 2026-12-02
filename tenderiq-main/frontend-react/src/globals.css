@@ -63,3 +63,36 @@
     animation: none;
   }
 }
+
+/*
+ * Button hover = sidebar navy (brand-900, #15243e) with white text, app-wide (2 Dec 2026).
+ * The shared <Button> sets it in components/ui/button.jsx; this rule gives the same hover to the
+ * many hand-made buttons that used a light-grey hover (Refresh, Export CSV, Columns, Clear, the
+ * eye / download / edit icons, page numbers, the rows-per-page dropdown …) and the pale-navy
+ * hovers. Only real <button>s that are enabled — table rows, sidebar links, red delete buttons,
+ * the amber shortlist star and green approve buttons keep their own hover.
+ */
+button:not(:disabled):is(
+  [class*="hover:bg-gray-50"],
+  [class*="hover:bg-gray-100"],
+  [class*="hover:bg-gray-200"],
+  [class*="hover:border-gray-300"],
+  [class*="hover:bg-blue-50"],
+  [class*="hover:bg-blue-100"],
+  [class*="hover:bg-brand-50"]
+):hover {
+  background-color: #15243e;
+  border-color: #15243e;
+  color: #ffffff;
+}
+button:not(:disabled):is(
+  [class*="hover:bg-gray-50"],
+  [class*="hover:bg-gray-100"],
+  [class*="hover:bg-gray-200"],
+  [class*="hover:border-gray-300"],
+  [class*="hover:bg-blue-50"],
+  [class*="hover:bg-blue-100"],
+  [class*="hover:bg-brand-50"]
+):hover :is(svg, span:not([class*="bg-"])) {
+  color: #ffffff;
+}

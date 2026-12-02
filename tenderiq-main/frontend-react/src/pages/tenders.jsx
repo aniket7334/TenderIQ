@@ -677,7 +677,7 @@ function TendersPageContent() {
           <button
             type="button"
             onClick={() => setShowFilters(!showFilters)}
-            className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-gray-400"
+            className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-900 focus:outline-none focus:ring-2 focus:ring-gray-400"
           >
             <SlidersHorizontal className="h-4 w-4" />
             Advanced Filters
@@ -695,7 +695,7 @@ function TendersPageContent() {
                 key={d}
                 onClick={() => setDensity(d)}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  density === d ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:text-gray-700'
+                  density === d ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
                 }`}
               >
                 {d[0].toUpperCase() + d.slice(1)}
