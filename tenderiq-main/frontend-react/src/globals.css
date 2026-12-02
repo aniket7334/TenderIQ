@@ -114,3 +114,8 @@ button:not(:disabled):is(
 @media (prefers-reduced-motion: reduce) {
   .skeleton { animation: none; background-image: none; }
 }
+
+/* Scrolling without a visible scrollbar (sidebar menu — components/layout/sidebar-scroll.jsx).
+   The area still scrolls with wheel, touchpad, touch and keyboard. */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

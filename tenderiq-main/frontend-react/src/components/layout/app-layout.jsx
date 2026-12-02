@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
 import useAlertNotifications from '@/hooks/useAlertNotifications';
 import SystemAlertPopup from '@/components/admin/system-alert-popup';
+import SidebarScroll from '@/components/layout/sidebar-scroll';
 import useAuth from '@/hooks/useAuth';
 import { Link } from 'react-router-dom';
 import {
@@ -153,7 +154,9 @@ export default function AppLayout({ children }) {
       </div>
 
       {/* Nav links */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4">
+      {/* hidden scrollbar + soft fades at the edges (sidebar-scroll.jsx) */}
+      <SidebarScroll>
+      <nav className="px-3 py-4">
         {navigation.map((section, idx) => {
           // Admin section: admins only (it used to compare the title with 'Admin', which never matched)
           if (section.adminOnly && user?.role !== 'admin') {
@@ -198,6 +201,7 @@ export default function AppLayout({ children }) {
           );
         })}
       </nav>
+      </SidebarScroll>
 
       {/* Collapse toggle (desktop only) */}
       <div className="hidden border-t border-white/10 px-3 py-2 lg:block">
