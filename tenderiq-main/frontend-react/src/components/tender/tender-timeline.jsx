@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Clock } from 'lucide-react';
 import { clsx } from 'clsx';
 
@@ -9,7 +9,13 @@ import { clsx } from 'clsx';
  * Past steps: green dot + "Completed". The next step: navy dot + "Today" / "Upcoming · N days".
  * Later steps: hollow dot + "Upcoming · N days". A passed deadline reads "Closed".
  * `compact`: for a narrow column — the date sits above each step instead of in its own column.
+ * Live: the line between two steps fills (red) with the time that has passed, and a pulsing red
+ * "now" dot sits on it at today's position, moving toward the next date; the timeline redraws
+ * every minute, so the fill, the dot and the "Upcoming · N days" / "Today" badges stay current.
  */
+
+const TICK_MS = 60 * 1000;
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
 
 const TZ = 'Asia/Kolkata';
 const DAY = 24 * 60 * 60 * 1000;
@@ -33,6 +39,13 @@ const istDayNumber = (d) => {
 };
 
 export default function TenderTimeline({ tender, compact = false }) {
+  // the current time, refreshed every minute (live fill, "now" dot and badges)
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(t);
+  }, []);
+
   if (!tender) return null;
   const portal = tender.source_name ? tender.source_name.replace(/\s*\(.*\)\s*$/, '') : null;
   const steps = [
@@ -56,8 +69,7 @@ export default function TenderTimeline({ tender, compact = false }) {
 
   if (!steps.length) return null;
 
-  const now = Date.now();
-  const today = istDayNumber(new Date());
+  const today = istDayNumber(new Date(now));
   const nextIdx = steps.findIndex((s) => s.d.getTime() > now);
 
   return (
@@ -77,10 +89,21 @@ export default function TenderTimeline({ tender, compact = false }) {
           const badge = past
             ? (s.deadline ? { text: 'Closed', cls: 'bg-gray-100 text-gray-600' } : { text: 'Completed', cls: 'bg-green-50 text-green-700' })
             : days <= 0
-              ? { text: 'Today', cls: 'bg-amber-50 text-amber-700' }
+              ? (() => {
+                const ms = s.d.getTime() - now;
+                return { text: `Today · ${Math.floor(ms / 3600000)} h ${Math.floor((ms % 3600000) / 60000)} min left`, cls: 'bg-amber-50 text-amber-700' };
+              })()
               : { text: `Upcoming · ${days} day${days === 1 ? '' : 's'}`, cls: isNext ? 'bg-brand-50 text-brand-700' : 'bg-gray-100 text-gray-500' };
           const time = fmtTime(s.d);
           const last = i === steps.length - 1;
+          // Live line to the next step: how much of the time between the two dates has passed
+          const nextD = !last ? steps[i + 1].d.getTime() : null;
+          const span = nextD ? nextD - s.d.getTime() : 0;
+          const filled = nextD ? (span > 0 ? clamp01((now - s.d.getTime()) / span) : (now >= nextD ? 1 : 0)) : 0;
+          const nowHere = nextD && now >= s.d.getTime() && now < nextD; // "now" lies on this segment
+          const leftMs = nowHere ? nextD - now : 0;
+          const leftText = leftMs >= DAY ? `${Math.floor(leftMs / DAY)} d ${Math.floor((leftMs % DAY) / 3600000)} h left`
+            : `${Math.floor(leftMs / 3600000)} h ${Math.floor((leftMs % 3600000) / 60000)} min left`;
           return (
             <li
               key={s.key}
@@ -99,6 +122,26 @@ export default function TenderTimeline({ tender, compact = false }) {
               {/* dot + line */}
               <div className="relative flex justify-center">
                 {!last && <span className="absolute top-5 bottom-0 w-0.5 bg-gray-200" aria-hidden />}
+                {/* live: the part of the line that time has already covered */}
+                {!last && filled > 0 && (
+                  <span
+                    className="absolute top-5 w-0.5 bg-red-500 transition-[height] duration-700"
+                    style={{ height: `calc((100% - 1.25rem) * ${filled})` }}
+                    aria-hidden
+                  />
+                )}
+                {/* live: "now" on the line, moving toward the next date */}
+                {nowHere && (
+                  <span
+                    className="absolute left-1/2 z-20 -translate-x-1/2 transition-[top] duration-700"
+                    style={{ top: `calc(1.25rem + (100% - 1.25rem) * ${filled} - 6px)` }}
+                    title={`Now · ${leftText} to ${steps[i + 1].title.toLowerCase()}`}
+                  >
+                    <span className="absolute inset-0 animate-ping rounded-full bg-red-400 opacity-60" aria-hidden />
+                    <span className="relative block h-3 w-3 rounded-full border-2 border-white bg-red-600 shadow" aria-hidden />
+                    <span className="sr-only">Now: {leftText} to {steps[i + 1].title}</span>
+                  </span>
+                )}
                 <span
                   className={clsx(
                     'relative z-10 mt-1 h-4 w-4 rounded-full',
