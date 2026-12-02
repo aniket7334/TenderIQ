@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
 import useAlertNotifications from '@/hooks/useAlertNotifications';
@@ -68,6 +68,24 @@ export default function AppLayout({ children }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const userMenuRef = useRef(null);
+
+  // Account menu: closes on a click anywhere outside it (sidebar tabs included), on Esc,
+  // and whenever the page changes
+  useEffect(() => {
+    if (!userDropdownOpen) return undefined;
+    const onPointer = (e) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) setUserDropdownOpen(false);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') setUserDropdownOpen(false); };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [userDropdownOpen]);
+  useEffect(() => { setUserDropdownOpen(false); }, [pathname]);
 
   // Signed-in user from the auth store (kept in sync with the server via /auth/me)
   const user = useAuth((s) => s.user);
@@ -373,7 +391,7 @@ export default function AppLayout({ children }) {
             <span className="mx-1 hidden h-8 w-px bg-gray-200 sm:block" />
 
             {/* User profile panel */}
-            <div className="relative">
+            <div className="relative" ref={userMenuRef}>
               <button
                 onClick={() => setUserDropdownOpen(!userDropdownOpen)}
                 // no hover effect on the profile button (2 Dec 2026); keyboard focus still shows a ring
@@ -394,10 +412,6 @@ export default function AppLayout({ children }) {
 
               {userDropdownOpen && (
                 <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setUserDropdownOpen(false)}
-                  />
                   <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
                     <div className="border-b border-gray-100 px-4 py-3">
                       <p className="text-sm font-medium text-gray-900">
@@ -408,7 +422,10 @@ export default function AppLayout({ children }) {
                       </p>
                     </div>
                     <button
-                      onClick={() => setUserDropdownOpen(false)}
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        navigate('/profile');
+                      }}
                       className="flex w-full items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
                     >
                       <User className="h-4 w-4" />

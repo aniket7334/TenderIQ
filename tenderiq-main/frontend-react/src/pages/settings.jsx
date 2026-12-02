@@ -12,11 +12,9 @@ import {
   Loader2,
   Monitor,
   Sparkles,
-  UserRound,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import api from '@/lib/api';
-import useAuth from '@/hooks/useAuth';
 import {
   browserNotifyEnabled,
   browserNotifySupported,
@@ -87,14 +85,12 @@ function Panel({ icon: Icon, title, subtitle, right, children, footer }) {
   );
 }
 
-const ROLE_LABELS = { admin: 'Admin', manager: 'Manager', analyst: 'Analyst', viewer: 'Viewer' };
 
 /* ------------------------------------------------------------------ */
 /*  Page                                                               */
 /* ------------------------------------------------------------------ */
 
 export default function SettingsPage() {
-  const user = useAuth((s) => s.user);
 
   const [settings, setSettings] = useState(null);
   const [savingKey, setSavingKey] = useState(null);
@@ -165,26 +161,8 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-3xl space-y-6 pb-16">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">Settings</h1>
-        <p className="mt-1 text-sm text-gray-500">Your account and how TenderIQ notifies you.</p>
+        <p className="mt-1 text-sm text-gray-500">How TenderIQ notifies you. Your name, email and role are on your Profile.</p>
       </div>
-
-      {/* Account */}
-      <Panel icon={UserRound} title="Account">
-        <dl className="grid gap-4 px-5 py-4 sm:grid-cols-3">
-          <div className="min-w-0">
-            <dt className="text-xs text-gray-500">Name</dt>
-            <dd className="mt-0.5 truncate text-sm font-medium text-gray-900">{(user?.full_name || user?.fullName) || '—'}</dd>
-          </div>
-          <div className="min-w-0">
-            <dt className="text-xs text-gray-500">Email</dt>
-            <dd className="mt-0.5 truncate text-sm font-medium text-gray-900">{user?.email || '—'}</dd>
-          </div>
-          <div className="min-w-0">
-            <dt className="text-xs text-gray-500">Role</dt>
-            <dd className="mt-0.5 text-sm font-medium text-gray-900">{ROLE_LABELS[user?.role] || user?.role || '—'}</dd>
-          </div>
-        </dl>
-      </Panel>
 
       {/* Notifications */}
       <Panel
