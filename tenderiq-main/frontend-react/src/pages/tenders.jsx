@@ -256,7 +256,14 @@ function TendersPageContent() {
   const [searchUnderstood, setSearchUnderstood] = useState(null);
   // With a search: how many results are still open (they are listed first)
   const [openTotal, setOpenTotal] = useState(null);
-  const [density, setDensity] = useState('compact');
+  // Row spacing: Relaxed by default; a person's own choice is remembered in this browser
+  const [density, setDensityState] = useState(() => {
+    try { return localStorage.getItem('tenderiq_density') || 'relaxed'; } catch { return 'relaxed'; }
+  });
+  const setDensity = (d) => {
+    setDensityState(d);
+    try { localStorage.setItem('tenderiq_density', d); } catch { /* private mode */ }
+  };
   const [filters, setFilters] = useState({
     search: searchParams.get('search') || '',
     status: searchParams.get('status') || '',
@@ -1317,7 +1324,7 @@ function TendersPageContent() {
                     </th>
                     <th
                       onClick={() => handleSort('title')}
-                      className="w-[25%] cursor-pointer px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 hover:text-gray-700"
+                      className="w-[22%] cursor-pointer px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 hover:text-gray-700"
                     >
                       <span className="inline-flex items-center gap-1">
                         Tender Title
@@ -1330,7 +1337,7 @@ function TendersPageContent() {
                     >
                       Sector
                     </th>
-                    <th className="w-[11%] px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                    <th className="w-[16%] px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
                       Region
                     </th>
                     <th
@@ -1351,7 +1358,7 @@ function TendersPageContent() {
                     >
                       Estimated Value
                     </th>
-                    <th className="w-[11%] px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                    <th className="w-[9%] px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
                       Internal Notes
                     </th>
                     <th className="w-[8%] px-4 py-3 text-center text-[11px] font-semibold uppercase tracking-wider text-gray-500">
@@ -1447,10 +1454,19 @@ function TendersPageContent() {
                             const country = tender.country;
                             if (!country) return <span className="text-gray-300">-</span>;
                             const opt = COUNTRY_OPTIONS.find((c) => c.value === country);
+                            // City on one line, country under it — never cut off ("Visakhapatnam, Ind…"
+                            // used to hide the country). A city that already names the country isn't repeated.
+                            const rawCity = String(tender.city || '').trim();
+                            const city = rawCity && rawCity.toLowerCase() !== country.toLowerCase()
+                              ? rawCity.replace(new RegExp(`,?\\s*${country.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), '')
+                              : '';
                             return (
-                              <span className="inline-flex items-center gap-1.5 text-sm text-gray-700">
-                                <span aria-hidden>{opt?.flag || '📍'}</span>
-                                <span className="truncate">{tender.city ? `${tender.city}, ` : ''}{country}</span>
+                              <span className="flex min-w-0 items-start gap-1.5 text-sm" title={city ? `${city}, ${country}` : country}>
+                                <span aria-hidden className="leading-5">{opt?.flag || '📍'}</span>
+                                <span className="min-w-0">
+                                  {city && <span className="block font-medium leading-5 text-gray-800">{city}</span>}
+                                  <span className={city ? 'block text-xs leading-4 text-gray-500' : 'block leading-5 text-gray-700'}>{country}</span>
+                                </span>
                               </span>
                             );
                           })()}
