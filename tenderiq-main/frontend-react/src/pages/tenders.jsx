@@ -18,6 +18,12 @@ import {
   Plus,
   Globe,
   Search,
+  Clock,
+  Building2,
+  MapPin,
+  ArrowRight,
+  LayoutList,
+  LayoutGrid,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -201,6 +207,125 @@ const FocusLabel = ({ dredging = false }) => (dredging ? (
 /** Deadline already passed? (No deadline = not shown as closed.) */
 const isClosedTender = (t) => !!t.submission_deadline && new Date(t.submission_deadline).getTime() < Date.now();
 
+/*
+ * Tenders list, card view: one tender per card — number, sector / status / reference chips, the place
+ * on the right; the title; closing date with days left (orange when 3 days or less) and the value;
+ * the buyer; the source; View tender, shortlist and download. Only fields the list already has.
+ */
+const DAY_MS = 24 * 60 * 60 * 1000;
+function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
+  const cats = (tender.categories || [tender.category]).filter(Boolean).slice(0, 2);
+  const deadline = tender.submission_deadline ? new Date(tender.submission_deadline) : null;
+  const closed = isClosedTender(tender);
+  const daysLeft = deadline && !closed ? Math.ceil((deadline.getTime() - Date.now()) / DAY_MS) : null;
+  const soon = daysLeft != null && daysLeft <= 3;
+  const country = tender.country;
+  const city = tender.city && country && tender.city.toLowerCase() !== country.toLowerCase() ? tender.city : '';
+  const place = [city, country].filter(Boolean).join(', ') || tender.location;
+  const statusText = tender.is_live ? 'Live' : getStatusLabel(tender.internal_status || tender.status);
+  const statusCls = tender.is_live ? 'border-gray-200 text-gray-600' : getStatusColor(tender.internal_status || tender.status);
+  return (
+    <li className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-5">
+        <div className="flex min-w-0 flex-1 gap-3">
+          <span className="w-7 flex-shrink-0 pt-0.5 text-base font-bold text-gray-900">{number}.</span>
+          <div className="min-w-0 flex-1">
+            {/* chips: sector(s), status, reference, focus */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {cats.map((c) => (
+                <span key={c} className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-700">{c}</span>
+              ))}
+              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusCls}`}>{statusText}</span>
+              {tender.reference_number && (
+                <span className="max-w-[16rem] truncate rounded-full bg-gray-100 px-2.5 py-0.5 font-mono text-xs text-gray-600" title={tender.reference_number}>
+                  #{tender.reference_number}
+                </span>
+              )}
+              {tender.priority_level >= 3 && <FocusLabel dredging={tender.priority_level >= 5} />}
+            </div>
+            {/* title */}
+            <button type="button" onClick={() => onOpen(tender.id)} className="mt-2 block text-left text-[15px] font-semibold leading-snug text-gray-900 hover:text-brand-700">
+              <span className="line-clamp-2">{tender.title}</span>
+            </button>
+            {/* closing date and value */}
+            <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+              {deadline && (
+                <span className={`inline-flex items-center gap-1.5 font-semibold ${closed ? 'text-gray-500' : soon ? 'text-orange-600' : 'text-gray-700'}`}>
+                  <Clock className="h-4 w-4" />
+                  {closed
+                    ? `Closed ${formatDate(tender.submission_deadline, 'MMM dd, yyyy')}`
+                    : `Closes ${formatDate(tender.submission_deadline, 'MMM dd, yyyy')} · ${daysLeft <= 0 ? 'today' : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}`}
+                </span>
+              )}
+              {tender.estimated_value ? (
+                <span className="font-semibold text-gray-700">
+                  {formatCurrency(tender.estimated_value, tender.currency || tender.estimated_cost_currency || 'INR', tender.country)}
+                </span>
+              ) : null}
+            </div>
+            {/* buyer */}
+            {tender.organization && (
+              <p className="mt-2 flex items-start gap-1.5 text-sm text-gray-600">
+                <Building2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-gray-400" />
+                <span className="line-clamp-1">{tender.organization}</span>
+              </p>
+            )}
+            {/* source */}
+            {(tender.source_name || tender.also_on?.length > 0) && (
+              <p className="mt-1.5 flex items-start gap-1.5 text-sm text-gray-700">
+                <Globe className="mt-0.5 h-4 w-4 flex-shrink-0 text-gray-400" />
+                <span className="min-w-0">
+                  {tender.source_name && <span className="font-medium">{tender.source_name}</span>}
+                  {tender.also_on?.length > 0 && (
+                    <span className="text-xs text-gray-500"> · also on {tender.also_on.map((a) => a.source_name).join(', ')}</span>
+                  )}
+                </span>
+              </p>
+            )}
+          </div>
+        </div>
+        {/* right: place, View tender, actions */}
+        <div className="flex flex-shrink-0 flex-wrap items-center gap-2 pl-10 sm:flex-col sm:flex-nowrap sm:items-end sm:pl-0">
+          {place && (
+            <span className="inline-flex max-w-[14rem] items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700" title={place}>
+              <MapPin className="h-3.5 w-3.5 flex-shrink-0 text-gray-500" />
+              <span className="truncate">{place}</span>
+            </span>
+          )}
+          <div className="flex w-full items-center gap-1.5 sm:w-auto sm:flex-col sm:items-end sm:gap-2">
+            <button
+              type="button"
+              onClick={() => onOpen(tender.id)}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-900"
+            >
+              View tender <ArrowRight className="h-4 w-4" />
+            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => onShortlist(tender.id, e)}
+                title={tender.internal_status === 'interested' ? 'Remove from shortlist' : 'Shortlist tender'}
+                className={`${tender.is_live || !canEdit ? 'hidden ' : ''}rounded-lg p-1.5 transition-colors ${tender.internal_status === 'interested' ? 'text-amber-500 hover:bg-amber-50' : 'text-gray-400 hover:bg-amber-50 hover:text-amber-500'}`}
+              >
+                <Star className="h-4 w-4" fill={tender.internal_status === 'interested' ? 'currentColor' : 'none'} />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); if (tender.source_url) window.open(tender.source_url, '_blank'); }}
+                disabled={!tender.source_url}
+                title="Download / open source"
+                className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-blue-50 hover:text-blue-600 disabled:opacity-40"
+              >
+                <Download className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 function TendersPageContent() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -260,6 +385,14 @@ function TendersPageContent() {
   const [density, setDensityState] = useState(() => {
     try { return localStorage.getItem('tenderiq_density') || 'relaxed'; } catch { return 'relaxed'; }
   });
+  // List layout: Table or Cards (preview of the card layout; remembered in this browser)
+  const [layout, setLayoutState] = useState(() => {
+    try { return localStorage.getItem('tenderiq_layout') || 'table'; } catch { return 'table'; }
+  });
+  const setLayout = (l) => {
+    setLayoutState(l);
+    try { localStorage.setItem('tenderiq_layout', l); } catch { /* private mode */ }
+  };
   const setDensity = (d) => {
     setDensityState(d);
     try { localStorage.setItem('tenderiq_density', d); } catch { /* private mode */ }
@@ -694,6 +827,23 @@ function TendersPageContent() {
               </span>
             )}
           </button>
+
+          {/* Layout: Table or Cards */}
+          <div className="flex items-center rounded-lg border border-gray-200 bg-white p-0.5 text-sm" role="group" aria-label="List layout">
+            {[['table', 'Table', LayoutList], ['cards', 'Cards', LayoutGrid]].map(([key, label, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setLayout(key)}
+                aria-pressed={layout === key}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
+                  layout === key ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
+                }`}
+              >
+                <Icon className="h-4 w-4" /> {label}
+              </button>
+            ))}
+          </div>
 
           {/* Density toggle */}
           <div className="hidden sm:flex items-center rounded-lg border border-gray-200 bg-white p-0.5 text-sm">
@@ -1315,6 +1465,25 @@ function TendersPageContent() {
         ) : (
           <>
             {/* Desktop only: table (lg and up) */}
+            {layout === 'cards' ? (
+              <ul className="space-y-3 bg-gray-50/60 p-3 sm:p-4">
+                {tenders.map((tender, idx) => (
+                  <React.Fragment key={tender.id}>
+                    {idx === firstClosedIdx && (
+                      <li className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">{closedDividerText}</li>
+                    )}
+                    <TenderCard
+                      tender={tender}
+                      number={(filters.page - 1) * filters.page_size + idx + 1}
+                      onOpen={(id) => openTender(id)}
+                      onShortlist={handleShortlist}
+                      canEdit={canEdit}
+                    />
+                  </React.Fragment>
+                ))}
+              </ul>
+            ) : (
+            <>
             <div className="hidden xl:block overflow-x-auto">
               <table className="w-full table-fixed">
                 <thead>
@@ -1656,6 +1825,9 @@ function TendersPageContent() {
                 );
               })}
             </ul>
+
+            </>
+            )}
 
             {/* Load-more affordance + pagination */}
             {filters.page < totalPages && (
