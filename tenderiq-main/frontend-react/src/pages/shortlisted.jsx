@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import api from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
+import { ShortlistSkeleton } from '@/components/ui/skeleton';
 
 /* Shortlisted tenders: everything starred on the Tenders list or the tender
    page (status "interested"). Classic style — navy/grey, no status colours. */
@@ -117,9 +118,7 @@ export default function ShortlistedPage() {
 
       <section className="rounded-xl border border-gray-200 bg-white">
         {loading && !items.length ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="h-6 w-6 animate-spin text-brand-700" />
-          </div>
+          <ShortlistSkeleton />
         ) : error ? (
           <div className="px-5 py-16 text-center">
             <p className="text-sm text-gray-600">{error}</p>

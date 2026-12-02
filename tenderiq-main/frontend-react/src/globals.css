@@ -96,3 +96,21 @@ button:not(:disabled):is(
 ):hover :is(svg, span:not([class*="bg-"])) {
   color: #ffffff;
 }
+
+/*
+ * Skeleton loading (components/ui/skeleton.jsx): grey placeholder shapes with a soft shimmer while
+ * data loads. No shimmer for people who turned on "reduce motion".
+ */
+.skeleton {
+  background-color: #eceef2;
+  background-image: linear-gradient(90deg, #eceef2 0%, #f6f7f9 40%, #eceef2 80%);
+  background-size: 200% 100%;
+  animation: tiq-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes tiq-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; background-image: none; }
+}

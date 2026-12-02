@@ -37,6 +37,7 @@ import { RefreshAllButton } from '@/components/ui/refresh-all-button';
 import { LiveStatus } from '@/components/ui/live-status';
 import TitleHoverCard from '@/components/tender/title-hover-card';
 import { RowsPerPage } from '@/components/ui/rows-per-page';
+import { TenderListSkeleton } from '@/components/ui/skeleton';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 
 const STATUS_OPTIONS = [
@@ -1442,9 +1443,7 @@ function TendersPageContent() {
       {/* Data table */}
       <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
         {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-          </div>
+          <TenderListSkeleton layout={layout} rows={Math.min(filters.page_size || 20, 8)} />
         ) : error ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <AlertTriangle className="mb-3 h-10 w-10 text-red-500" />

@@ -23,6 +23,7 @@ import { formatCurrency, formatDate, getStatusLabel } from '@/lib/utils';
 import { useLiveTenders } from '@/hooks/useLiveTenders';
 import { LiveStatus } from '@/components/ui/live-status';
 import useAuth from '@/hooks/useAuth';
+import { DashboardSkeleton } from '@/components/ui/skeleton';
 
 /* Classic & simple: white cards, navy text, grey details. No status colours —
    urgency is shown with words ("Today", "2 days left") and weight, not red. */
@@ -159,14 +160,8 @@ export default function DashboardPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-7 w-7 animate-spin text-brand-700" />
-          <p className="text-sm text-gray-500">Loading dashboard…</p>
-        </div>
-      </div>
-    );
+    // skeleton in the dashboard's own layout while it loads
+    return <DashboardSkeleton />;
   }
 
   if (error) {

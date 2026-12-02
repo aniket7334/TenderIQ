@@ -33,6 +33,7 @@ import api from '@/lib/api';
 import DocumentsPanel, { WhereToApply } from '@/components/tender/documents-panel';
 import HowToApply from '@/components/tender/how-to-apply';
 import TenderTimeline from '@/components/tender/tender-timeline';
+import { TenderDetailSkeleton } from '@/components/ui/skeleton';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
 
@@ -363,11 +364,8 @@ export default function TenderDetailPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-      </div>
-    );
+    // skeleton in the page's own layout while the tender loads
+    return <TenderDetailSkeleton />;
   }
 
   if (error || !tender) {
