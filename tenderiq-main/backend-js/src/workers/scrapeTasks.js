@@ -350,7 +350,10 @@ function scrapeAllSources(opts = {}) {
             'SELECT * FROM tender_sources WHERE is_active = 1 ORDER BY priority DESC'
         );
         const live = require('../sources');
-        const liveIds = LIVE_REFRESH.filter((id) => live.isActive(id));
+        // Live regions only when a person presses Refresh (quick / withLive). The hourly scheduled run
+        // leaves them to their own timers: reloading all of them at :00 on top of their timers and the
+        // stored sources pushed the live server past its 512 MB (2 Dec 2026: restarts every ~20 min).
+        const liveIds = opts.quick || opts.withLive ? LIVE_REFRESH.filter((id) => live.isActive(id)) : [];
         allRun = {
             running: true, startedAt: new Date(), finishedAt: null, quick: !!opts.quick,
             total: sources.length + liveIds.length, done: 0, current: null, failed: [],
@@ -414,7 +417,8 @@ function scrapeAllSources(opts = {}) {
                 }
             }
         };
-        await Promise.all(Array.from({ length: Math.min(8, hosts.length || 1) }, worker));
+        // 8 portals at a time locally; 4 on the live server (Render, 512 MB) so a run stays small
+        await Promise.all(Array.from({ length: Math.min(process.env.RENDER ? 4 : 8, hosts.length || 1) }, worker));
         // live regions: wait for them, up to 90 s after the run started
         const left = LIVE_WAIT_MS - (Date.now() - run.startedAt.getTime());
         if (left > 0) await Promise.race([Promise.all(liveJobs), new Promise((r) => setTimeout(r, left))]);

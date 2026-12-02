@@ -63,10 +63,22 @@ async function init() {
     }
     for (const s of SOURCES) {
         s.module.setSyncMinutes(minutesFor(s.id));
-        if (isActive(s.id)) s.module.warmUp();
-        else console.log(`[Live sources] ${s.id} is deactivated (Admin → Sources)`);
+        if (!isActive(s.id)) { console.log(`[Live sources] ${s.id} is deactivated (Admin → Sources)`); continue; }
+        // On the live server (Render, 512 MB) the regions start one after another instead of all at
+        // once — after a restart they all loaded together, which could crash the server again. Their
+        // hourly timers start then too, so they stay apart afterwards. Locally they start at once.
+        const delay = process.env.RENDER ? (START_OFFSET_MIN[s.id] || 0) * 60 * 1000 : 0;
+        if (delay) {
+            console.log(`[Live sources] ${s.id} starts in ${START_OFFSET_MIN[s.id]} min`);
+            setTimeout(() => { if (isActive(s.id)) s.module.warmUp(); }, delay);
+        }
+        else s.module.warmUp();
     }
 }
+
+// Minutes after a server start at which each live region starts loading on Render: small ones first,
+// the heavy ones (Europe's national portals ~300 MB while loading, Brazil ~280 MB) last and apart.
+const START_OFFSET_MIN = { fts: 0, worldbank: 1, ted: 2, mideast: 4, southeastasia: 7, northamerica: 10, eunational: 14, southamerica: 22 };
 
 /** Edit from Admin → Sources: { is_active, sync_minutes }. */
 async function updateSource(id, patch) {

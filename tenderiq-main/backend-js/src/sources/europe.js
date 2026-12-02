@@ -1605,8 +1605,11 @@ function warmUp() {
 }
 function stopSync() { if (timer) clearInterval(timer); timer = null; }
 function setSyncMinutes(minutes) {
+    // Default every hour; on the live server (Render, 512 MB) every 3 hours — reading the national
+    // portals peaks at ~300 MB and their lists change slowly. Admin → Sources can set 30–360 minutes.
     const m = Number(minutes) || 60;
-    SYNC_MS = Math.min(180, Math.max(30, m < 30 ? 60 : m)) * 60 * 1000;
+    const def = process.env.RENDER ? 180 : 60;
+    SYNC_MS = Math.min(360, Math.max(30, m < 30 ? def : m)) * 60 * 1000;
     if (timer) { stopSync(); warmUp(); }
 }
 

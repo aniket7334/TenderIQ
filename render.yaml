@@ -15,6 +15,10 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # Give memory back to the system after a spike (glibc keeps one memory arena per thread
+      # otherwise, so the server's memory stays high after a big portal list is read). 512 MB plan.
+      - key: MALLOC_ARENA_MAX
+        value: "2"
       - key: NODE_ENV
         value: production
       # TiDB Cloud connection string: mysql://USER:PASSWORD@HOST:4000/tenderiq?ssl=true
