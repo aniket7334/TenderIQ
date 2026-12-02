@@ -361,7 +361,8 @@ export default function AppLayout({ children }) {
             <div className="relative">
               <button
                 onClick={() => setUserDropdownOpen(!userDropdownOpen)}
-                className="flex items-center gap-3 rounded-xl p-1 pl-2 hover:bg-gray-50"
+                // no hover effect on the profile button (2 Dec 2026); keyboard focus still shows a ring
+                className="flex items-center gap-3 rounded-xl p-1 pl-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
               >
                 <div className="hidden text-right leading-tight sm:block">
                   <p className="text-sm font-semibold text-gray-900">
