@@ -344,7 +344,7 @@ export default function DashboardPage() {
               const status = tender.internal_status || tender.status;
               const days = tender.submission_deadline ? daysUntil(tender.submission_deadline) : null;
               const value = tender.estimated_value
-                ? formatCurrency(tender.estimated_value, tender.currency || tender.estimated_cost_currency || 'INR')
+                ? formatCurrency(tender.estimated_value, tender.currency || tender.estimated_cost_currency || 'INR', tender.country)
                 : null;
               return (
                 <li key={tender.id}>

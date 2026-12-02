@@ -146,7 +146,7 @@ export default function ShortlistedPage() {
               const deadline = t.submission_deadline || t.submission_end_date;
               const days = deadline ? daysUntil(deadline) : null;
               const value = t.estimated_value
-                ? formatCurrency(t.estimated_value, t.currency || t.estimated_cost_currency || 'INR')
+                ? formatCurrency(t.estimated_value, t.currency || t.estimated_cost_currency || 'INR', t.country)
                 : null;
               return (
                 <li key={t.id} className="flex items-center gap-3 px-5 py-4 transition-colors hover:bg-gray-50">

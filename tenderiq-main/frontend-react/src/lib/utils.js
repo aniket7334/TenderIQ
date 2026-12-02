@@ -64,19 +64,32 @@ const TO_USD = {
 };
 
 /**
- * Format a tender value as US Dollars.
- * Source `currency` defaults to INR (most local tenders); rates above
- * convert other currencies to USD.
+ * Format a tender value.
+ * - Indian tenders — amount in rupees (INR), or the tender is in India — in rupees with Indian
+ *   grouping: ₹25,90,000. (An Indian tender priced in another currency is converted to rupees.)
+ * - Tenders outside India — converted to US dollars with the rates above: $31,208.
+ * Source `currency` defaults to INR (most local tenders). `country` is the tender's country,
+ * when the caller has it.
  */
-export function formatCurrency(amount, currency = 'INR') {
-  const rate = TO_USD[currency?.toUpperCase?.()] ?? TO_USD.INR;
-  const usd = amount * rate;
+export function formatCurrency(amount, currency = 'INR', country = null) {
+  const cur = String(currency || 'INR').toUpperCase();
+  const rate = TO_USD[cur] ?? TO_USD.INR;
+  const indian = cur === 'INR' || /^india$/i.test(String(country || '').trim());
+  if (indian) {
+    const inr = cur === 'INR' ? amount : (amount * rate) / TO_USD.INR;
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(inr);
+  }
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  }).format(usd);
+  }).format(amount * rate);
 }
 
 export function formatDate(

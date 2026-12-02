@@ -11,13 +11,21 @@ const statusVariant = {
   draft: { label: 'Draft', variant: 'default' },
 };
 
-// Convert source currency → USD before formatting.
+// Short values for the dashboard box: Indian tenders in rupees (lakh / crore: ₹25.9 L, ₹1.2 Cr),
+// tenders outside India converted to US dollars ($25K, $1.2M) — same rule as lib/utils formatCurrency.
 const TO_USD = {
   USD: 1, INR: 1 / 83, GBP: 1.27, EUR: 1.08, CAD: 0.73, AUD: 0.66,
   SAR: 0.27, AED: 0.27, QAR: 0.27, OMR: 2.6, KWD: 3.25, BHD: 2.65,
 };
-const formatCurrency = (value, currency = 'INR') => {
-  const rate = TO_USD[currency?.toUpperCase?.()] ?? TO_USD.INR;
+const formatCurrency = (value, currency = 'INR', country = null) => {
+  const cur = String(currency || 'INR').toUpperCase();
+  const rate = TO_USD[cur] ?? TO_USD.INR;
+  if (cur === 'INR' || /^india$/i.test(String(country || '').trim())) {
+    const inr = cur === 'INR' ? value : (value * rate) / TO_USD.INR;
+    if (inr >= 1e7) return `₹${(inr / 1e7).toFixed(1)} Cr`;
+    if (inr >= 1e5) return `₹${(inr / 1e5).toFixed(1)} L`;
+    return `₹${Math.round(inr).toLocaleString('en-IN')}`;
+  }
   const usd = value * rate;
   if (usd >= 1_000_000) return `$${(usd / 1_000_000).toFixed(1)}M`;
   if (usd >= 1_000) return `$${(usd / 1_000).toFixed(0)}K`;
@@ -75,7 +83,7 @@ const RecentTenders = ({ tenders, className }) => {
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right text-gray-700">
                     {tender.estimatedValue
-                      ? formatCurrency(tender.estimatedValue, tender.currency || tender.estimatedCostCurrency || 'INR')
+                      ? formatCurrency(tender.estimatedValue, tender.currency || tender.estimatedCostCurrency || 'INR', tender.country)
                       : '\u2014'}
                   </td>
                 </tr>

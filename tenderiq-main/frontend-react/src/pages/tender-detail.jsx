@@ -181,9 +181,9 @@ export default function TenderDetailPage() {
       `Priority: ${tender.priority || '-'}`,
       ``,
       `--- Financial Details ---`,
-      `Estimated Value: ${tender.estimated_value ? formatCurrency(tender.estimated_value, tender.currency || 'INR') : '-'}`,
-      `EMD Amount: ${tender.emd_amount ? formatCurrency(tender.emd_amount, tender.currency || 'INR') : '-'}`,
-      `Tender Fee: ${tender.tender_fee ? formatCurrency(tender.tender_fee, tender.currency || 'INR') : '-'}`,
+      `Estimated Value: ${tender.estimated_value ? formatCurrency(tender.estimated_value, tender.currency || 'INR', tender.country) : '-'}`,
+      `EMD Amount: ${tender.emd_amount ? formatCurrency(tender.emd_amount, tender.currency || 'INR', tender.country) : '-'}`,
+      `Tender Fee: ${tender.tender_fee ? formatCurrency(tender.tender_fee, tender.currency || 'INR', tender.country) : '-'}`,
       `Currency: ${tender.currency || 'INR'}`,
       ``,
       `--- Dates ---`,
@@ -448,8 +448,8 @@ export default function TenderDetailPage() {
     // City, state, country — each once ("Mumbai, Maharashtra, India")
     { label: 'Location', value: [...new Map([tender.city, tender.state, tender.location, tender.country].filter(Boolean).map((v) => [String(v).trim().toLowerCase(), String(v).trim()])).values()].join(', ') || null, icon: MapPin },
     { label: 'Estimated Cost', value: '__EDITABLE_COST__', icon: IndianRupee },
-    { label: 'EMD Amount', value: tender.emd_amount ? formatCurrency(tender.emd_amount, tender.currency || 'INR') : null },
-    { label: 'Tender Fee', value: tender.tender_fee ? formatCurrency(tender.tender_fee, tender.currency || 'INR') : null },
+    { label: 'EMD Amount', value: tender.emd_amount ? formatCurrency(tender.emd_amount, tender.currency || 'INR', tender.country) : null },
+    { label: 'Tender Fee', value: tender.tender_fee ? formatCurrency(tender.tender_fee, tender.currency || 'INR', tender.country) : null },
     { label: 'Currency', value: tender.currency },
     { label: 'Published Date', value: formatDate(tender.published_date), icon: Calendar },
     { label: 'Submission Deadline', value: formatDate(tender.submission_deadline), icon: Clock },
@@ -692,7 +692,7 @@ export default function TenderDetailPage() {
                             onClick={() => { setEditingCost(true); setCostInput(tender?.estimated_value?.toString() || ''); }}
                             className="cursor-pointer hover:text-blue-600 group inline-flex items-center gap-1"
                           >
-                            {tender?.estimated_value ? formatCurrency(tender.estimated_value, tender?.currency || 'INR') : <span className="text-gray-300">-</span>}
+                            {tender?.estimated_value ? formatCurrency(tender.estimated_value, tender?.currency || 'INR', tender?.country) : <span className="text-gray-300">-</span>}
                             <span className="text-xs text-gray-300 group-hover:text-blue-400">✎</span>
                           </span>
                         )

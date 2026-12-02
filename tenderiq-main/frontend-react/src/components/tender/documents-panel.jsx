@@ -19,8 +19,8 @@ import { Button } from '@/components/ui/button';
 import { formatDate } from '@/lib/utils';
 
 // Bid terms are shown exactly as in the bid document, in rupees (Indian digit
-// grouping). The app's formatCurrency converts to USD, which would be wrong
-// for amounts like the EMD that must be paid in INR.
+// grouping), always — even for a tender outside India, whose formatCurrency value is in USD;
+// the EMD and fee in the bid document are paid in INR.
 const inr = (n) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(n);
 

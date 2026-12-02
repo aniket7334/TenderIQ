@@ -1470,7 +1470,7 @@ function TendersPageContent() {
                         </td>
                         <td className={`px-4 ${rowPad} text-right font-mono text-sm text-gray-900`}>
                           {tender.estimated_value
-                            ? formatCurrency(tender.estimated_value, tender.currency || tender.estimated_cost_currency || 'INR')
+                            ? formatCurrency(tender.estimated_value, tender.currency || tender.estimated_cost_currency || 'INR', tender.country)
                             : <span className="text-gray-300">-</span>}
                         </td>
                         <td className={`px-4 ${rowPad}`}>
@@ -1577,7 +1577,7 @@ function TendersPageContent() {
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
                       {tender.priority_level >= 3 && <FocusLabel dredging={tender.priority_level >= 5} />}
                       {tender.estimated_value && (
-                        <span className="font-medium text-gray-700">{formatCurrency(tender.estimated_value, tender.currency || tender.estimated_cost_currency || 'INR')}</span>
+                        <span className="font-medium text-gray-700">{formatCurrency(tender.estimated_value, tender.currency || tender.estimated_cost_currency || 'INR', tender.country)}</span>
                       )}
                       {isClosedTender(tender) ? (
                         <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
