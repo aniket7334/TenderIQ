@@ -14,6 +14,7 @@ import TenderNoteDetailPage from './pages/tender-note-detail';
 import AlertsPage from './pages/alerts';
 import ShortlistedPage from './pages/shortlisted';
 import SettingsPage from './pages/settings';
+import SupportPage from './pages/support';
 import AdminSourcesPage from './pages/admin/sources';
 import AdminKeywordsPage from './pages/admin/keywords';
 import AdminUsersPage from './pages/admin/users';
@@ -86,6 +87,7 @@ export default function App() {
         <Route path="/tender-notes" element={<TenderNotesPage />} />
         <Route path="/tender-notes/:id" element={<TenderNoteDetailPage />} />
         <Route path="/alerts" element={<AlertsPage />} />
+        <Route path="/support" element={<SupportPage />} />
         <Route path="/admin" element={<AdminGuard />}>
           <Route index element={<Navigate to="/admin/sources" replace />} />
           <Route path="sources" element={<AdminSourcesPage />} />

@@ -236,17 +236,18 @@ export default function AppLayout({ children }) {
             </Link>
           </li>
           <li>
-            <button
-              type="button"
+            <Link
+              to="/support"
               className={clsx(
-                'flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium text-white/60 transition-colors hover:bg-white/5 hover:text-white',
+                'flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors',
+                isActive('/support') ? 'bg-white/10 text-white' : 'text-white/60 hover:bg-white/5 hover:text-white',
                 sidebarCollapsed && 'justify-center',
               )}
               title={sidebarCollapsed ? 'Support' : undefined}
             >
               <LifeBuoy className="h-5 w-5 flex-shrink-0" />
               {!sidebarCollapsed && <span>Support</span>}
-            </button>
+            </Link>
           </li>
         </ul>
       </div>
