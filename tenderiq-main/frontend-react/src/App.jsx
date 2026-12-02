@@ -5,6 +5,7 @@ import AppLayout from './components/layout/app-layout';
 import AdminLayout from './components/layout/admin-layout';
 import LoginPage from './pages/login';
 import RegisterPage from './pages/register';
+import ForgotPasswordPage from './pages/forgot-password';
 import DashboardPage from './pages/dashboard';
 import TendersPage from './pages/tenders';
 import TenderDetailPage from './pages/tender-detail';
@@ -74,6 +75,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />

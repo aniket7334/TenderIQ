@@ -153,7 +153,9 @@ export default function LoginPage() {
             <label htmlFor="login-password" className="text-sm font-medium text-gray-700">
               Password
             </label>
-            <span className="text-xs text-gray-400">Forgot it? Ask your admin to reset.</span>
+            <Link to="/forgot-password" className="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline">
+              Forgot password?
+            </Link>
           </div>
           <Input
             id="login-password"
