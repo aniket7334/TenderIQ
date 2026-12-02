@@ -4,6 +4,7 @@
 // no tender data. Open /api/portal-check after a deploy to see which portals the live server
 // can read through the relay.
 import axios from 'axios';
+import { agentFor } from './_extra-ca.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
@@ -36,6 +37,7 @@ export default async function handler(_req, res) {
       const r = await axios.get(url, {
         headers: { 'User-Agent': UA, Accept: 'text/html' },
         responseType: 'text', maxRedirects: 5, validateStatus: () => true, timeout: 25000,
+        httpsAgent: agentFor(new URL(url).hostname),
       });
       const body = String(r.data || '');
       const finalUrl = r.request?.res?.responseUrl || url;

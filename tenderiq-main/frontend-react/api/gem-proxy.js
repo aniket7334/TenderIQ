@@ -8,6 +8,7 @@
 // Vercel and Render) are served, and only the hosts below can be reached.
 
 import axios from 'axios';
+import { agentFor } from './_extra-ca.js';
 
 const ALLOWED_HOSTS = new Set([
   // GeM
@@ -59,6 +60,8 @@ export default async function handler(req, res) {
     const r = await axios.request({
       url: target.toString(),
       method,
+      // a site that leaves out its intermediate certificate (New Mangalore): checks stay on
+      httpsAgent: agentFor(target.hostname),
       headers: outHeaders,
       data: method === 'POST' && typeof body === 'string' ? body : undefined,
       responseType: 'arraybuffer',

@@ -8,6 +8,8 @@ const cors_1 = __importDefault(require("cors"));
 const config_1 = require("./src/config");
 // Live server (Singapore): Indian tender portals through the India relay in Mumbai — before any reader loads
 require("./src/scrapers/indiaRelay").install();
+// Missing intermediate certificates for a few Indian portals (New Mangalore) — checks stay on
+require("./src/scrapers/extraCa").install();
 const routes_1 = __importDefault(require("./src/routes"));
 const errorHandler_1 = require("./src/middleware/errorHandler");
 const scheduler_1 = require("./src/workers/scheduler");
