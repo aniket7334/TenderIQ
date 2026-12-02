@@ -30,8 +30,9 @@ const registerSchema = z
       .regex(/[A-Za-z]/, 'Include at least one letter')
       .regex(/[0-9]/, 'Include at least one number'),
     confirmPassword: z.string().min(1, 'Confirm your password'),
+    // zod 4: `error` replaces the old `errorMap` option
     acceptTerms: z.literal(true, {
-      errorMap: () => ({ message: 'Please accept the terms to continue' }),
+      error: 'Please accept the terms to continue',
     }),
   })
   .refine((d) => d.password === d.confirmPassword, {
