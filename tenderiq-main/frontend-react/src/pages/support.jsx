@@ -11,6 +11,7 @@ import {
   ChevronDown,
   CircleDollarSign,
   HelpCircle,
+  Inbox,
   Info,
   LifeBuoy,
   MessageSquare,
@@ -35,8 +36,19 @@ const TABS = [
   { key: 'help', label: 'Help guides', icon: BookOpen },
   { key: 'faq', label: 'FAQ', icon: HelpCircle },
   { key: 'contact', label: 'Contact admin', icon: MessageSquare },
+  { key: 'requests', label: 'Requests', icon: Inbox },
   { key: 'status', label: 'System status', icon: Activity },
 ];
+
+// Which tabs each role sees: admins answer requests and see System status (no Contact admin);
+// everyone else contacts the admin
+function tabsForRole(role) {
+  return TABS.filter((t) => {
+    if (t.key === 'contact') return role !== 'admin';
+    if (t.key === 'requests' || t.key === 'status') return role === 'admin';
+    return true;
+  });
+}
 
 const GUIDES = [
   {
@@ -274,6 +286,109 @@ function ContactTab() {
   );
 }
 
+/* Admin: requests sent from Contact admin by viewers, analysts and managers. Preview: example
+ * requests only — the real list comes once requests are saved on the server. */
+const EXAMPLE_REQUESTS = [
+  { id: 1, name: 'Example Viewer', role: 'viewer', category: 'Missing tender', message: 'A GeM bid for marine fenders published this morning is not in the Tenders list yet.', minsAgo: 25, status: 'open' },
+  { id: 2, name: 'Example Manager', role: 'manager', category: 'Wrong tender data', message: 'Closing date on a CPPP port dredging tender shows 5 Dec, the portal says 12 Dec.', minsAgo: 140, status: 'open' },
+  { id: 3, name: 'Example Viewer', role: 'viewer', category: 'Account or access', message: 'I need to shortlist tenders for my team. Can my role be changed?', minsAgo: 60 * 26, status: 'in_progress' },
+  { id: 4, name: 'Example Manager', role: 'manager', category: 'Feature request', message: 'Could we export the Shortlisted page to Excel?', minsAgo: 60 * 50, status: 'resolved' },
+];
+
+const REQUEST_STATUS = {
+  open: { label: 'Open', cls: 'bg-blue-50 text-blue-700 ring-blue-200' },
+  in_progress: { label: 'In progress', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
+  resolved: { label: 'Resolved', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+};
+
+const ROLE_BADGE = {
+  viewer: 'bg-gray-100 text-gray-700',
+  analyst: 'bg-emerald-50 text-emerald-700',
+  manager: 'bg-brand-50 text-brand-700',
+};
+
+function RequestsTab() {
+  const [items, setItems] = useState(EXAMPLE_REQUESTS);
+  const [filter, setFilter] = useState('open');
+  const setStatus = (id, status) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, status } : x)));
+
+  const counts = { all: items.length };
+  items.forEach((x) => { counts[x.status] = (counts[x.status] || 0) + 1; });
+  const shown = items.filter((x) => filter === 'all' || x.status === filter);
+  const filters = [['open', 'Open'], ['in_progress', 'In progress'], ['resolved', 'Resolved'], ['all', 'All']];
+
+  return (
+    <div className="space-y-4">
+      <PreviewNote>
+        <strong className="font-semibold">Preview:</strong> these are example requests. Real requests from viewers,
+        analysts and managers will appear here once Contact admin starts sending.
+      </PreviewNote>
+
+      <div className="flex flex-wrap gap-2">
+        {filters.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setFilter(key)}
+            className={clsx(
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors',
+              filter === key ? 'border-brand-900 bg-brand-900 text-white' : 'border-gray-300 bg-white text-gray-700 hover:border-brand-900',
+            )}
+          >
+            {label}
+            <span className={clsx('rounded-full px-1.5 text-xs', filter === key ? 'bg-white/20' : 'bg-gray-100 text-gray-500')}>
+              {counts[key] || 0}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-500">
+          <Inbox className="mx-auto mb-2 h-6 w-6 text-gray-400" />
+          No {filter === 'all' ? '' : REQUEST_STATUS[filter].label.toLowerCase()} requests.
+        </div>
+      ) : (
+        <ul className="space-y-3">
+          {shown.map((r) => {
+            const st = REQUEST_STATUS[r.status];
+            return (
+              <li key={r.id} className="rounded-xl border border-gray-200 bg-white p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gray-100 text-sm font-semibold text-gray-600">
+                      {r.name.split(' ').map((w) => w[0]).join('').slice(0, 2)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-900">
+                        {r.name}
+                        <span className={clsx('rounded-full px-2 py-0.5 text-[11px] font-medium capitalize', ROLE_BADGE[r.role])}>{r.role}</span>
+                      </p>
+                      <p className="text-xs text-gray-500">{r.category} · {timeAgo(new Date(Date.now() - r.minsAgo * 60000))}</p>
+                    </div>
+                  </div>
+                  <span className={clsx('rounded-full px-2.5 py-1 text-xs font-medium ring-1', st.cls)}>{st.label}</span>
+                </div>
+                <p className="mt-3 text-sm leading-relaxed text-gray-700">{r.message}</p>
+                {r.status !== 'resolved' && (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {r.status === 'open' && (
+                      <Button size="sm" variant="outline" onClick={() => setStatus(r.id, 'in_progress')}>Mark in progress</Button>
+                    )}
+                    <Button size="sm" onClick={() => setStatus(r.id, 'resolved')}>
+                      <CheckCircle2 className="h-4 w-4" /> Resolve
+                    </Button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function sourceState(s) {
   if (!s.is_active) return { label: 'Paused', icon: PauseCircle, cls: 'text-gray-500 bg-gray-100' };
   if (s.health?.failing) return { label: 'Not working', icon: XCircle, cls: 'text-red-700 bg-red-50' };
@@ -362,7 +477,10 @@ function StatusTab() {
 }
 
 export default function SupportPage() {
+  const role = useAuth((s) => s.user?.role);
+  const tabs = useMemo(() => tabsForRole(role), [role]);
   const [tab, setTab] = useState('help');
+  const current = tabs.some((t) => t.key === tab) ? tab : 'help';
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-16">
@@ -377,16 +495,16 @@ export default function SupportPage() {
       </div>
 
       <div className="flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-gray-50 p-1 no-scrollbar" role="tablist">
-        {TABS.map(({ key, label, icon: Icon }) => (
+        {tabs.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
             type="button"
             role="tab"
-            aria-selected={tab === key}
+            aria-selected={current === key}
             onClick={() => setTab(key)}
             className={clsx(
               'flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors sm:flex-1 sm:justify-center',
-              tab === key ? 'bg-white text-gray-900 shadow-sm ring-1 ring-gray-200' : 'text-gray-500 hover:text-gray-900',
+              current === key ? 'bg-white text-gray-900 shadow-sm ring-1 ring-gray-200' : 'text-gray-500 hover:text-gray-900',
             )}
           >
             <Icon className="h-4 w-4" /> {label}
@@ -394,10 +512,11 @@ export default function SupportPage() {
         ))}
       </div>
 
-      {tab === 'help' && <HelpTab />}
-      {tab === 'faq' && <FaqTab />}
-      {tab === 'contact' && <ContactTab />}
-      {tab === 'status' && <StatusTab />}
+      {current === 'help' && <HelpTab />}
+      {current === 'faq' && <FaqTab />}
+      {current === 'contact' && <ContactTab />}
+      {current === 'requests' && <RequestsTab />}
+      {current === 'status' && <StatusTab />}
     </div>
   );
 }
