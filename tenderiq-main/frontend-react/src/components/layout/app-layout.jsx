@@ -282,7 +282,10 @@ export default function AppLayout({ children }) {
       {/* Main area */}
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Header */}
-        <header className="flex h-16 items-center gap-2 border-b border-gray-200 bg-white/95 px-3 backdrop-blur sm:h-[72px] sm:gap-4 sm:px-4 lg:px-8">
+        {/* relative z-30: the header (and its account menu) stays above the page — its backdrop-blur
+            makes it its own layer, and pinned table columns (Sources → Actions) were drawn over the menu.
+            Still below the phone sidebar and its overlay (z-40 / z-50). */}
+        <header className="relative z-30 flex h-16 items-center gap-2 border-b border-gray-200 bg-white/95 px-3 backdrop-blur sm:h-[72px] sm:gap-4 sm:px-4 lg:px-8">
           <button
             onClick={() => setMobileSidebarOpen(true)}
             className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 lg:hidden"
