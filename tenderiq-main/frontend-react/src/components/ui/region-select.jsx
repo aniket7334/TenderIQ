@@ -9,9 +9,18 @@ import { Check, ChevronDown, Globe2, Landmark, Search, X } from 'lucide-react';
  *
  * groups: [{ label, options: [{ value, label, flag?, icon?: 'globe' | 'bank', count?, note? }] }]
  *   count: a number (shown as 1,234) or text such as "loading…"; 0 shows dimmed.
+ *   Icon: a lucide icon component, used instead of a flag (the Sector filter uses this).
+ * Props: searchPlaceholder, countStyle ('badge' or 'paren'), solidSelected (chosen row filled blue).
  */
 
-export function Flag({ flag, icon, className }) {
+export function Flag({ flag, icon, Icon: OptIcon, className, onSolid }) {
+  if (OptIcon) {
+    return (
+      <span aria-hidden className={clsx('grid h-5 w-6 shrink-0 place-items-center', onSolid ? 'text-white' : 'text-brand-500', className)}>
+        <OptIcon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+      </span>
+    );
+  }
   if (flag) {
     return (
       <span aria-hidden className={clsx('inline-flex w-6 shrink-0 justify-center text-[18px] leading-none', className)} style={{ fontFamily: '"Noto Color Emoji", "Segoe UI Emoji", sans-serif' }}>
@@ -29,7 +38,16 @@ export function Flag({ flag, icon, className }) {
 
 const fmt = (c) => (typeof c === 'number' ? c.toLocaleString() : c);
 
-export default function RegionSelect({ value, onChange, groups, allOption, placeholder = 'All Regions' }) {
+export default function RegionSelect({
+  value,
+  onChange,
+  groups,
+  allOption,
+  placeholder = 'All Regions',
+  searchPlaceholder = 'Search countries…',
+  countStyle = 'badge',
+  solidSelected = false,
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [hi, setHi] = useState(0);
@@ -82,6 +100,7 @@ export default function RegionSelect({ value, onChange, groups, allOption, place
     const i = idx;
     const isSel = o.value === value;
     const zero = o.count === 0;
+    const solid = solidSelected && isSel;
     return (
       <li key={`${o.value}-${i}`}>
         <button
@@ -91,18 +110,20 @@ export default function RegionSelect({ value, onChange, groups, allOption, place
           onClick={() => choose(o)}
           className={clsx(
             'region-opt flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm',
-            i === hi ? 'bg-brand-50 text-brand-700' : 'text-gray-700',
-            zero && i !== hi && 'text-gray-400',
+            solid ? 'bg-brand-500 bg-brand-gradient text-white shadow-sm shadow-brand-500/30' : i === hi ? 'bg-brand-50 text-brand-700' : 'text-gray-700',
+            zero && i !== hi && !solid && 'text-gray-400',
           )}
         >
-          <Flag flag={o.flag} icon={o.icon} />
+          <Flag flag={o.flag} icon={o.icon} Icon={o.Icon} onSolid={solid} />
           <span className={clsx('min-w-0 flex-1 truncate', isSel && 'font-semibold')}>{o.label}</span>
-          {o.count != null && (
+          {o.count != null && (countStyle === 'paren' ? (
+            <span className={clsx('shrink-0 text-xs tabular-nums', solid ? 'text-white/85' : 'text-gray-500')}>({fmt(o.count)})</span>
+          ) : (
             <span className={clsx('shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums', zero ? 'text-gray-400' : 'bg-gray-100 text-gray-600')}>
               {fmt(o.count)}
             </span>
-          )}
-          {isSel && <Check className="h-4 w-4 shrink-0 text-brand-600" />}
+          ))}
+          {isSel && <Check className={clsx('h-4 w-4 shrink-0', solid ? 'text-white' : 'text-brand-600')} />}
         </button>
       </li>
     );
@@ -120,7 +141,7 @@ export default function RegionSelect({ value, onChange, groups, allOption, place
           open ? 'border-brand-400 ring-2 ring-brand-100' : 'border-gray-200',
         )}
       >
-        <Flag flag={selected?.flag} icon={selected?.icon || 'globe'} />
+        <Flag flag={selected?.flag} icon={selected?.icon || 'globe'} Icon={selected?.Icon} />
         <span className="min-w-0 flex-1 truncate">{selected?.label || placeholder}</span>
         {selected?.count != null && <span className="shrink-0 text-xs text-gray-500 tabular-nums">{fmt(selected.count)}</span>}
         <ChevronDown className={clsx('h-4 w-4 shrink-0 text-gray-400 transition-transform', open && 'rotate-180')} />
@@ -136,7 +157,7 @@ export default function RegionSelect({ value, onChange, groups, allOption, place
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={onKey}
-                placeholder="Search countries…"
+                placeholder={searchPlaceholder}
                 className="w-full border-0 bg-transparent px-0 py-2 text-sm focus:outline-none focus:ring-0"
               />
               {query && (
@@ -156,7 +177,7 @@ export default function RegionSelect({ value, onChange, groups, allOption, place
                 <ul>{g.options.map(row)}</ul>
               </li>
             ))}
-            {shown.flat.length === 0 && <li className="px-3 py-6 text-center text-sm text-gray-400">No country matches “{query}”</li>}
+            {shown.flat.length === 0 && <li className="px-3 py-6 text-center text-sm text-gray-400">Nothing matches “{query}”</li>}
           </ul>
         </div>
       )}

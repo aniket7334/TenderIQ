@@ -32,6 +32,15 @@ import toast from 'react-hot-toast';
 import { useLiveTenders } from '@/hooks/useLiveTenders';
 import { useRefreshAll } from '@/hooks/useRefreshAll';
 import RegionSelect from '@/components/ui/region-select';
+import {
+  LayoutGrid as SecAll, Shovel as SecShovel, Mountain as SecMountain, Waves as SecWaves, Anchor as SecAnchor,
+  Sailboat as SecSailboat, Ship as SecShip, Warehouse as SecWarehouse, Container as SecContainer, Building2 as SecBuilding,
+  Droplets as SecDroplets, Droplet as SecDroplet, Filter as SecFilter, ArrowDownUp as SecArrows, Waypoints as SecPipe,
+  Route as SecRoute, Drill as SecDrill, Cable as SecCable, Radar as SecRadar, LifeBuoy as SecBuoy, ShoppingCart as SecCart,
+  Wrench as SecWrench, Zap as SecZap, Monitor as SecMonitor, TrainFront as SecTrain, ShieldCheck as SecShield,
+  HardHat as SecHardHat, Briefcase as SecBriefcase, Compass as SecCompass, Package as SecPackage, TowerControl as SecTower,
+  Hammer as SecHammer, Fence as SecFence, Construction as SecConstruction, Landmark as SecLandmark, Pickaxe as SecPickaxe, Tag as SecTag,
+} from 'lucide-react';
 import { RefreshAllButton } from '@/components/ui/refresh-all-button';
 import { LiveStatus } from '@/components/ui/live-status';
 import TitleHoverCard from '@/components/tender/title-hover-card';
@@ -141,6 +150,20 @@ const COUNTRY_MORE = [
   { value: 'Netherlands', label: 'Netherlands' },
   { value: 'Global', label: 'Global (Oil & Gas)' },
 ];
+
+// Icon for each sector in the Sector dropdown (3 Dec 2026); anything not listed gets a tag
+const SECTOR_ICONS = {
+  Dredging: SecShovel, Reclamation: SecMountain, Breakwater: SecWaves, 'Marine Structures': SecConstruction, Coastal: SecWaves,
+  Berth: SecShip, Jetty: SecFence, Quay: SecWarehouse, Wharf: SecContainer, Port: SecAnchor, Terminal: SecBuilding,
+  Offshore: SecDroplets, 'Piling & Foundations': SecHammer, Desilting: SecFilter, 'Intake & Outfall': SecArrows,
+  Pipeline: SecPipe, Tunnelling: SecRoute, Trenching: SecPickaxe, HDD: SecDrill, 'Subsea Cable': SecCable,
+  'Marine Survey': SecRadar, MLD: SecDroplet, Shipping: SecShip, Dock: SecAnchor, Harbour: SecBuoy, Bridge: SecLandmark,
+  'Water/Plumbing': SecDroplets, Vessel: SecSailboat, Procurement: SecCart, Maintenance: SecWrench, Electrical: SecZap,
+  'IT/Software': SecMonitor, Railway: SecTrain, Security: SecShield, Road: SecRoute, Construction: SecHardHat,
+  Consultancy: SecBriefcase, Waterway: SecWaves, Navigation: SecCompass, Cargo: SecPackage, Maritime: SecAnchor,
+  Lighthouse: SecTower, Tugboat: SecSailboat, 'Ship Repair': SecWrench, Shipbuilding: SecShip,
+};
+const sectorIcon = (name) => SECTOR_ICONS[name] || SecTag;
 
 const CATEGORY_OPTIONS = [
   { value: '', label: 'All Categories', color: 'bg-gray-100 text-gray-600' },
@@ -973,59 +996,50 @@ function TendersPageContent() {
             <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-gray-500">
               Sector
             </label>
-            <select
+            {/* Modern Sector dropdown (3 Dec 2026): search, an icon per sector, counts in brackets,
+                the chosen sector filled blue; same groups and counts as before */}
+            <RegionSelect
               value={selectedCategory}
-              onChange={(e) => {
-                setSelectedCategory(e.target.value);
+              onChange={(v) => {
+                setSelectedCategory(v);
                 setFilters((prev) => ({ ...prev, page: 1 }));
               }}
-              className="block w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-            >
-              <option value="">
-                {europeMode
-                  ? `${liveSectors?.default_label || 'Marine, dredging & pipelines'}${
-                    liveSectors?.total != null ? ` (${liveSectors.total.toLocaleString()})` : !selectedCategory && !loading ? ` (${total.toLocaleString()})` : ''}`
-                  : 'All Categories'}
-                {!europeMode && sectorFacets.length > 0 &&
-                  ` (${sectorFacets.reduce((s, x) => s + x.count, 0)})`}
-              </option>
-              {sectorFacets.length > 0
-                ? (() => {
-                    // Live regions: every sector's count for the chosen region (counted by the
-                    // server; "…" while TED's counts are still coming in)
-                    const liveCount = (sector) => {
-                      const n = liveSectors?.counts?.[sector];
-                      if (n != null) return ` (${n.toLocaleString()})`;
-                      if (selectedCategory === sector && !loading) return ` (${total.toLocaleString()})`;
-                      return !liveSectors || !liveSectors.complete ? ' (…)' : '';
-                    };
-                    const renderOption = (s) => (
-                      <option key={s.sector} value={s.sector}>
-                        {s.sector}
-                        {europeMode ? liveCount(s.sector) : ` (${s.count})`}
-                      </option>
-                    );
-                    // The company's focus sectors (its keyword list) on top, then every other sector
-                    // Same order as tender priority: focus sectors, then the middle group (Procurement), then the rest
-                    const focus = sectorFacets.filter((s) => s.focus);
-                    const middle = sectorFacets.filter((s) => s.group === 'middle');
-                    const other = sectorFacets.filter((s) => !s.focus && s.group !== 'middle');
-                    return focus.length > 0 ? (
-                      <>
-                        <optgroup label="Your focus sectors">{focus.map(renderOption)}</optgroup>
-                        {middle.length > 0 && <optgroup label="Next priority">{middle.map(renderOption)}</optgroup>}
-                        <optgroup label="Other sectors">{other.map(renderOption)}</optgroup>
-                      </>
-                    ) : (
-                      sectorFacets.map(renderOption)
-                    );
-                  })()
-                : CATEGORY_OPTIONS.slice(1).map((cat) => (
-                    <option key={cat.value} value={cat.value}>
-                      {cat.label}
-                    </option>
-                  ))}
-            </select>
+              placeholder="All Categories"
+              searchPlaceholder="Search category…"
+              countStyle="paren"
+              solidSelected
+              allOption={{
+                value: '',
+                label: europeMode ? (liveSectors?.default_label || 'Marine, dredging & pipelines') : 'All Categories',
+                Icon: SecAll,
+                count: europeMode
+                  ? (liveSectors?.total ?? (!selectedCategory && !loading ? total : undefined))
+                  : (sectorFacets.length > 0 ? sectorFacets.reduce((n, x) => n + x.count, 0) : undefined),
+              }}
+              groups={(() => {
+                // Live regions: every sector's count for the chosen region ("…" while TED's counts come in)
+                const liveCount = (sector) => {
+                  const n = liveSectors?.counts?.[sector];
+                  if (n != null) return n;
+                  if (selectedCategory === sector && !loading) return total;
+                  return !liveSectors || !liveSectors.complete ? '…' : undefined;
+                };
+                const opt = (x) => ({ value: x.sector, label: x.sector, Icon: sectorIcon(x.sector), count: europeMode ? liveCount(x.sector) : x.count });
+                if (sectorFacets.length === 0) {
+                  return [{ label: 'Sectors', options: CATEGORY_OPTIONS.slice(1).map((c) => ({ value: c.value, label: c.label, Icon: sectorIcon(c.value) })) }];
+                }
+                // The company's focus sectors (its keyword list) on top, then Next priority, then the rest
+                const focus = sectorFacets.filter((x) => x.focus);
+                const middle = sectorFacets.filter((x) => x.group === 'middle');
+                const other = sectorFacets.filter((x) => !x.focus && x.group !== 'middle');
+                if (focus.length === 0) return [{ label: 'Sectors', options: sectorFacets.map(opt) }];
+                return [
+                  { label: 'Your focus sectors', options: focus.map(opt) },
+                  ...(middle.length > 0 ? [{ label: 'Next priority', options: middle.map(opt) }] : []),
+                  { label: 'Other sectors', options: other.map(opt) },
+                ];
+              })()}
+            />
           </div>
           {europeMode ? (
           <div>
