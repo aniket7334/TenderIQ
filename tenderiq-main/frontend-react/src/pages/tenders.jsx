@@ -213,6 +213,13 @@ const isClosedTender = (t) => !!t.submission_deadline && new Date(t.submission_d
  */
 const DAY_MS = 24 * 60 * 60 * 1000;
 function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
+  // A click anywhere on the card opens the tender (3 Dec 2026). Its own buttons and links (title,
+  // View tender, star, download) keep their own action, and selecting text does not open it.
+  const openFromCard = (e) => {
+    if (e.target.closest('button, a, input, select, label')) return;
+    if (window.getSelection()?.toString()) return;
+    onOpen(tender.id);
+  };
   const cats = (tender.categories || [tender.category]).filter(Boolean).slice(0, 2);
   const deadline = tender.submission_deadline ? new Date(tender.submission_deadline) : null;
   const closed = isClosedTender(tender);
@@ -224,7 +231,9 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
   const statusText = tender.is_live ? 'Live' : getStatusLabel(tender.internal_status || tender.status);
   const statusCls = tender.is_live ? 'border-gray-200 text-gray-600' : getStatusColor(tender.internal_status || tender.status);
   return (
-    <li className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-xl hover:shadow-brand-500/15 active:translate-y-0 active:shadow-md active:shadow-brand-500/10 sm:p-5">
+    <li
+      onClick={openFromCard}
+      className="cursor-pointer rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-xl hover:shadow-brand-500/15 active:translate-y-0 active:shadow-md active:shadow-brand-500/10 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-5">
         <div className="flex min-w-0 flex-1 gap-3">
           <span className="w-7 flex-shrink-0 pt-0.5 text-base font-bold text-gray-900">{number}.</span>
