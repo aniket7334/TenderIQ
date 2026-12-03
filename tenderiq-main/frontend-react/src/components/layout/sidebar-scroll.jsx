@@ -38,14 +38,14 @@ export default function SidebarScroll({ children, className = '' }) {
       <div
         aria-hidden
         className={clsx(
-          'pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-brand-900 to-transparent transition-opacity duration-200',
+          'pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-white to-transparent transition-opacity duration-200',
           edges.top ? 'opacity-100' : 'opacity-0',
         )}
       />
       <div
         aria-hidden
         className={clsx(
-          'pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-brand-900 to-transparent transition-opacity duration-200',
+          'pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-white to-transparent transition-opacity duration-200',
           edges.bottom ? 'opacity-100' : 'opacity-0',
         )}
       />

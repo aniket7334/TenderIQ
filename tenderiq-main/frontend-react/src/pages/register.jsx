@@ -257,7 +257,7 @@ export default function RegisterPage() {
           )}
         </Button>
 
-        <p className="flex items-start gap-2 rounded-xl bg-brand-50/70 px-3.5 py-3 text-xs leading-relaxed text-brand-900/80">
+        <p className="flex items-start gap-2 rounded-xl bg-brand-50/70 px-3.5 py-3 text-xs leading-relaxed text-brand-700/80">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600" />
           New accounts are reviewed by an administrator before you can sign in. You start with view access; an admin can change your role.
         </p>

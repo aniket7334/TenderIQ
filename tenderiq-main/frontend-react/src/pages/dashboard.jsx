@@ -81,7 +81,7 @@ function Panel({ title, subtitle, action, children }) {
 }
 
 const ViewAll = ({ to }) => (
-  <Link to={to} className="inline-flex flex-shrink-0 items-center gap-1 text-sm font-medium text-brand-700 hover:text-brand-900">
+  <Link to={to} className="inline-flex flex-shrink-0 items-center gap-1 text-sm font-medium text-brand-700 hover:text-brand-700">
     View all <ArrowRight className="h-4 w-4" />
   </Link>
 );
@@ -285,15 +285,15 @@ export default function DashboardPage() {
               <div className="mt-3">
                 <ResponsiveContainer width="100%" height={210}>
                   <BarChart data={monthlyTrend} margin={{ left: 0, right: 0, top: 5, bottom: 0 }}>
-                    <CartesianGrid vertical={false} stroke="#efede9" />
-                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#7b776e' }} axisLine={false} tickLine={false} />
+                    <CartesianGrid vertical={false} stroke="#e1e7ee" />
+                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6b7686' }} axisLine={false} tickLine={false} />
                     <YAxis hide />
                     <Tooltip
-                      cursor={{ fill: '#f3f2ef' }}
+                      cursor={{ fill: '#edf1f6' }}
                       contentStyle={{ borderRadius: 8, border: '1px solid #e6e4df', fontSize: 12 }}
                       formatter={(value) => [`${Number(value).toLocaleString()} tenders`, 'Added']}
                     />
-                    <Bar dataKey="count" fill="#2d4a7c" radius={[4, 4, 0, 0]} barSize={26} />
+                    <Bar dataKey="count" fill="#168de4" radius={[4, 4, 0, 0]} barSize={26} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

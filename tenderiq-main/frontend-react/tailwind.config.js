@@ -1,15 +1,17 @@
+// Appointments-app look (3 Dec 2026): bright sky blue (titles, links, buttons) with deep blue
+// for the sidebar and hover fills. Kept under the name NAVY so every brand/blue/indigo class follows it.
 const NAVY = {
-  50: '#f3f6fb',
-  100: '#e4eaf4',
-  200: '#c9d4e7',
-  300: '#a0b2d2',
-  400: '#6d86b3',
-  500: '#4a6593',
-  600: '#2d4a7c',
-  700: '#243d66',
-  800: '#1c3052',
-  900: '#15243e',
-  950: '#0d1628',
+  50: '#eef7fe',
+  100: '#d8edfc',
+  200: '#b3dcfa',
+  300: '#80c4f5',
+  400: '#43a6ee',
+  500: '#168de4',
+  600: '#0a74c9',
+  700: '#0b5ea3',
+  800: '#0b5a9a',
+  900: '#0b4b82',
+  950: '#08365f',
 };
 
 /** @type {import('tailwindcss').Config} */
@@ -21,27 +23,28 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        display: ['"Plus Jakarta Sans"', 'Inter', 'sans-serif'],
-        serif: ['"Source Serif 4"', 'Georgia', 'serif'],
+        sans: ['"Work Sans"', 'Inter', 'system-ui', 'sans-serif'],
+        display: ['"Work Sans"', 'Inter', 'sans-serif'],
+        serif: ['"Work Sans"', 'Inter', 'sans-serif'],
       },
       colors: {
-        // Classic premium palette: one deep navy replaces the bright blue/indigo
-        // used across the app and warm neutrals.
+        // One blue palette for brand/blue/indigo, plus cool greys
         brand: NAVY,
         blue: NAVY,
         indigo: NAVY,
+        // cool greys (the design's light blue-grey background)
         gray: {
-          50: '#faf9f7',
-          100: '#f3f2ef',
-          200: '#e6e4df',
-          300: '#d3d0c9',
-          400: '#a7a39a',
-          500: '#7b776e',
-          600: '#5c5952',
-          700: '#45433e',
-          800: '#2d2c28',
-          900: '#1d1c19',
-          950: '#11100e',
+          50: '#f5f8fb',
+          100: '#edf1f6',
+          200: '#e1e7ee',
+          300: '#cdd5df',
+          400: '#98a3b3',
+          500: '#6b7686',
+          600: '#515b69',
+          700: '#3b4451',
+          800: '#252c36',
+          900: '#161b23',
+          950: '#0c1016',
         },
       },
       width: {

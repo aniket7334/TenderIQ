@@ -131,7 +131,7 @@ function AlertPreview() {
 
 function BrandPanel() {
   return (
-    <aside className="relative hidden overflow-hidden bg-[#0a1433] lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+    <aside className="relative hidden overflow-hidden bg-gradient-to-br from-brand-500 via-brand-600 to-brand-800 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
       {/* backdrop: glow + grid */}
       <div className="pointer-events-none absolute inset-0">
         <div className="absolute -left-32 -top-32 h-[28rem] w-[28rem] rounded-full bg-brand-600/40 blur-[120px]" />
@@ -158,7 +158,7 @@ function BrandPanel() {
           </span>
           <h2 className="mt-5 font-display text-4xl font-extrabold leading-[1.1] tracking-tight text-white xl:text-[2.85rem]">
             Find, track and win the tenders{' '}
-            <span className="bg-gradient-to-r from-sky-300 via-blue-300 to-indigo-300 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-white via-sky-100 to-cyan-200 bg-clip-text text-transparent">
               that matter.
             </span>
           </h2>
@@ -205,7 +205,7 @@ function BrandPanel() {
 /** Compact brand header for phones and tablets, where the side panel is hidden. */
 function MobileHeader() {
   return (
-    <div className="relative overflow-hidden bg-[#0a1433] px-5 pb-16 pt-6 sm:px-8 lg:hidden">
+    <div className="relative overflow-hidden bg-gradient-to-br from-brand-500 via-brand-600 to-brand-800 px-5 pb-16 pt-6 sm:px-8 lg:hidden">
       <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-brand-600/50 blur-[90px]" />
       <div className="pointer-events-none absolute -bottom-24 -left-10 h-60 w-60 rounded-full bg-indigo-500/30 blur-[90px]" />
       <div className="relative">

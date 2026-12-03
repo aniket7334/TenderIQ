@@ -19,7 +19,7 @@ export default function ProfilePage() {
 
       <Link
         to="/settings"
-        className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 transition-colors hover:border-brand-900"
+        className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 transition-colors hover:border-brand-600"
       >
         <span className="flex items-center gap-3">
           <span className="grid h-9 w-9 place-items-center rounded-lg bg-gray-50 text-gray-500 ring-1 ring-gray-200">

@@ -20,18 +20,18 @@ const DeadlineChart = ({ data, className }) => {
           <CartesianGrid
             strokeDasharray="3 3"
             vertical={false}
-            stroke="#f3f2ef"
+            stroke="#edf1f6"
           />
           <XAxis
             dataKey="week"
             axisLine={false}
             tickLine={false}
-            tick={{ fill: '#7b776e', fontSize: 12 }}
+            tick={{ fill: '#6b7686', fontSize: 12 }}
           />
           <YAxis
             axisLine={false}
             tickLine={false}
-            tick={{ fill: '#7b776e', fontSize: 12 }}
+            tick={{ fill: '#6b7686', fontSize: 12 }}
             allowDecimals={false}
           />
           <Tooltip
@@ -42,12 +42,12 @@ const DeadlineChart = ({ data, className }) => {
               boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
               fontSize: '13px',
             }}
-            cursor={{ fill: '#f3f2ef' }}
+            cursor={{ fill: '#edf1f6' }}
             formatter={(value) => [`${value} tenders`, 'Deadlines']}
           />
           <Bar
             dataKey="count"
-            fill="#2d4a7c"
+            fill="#168de4"
             radius={[6, 6, 0, 0]}
             maxBarSize={48}
           />

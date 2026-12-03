@@ -14,7 +14,7 @@ function LinkButton({ href, icon: Icon, children, primary }) {
       rel="noopener noreferrer"
       className={
         primary
-          ? 'inline-flex items-center gap-2 rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-900'
+          ? 'inline-flex items-center gap-2 rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-600'
           : 'inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50'
       }
     >

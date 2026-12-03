@@ -850,7 +850,7 @@ export default function TenderDetailPage() {
             <button
               type="button"
               onClick={() => setActiveTab('apply')}
-              className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:text-brand-900"
+              className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:text-brand-700"
             >
               <Send className="h-4 w-4" /> How to apply
             </button>

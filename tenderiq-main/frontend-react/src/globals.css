@@ -15,15 +15,23 @@
     @apply bg-gray-50 text-gray-900 antialiased;
   }
 
-  /* Classic premium: page titles in a refined serif, body stays sans */
+  /* Page titles: Work Sans in the brand blue (appointments-app look, 3 Dec 2026) */
   main h1 {
-    font-family: 'Source Serif 4', Georgia, serif;
+    font-family: 'Work Sans', Inter, sans-serif;
     font-weight: 600;
     letter-spacing: -0.01em;
+    color: theme('colors.brand.500') !important;
   }
 }
 
 @layer components {
+  /* White cards float on the grey page with a soft, wide shadow (appointments-app look) */
+  main .rounded-xl.border.bg-white,
+  main .rounded-2xl.border.bg-white,
+  main section.rounded-xl.border {
+    box-shadow: 0 1px 2px rgba(16, 40, 72, 0.04), 0 8px 24px -12px rgba(16, 40, 72, 0.12);
+  }
+
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: theme('colors.gray.300') transparent;
@@ -65,7 +73,7 @@
 }
 
 /*
- * Button hover = sidebar navy (brand-900, #15243e) with white text, app-wide (2 Dec 2026).
+ * Button hover = brand blue (brand-600, #0a74c9) with white text, app-wide (2 Dec 2026; blue since 3 Dec).
  * The shared <Button> sets it in components/ui/button.jsx; this rule gives the same hover to the
  * many hand-made buttons that used a light-grey hover (Refresh, Export CSV, Columns, Clear, the
  * eye / download / edit icons, page numbers, the rows-per-page dropdown …) and the pale-navy
@@ -81,8 +89,8 @@ button:not(:disabled):is(
   [class*="hover:bg-blue-100"],
   [class*="hover:bg-brand-50"]
 ):hover {
-  background-color: #15243e;
-  border-color: #15243e;
+  background-color: #0a74c9;
+  border-color: #0a74c9;
   color: #ffffff;
 }
 button:not(:disabled):is(

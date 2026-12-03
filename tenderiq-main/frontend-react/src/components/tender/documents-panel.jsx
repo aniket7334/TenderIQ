@@ -187,7 +187,7 @@ export default function DocumentsPanel({ bundle, loading, refreshing, onRefresh 
     <div className="space-y-5">
       {/* Source bar */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-5 py-3.5 shadow-sm">
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-900 text-white">
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-500 text-white">
           <Landmark className="h-[18px] w-[18px]" strokeWidth={1.75} />
         </span>
         <div className="min-w-0">

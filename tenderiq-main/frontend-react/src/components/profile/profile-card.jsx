@@ -58,10 +58,10 @@ function Detail({ icon: Icon, label, value, muted }) {
 function BannerCard({ p }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-      <div className="h-20 bg-gradient-to-r from-brand-900 via-brand-800 to-indigo-700" />
+      <div className="h-20 bg-gradient-to-r from-brand-400 via-brand-500 to-brand-700" />
       <div className="px-6 pb-6">
         <div className="-mt-10 flex items-end justify-between gap-3">
-          <span className="grid h-20 w-20 place-items-center rounded-2xl bg-white text-2xl font-bold text-brand-900 shadow-md ring-4 ring-white">
+          <span className="grid h-20 w-20 place-items-center rounded-2xl bg-white text-2xl font-bold text-brand-700 shadow-md ring-4 ring-white">
             {initials(p.name, p.email)}
           </span>
           <RoleBadge role={p.role} label={p.roleLabel} className="mb-1" />

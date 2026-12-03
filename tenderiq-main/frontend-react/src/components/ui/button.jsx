@@ -3,18 +3,18 @@ import { clsx } from 'clsx';
 import { Loader2 } from 'lucide-react';
 
 const variantStyles = {
-  // Hover: every button fills with the sidebar navy (brand-900) and white text; the main navy
+  // Hover: every button fills with the brand blue (brand-600) and white text; the main blue
   // button deepens to it. Danger buttons keep their red.
   primary:
-    'bg-blue-700 text-white shadow-[0_1px_0_rgba(255,255,255,0.12)_inset,0_1px_2px_rgba(13,22,40,0.25)] hover:bg-brand-900 focus-visible:ring-blue-500',
+    'bg-brand-500 text-white shadow-[0_1px_0_rgba(255,255,255,0.15)_inset,0_4px_12px_-4px_rgba(22,141,228,0.45)] hover:bg-brand-600 focus-visible:ring-blue-500',
   secondary:
-    'bg-gray-100 text-gray-900 hover:bg-brand-900 hover:text-white focus-visible:ring-gray-400',
+    'bg-gray-100 text-gray-900 hover:bg-brand-600 hover:text-white focus-visible:ring-gray-400',
   danger:
     'bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500',
   ghost:
-    'bg-transparent text-gray-700 hover:bg-brand-900 hover:text-white focus-visible:ring-gray-400',
+    'bg-transparent text-gray-700 hover:bg-brand-600 hover:text-white focus-visible:ring-gray-400',
   outline:
-    'border border-gray-300 bg-white text-gray-700 shadow-[0_1px_2px_rgba(29,28,25,0.04)] hover:border-brand-900 hover:bg-brand-900 hover:text-white focus-visible:ring-gray-400',
+    'border border-gray-300 bg-white text-gray-700 shadow-[0_1px_2px_rgba(29,28,25,0.04)] hover:border-brand-600 hover:bg-brand-600 hover:text-white focus-visible:ring-gray-400',
 };
 
 const sizeStyles = {

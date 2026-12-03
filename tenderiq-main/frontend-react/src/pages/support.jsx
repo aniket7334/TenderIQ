@@ -248,8 +248,8 @@ function ContactTab() {
               className={clsx(
                 'rounded-full border px-3 py-1.5 text-sm transition-colors',
                 category === c
-                  ? 'border-brand-900 bg-brand-900 text-white'
-                  : 'border-gray-300 bg-white text-gray-700 hover:border-brand-900',
+                  ? 'border-brand-500 bg-brand-500 text-white'
+                  : 'border-gray-300 bg-white text-gray-700 hover:border-brand-600',
               )}
             >
               {c}
@@ -332,7 +332,7 @@ function RequestsTab() {
             onClick={() => setFilter(key)}
             className={clsx(
               'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors',
-              filter === key ? 'border-brand-900 bg-brand-900 text-white' : 'border-gray-300 bg-white text-gray-700 hover:border-brand-900',
+              filter === key ? 'border-brand-500 bg-brand-500 text-white' : 'border-gray-300 bg-white text-gray-700 hover:border-brand-600',
             )}
           >
             {label}
@@ -485,7 +485,7 @@ export default function SupportPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-16">
       <div className="flex items-start gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-900 text-white">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-500 text-white">
           <LifeBuoy className="h-5 w-5" />
         </span>
         <div>

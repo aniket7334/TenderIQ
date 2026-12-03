@@ -135,7 +135,7 @@ export default function ShortlistedPage() {
             <p className="mt-1 max-w-sm text-sm text-gray-500">
               Click the star on any tender in the Tenders list, or "Shortlist" on a tender's page, and it will appear here.
             </p>
-            <Link to="/tenders" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:text-brand-900">
+            <Link to="/tenders" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:text-brand-700">
               Browse tenders <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

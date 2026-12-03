@@ -30,7 +30,7 @@ export default function AdminLayout({ children }) {
     <div className="space-y-6">
       {/* Admin header */}
       <div className="flex items-center gap-3">
-        <div className="rounded-lg bg-gray-900 p-2">
+        <div className="rounded-lg bg-brand-500 p-2">
           <Settings className="h-5 w-5 text-white" />
         </div>
         <div>

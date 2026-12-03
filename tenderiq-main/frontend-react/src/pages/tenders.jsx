@@ -14,7 +14,7 @@ import {
   RefreshCw,
   Download,
   SlidersHorizontal,
-  Columns3,
+  Calculator,
   Plus,
   Globe,
   Search,
@@ -297,7 +297,7 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
             <button
               type="button"
               onClick={() => onOpen(tender.id)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-900"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
             >
               View tender <ArrowRight className="h-4 w-4" />
             </button>
@@ -368,6 +368,8 @@ function TendersPageContent() {
   // Europe (TED) and UK (Find a Tender) regions are loaded live (not stored); they can also filter by city
   // Viewers are read-only (no shortlist stars)
   const canEdit = canEditTenders(useAuth((s) => s.user));
+  // Extract costs: managers and admins only (the server refuses other roles)
+  const canExtractCosts = ['admin', 'manager'].includes(useAuth((s) => s.user?.role));
   const europeMode = isLiveRegion(selectedCountry);
   const ukMode = isUkRegion(selectedCountry);
   const wbMode = isWorldBankRegion(selectedCountry);
@@ -812,13 +814,13 @@ function TendersPageContent() {
         <RefreshAllButton {...refreshAll} />
       </div>
 
-      {/* Top control row: Advanced Filters | density | results | Export / Columns */}
+      {/* Top control row: Advanced Filters | density | results | Export / Extract costs */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => setShowFilters(!showFilters)}
-            className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-900 focus:outline-none focus:ring-2 focus:ring-gray-400"
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand-500/30 hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-gray-400"
           >
             <SlidersHorizontal className="h-4 w-4" />
             Advanced Filters
@@ -878,17 +880,19 @@ function TendersPageContent() {
             <Download className="h-4 w-4" />
             Export CSV
           </Button>
-          <Button
-            variant="outline"
-            size="md"
-            onClick={handleExtractCosts}
-            loading={extracting}
-            disabled={extracting}
-            title="Extract costs from selected tenders"
-          >
-            <Columns3 className="h-4 w-4" />
-            Columns
-          </Button>
+          {canExtractCosts && (
+            <Button
+              variant="outline"
+              size="md"
+              onClick={handleExtractCosts}
+              loading={extracting}
+              disabled={extracting}
+              title="Fill in the estimated cost for every tender that has none: read from the tender text, else estimated from the EMD or tender fee, else read from the tender's page on its website"
+            >
+              <Calculator className="h-4 w-4" />
+              Extract costs
+            </Button>
+          )}
         </div>
       </div>
 
@@ -1908,7 +1912,7 @@ function TendersPageContent() {
                       onClick={() => updateFilter('page', p)}
                       className={`min-w-[32px] rounded-md px-2 py-1 text-sm font-medium ${
                         filters.page === p
-                          ? 'bg-gray-900 text-white'
+                          ? 'bg-brand-500 text-white'
                           : 'text-gray-700 hover:bg-gray-100'
                       }`}
                     >

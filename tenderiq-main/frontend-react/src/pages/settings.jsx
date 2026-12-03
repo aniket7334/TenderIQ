@@ -173,7 +173,7 @@ export default function SettingsPage() {
         footer={
           <footer className="flex items-center justify-between gap-3 border-t border-gray-100 px-5 py-3">
             <p className="text-xs text-gray-500">Settings save automatically.</p>
-            <Link to="/alerts" className="text-xs font-medium text-brand-700 hover:text-brand-900">
+            <Link to="/alerts" className="text-xs font-medium text-brand-700 hover:text-brand-700">
               Go to Alerts
             </Link>
           </footer>
