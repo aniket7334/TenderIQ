@@ -211,7 +211,7 @@ export default function AlertsPage() {
 
   const openAlert = (alert) => {
     markRead(alert);
-    if (alert.tender_id) navigate(`/tenders/${alert.tender_id}`);
+    if (alert.tender_id) navigate(`/tenders/${alert.tender_id}`, { state: { fromList: '/alerts' } });
     else if (/digest/.test(alert.alert_type)) navigate('/tenders');
     else if (alert.alert_type === 'signup_pending' || alert.alert_type === 'account_created') navigate('/admin/users');
     else if (alert.alert_type === 'source_failed' || alert.alert_type === 'source_recovered') navigate('/admin/sources');
@@ -338,7 +338,7 @@ export default function AlertsPage() {
                 <ul className="divide-y divide-gray-100 border-t border-gray-100">
                   {today.items.slice(0, 8).map((t) => (
                     <li key={t.id}>
-                      <Link to={`/tenders/${t.id}`} className="flex items-start gap-3 px-5 py-3 transition-colors hover:bg-gray-50">
+                      <Link to={`/tenders/${t.id}`} state={{ fromList: '/alerts' }} className="flex items-start gap-3 px-5 py-3 transition-colors hover:bg-gray-50">
                         <span className="mt-1 h-2 w-2 flex-shrink-0 rounded-full bg-emerald-500" />
                         <div className="min-w-0 flex-1">
                           <p className="line-clamp-1 text-sm font-medium text-gray-900">{t.title}</p>

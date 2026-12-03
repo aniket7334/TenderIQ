@@ -344,7 +344,7 @@ export default function DashboardPage() {
             <ul className="divide-y divide-gray-100">
               {deadlines.map((t) => (
                 <li key={t.id}>
-                  <Link to={`/tenders/${t.id}`} className="flex items-center gap-4 px-5 py-3 transition-colors hover:bg-gray-50" title={t.title}>
+                  <Link to={`/tenders/${t.id}`} state={{ fromList: '/dashboard' }} className="flex items-center gap-4 px-5 py-3 transition-colors hover:bg-gray-50" title={t.title}>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-gray-900">{t.title}</p>
                       <p className="mt-0.5 truncate text-xs text-gray-500">
@@ -405,7 +405,7 @@ export default function DashboardPage() {
                 : null;
               return (
                 <li key={tender.id}>
-                  <Link to={`/tenders/${tender.id}`} className="flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-gray-50">
+                  <Link to={`/tenders/${tender.id}`} state={{ fromList: '/dashboard' }} className="flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-gray-50">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-gray-900">{tender.title}</p>
                       <p className="mt-0.5 truncate text-xs text-gray-500">

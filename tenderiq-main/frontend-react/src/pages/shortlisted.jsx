@@ -149,7 +149,7 @@ export default function ShortlistedPage() {
                 : null;
               return (
                 <li key={t.id} className="flex items-center gap-3 px-5 py-4 transition-colors hover:bg-gray-50">
-                  <Link to={`/tenders/${t.id}`} className="min-w-0 flex-1">
+                  <Link to={`/tenders/${t.id}`} state={{ fromList: '/shortlisted' }} className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-gray-900" title={t.title}>
                       {t.title}
                     </p>

@@ -50,7 +50,13 @@ export default function TenderDetailPage() {
     try { return sessionStorage.getItem(`tenderiq:fromList:${id}`); } catch { return null; }
   })();
   const fromSearch = fromList ? new URLSearchParams(fromList.split('?')[1] || '').get('search') : null;
-  const backLabel = fromSearch ? `Back to results for “${fromSearch}”` : fromList ? 'Back to results' : 'Back to Tenders';
+  // Where the tender was opened from decides the label: a search, the Tenders list, or another page
+  const fromPath = fromList ? fromList.split('?')[0] : '';
+  const PAGE_NAMES = { '/dashboard': 'Dashboard', '/shortlisted': 'Shortlisted', '/alerts': 'Alerts' };
+  const backLabel = fromSearch
+    ? `Back to results for “${fromSearch}”`
+    : PAGE_NAMES[fromPath] ? `Back to ${PAGE_NAMES[fromPath]}`
+      : fromList ? 'Back to results' : 'Back to Tenders';
   const goBack = () => {
     // Opened straight from the list: step back in history (the list restores its scroll)
     if (arrivedFromList && window.history.length > 1) navigate(-1);
@@ -465,11 +471,17 @@ export default function TenderDetailPage() {
 
   return (
     <div className="space-y-6">
-      {/* Back button */}
-      <Button onClick={goBack} variant="ghost" size="sm" className="max-w-full">
-        <ArrowLeft className="h-4 w-4 flex-shrink-0" />
+      {/* Back button: a clear pill (3 Dec 2026) — back to the search results, list or page the tender came from */}
+      <button
+        type="button"
+        onClick={goBack}
+        className="group inline-flex max-w-full items-center gap-2 rounded-full border border-brand-200 bg-white py-1.5 pl-1.5 pr-4 text-sm font-medium text-brand-700 shadow-sm transition-all hover:-translate-x-0.5 hover:border-brand-400 hover:shadow-md"
+      >
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-500 bg-brand-gradient text-white">
+          <ArrowLeft className="h-4 w-4" />
+        </span>
         <span className="truncate">{backLabel}</span>
-      </Button>
+      </button>
 
       {/* Header */}
       {/* Title and actions sit side by side only on wide screens; on phones, laptops and
