@@ -331,8 +331,9 @@ class GemAdapter extends baseAdapter_1.BaseAdapter {
             issueDate: startDate ? new Date(startDate) : undefined,
             submissionEndDate: endDate ? new Date(endDate) : undefined,
             location: 'India',
-            // Public bid document (PDF) for this bid
-            sourceUrl: bidId ? `https://bidplus.gem.gov.in/showbidDocument/${bidId}` : undefined,
+            // Public bid document (PDF). Reverse auctions ("GEM/…/R/…") live at a different address:
+            // showbidDocument/<id> returns an empty PDF for them (found 3 Dec 2026)
+            sourceUrl: bidId ? `https://bidplus.gem.gov.in/${/\/R\//.test(bidNumber) ?'showradocumentPdf' : 'showbidDocument'}/${bidId}` : undefined,
             scopeOfWork: gemCategory || undefined,
             // GeM's own item category — used to create a TenderIQ category when none of ours match
             sourceCategory: gemCategory || undefined,

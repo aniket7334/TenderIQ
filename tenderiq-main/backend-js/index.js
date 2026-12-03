@@ -106,6 +106,8 @@ const server = app.listen(port, () => {
     console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
     // Sign-up approval column + login sessions table (Render doesn't run migrate.js)
     require('./src/services/account.service').ensureSchema().catch((e) => console.error('[Accounts] setup failed:', e.message));
+    // GeM reverse auctions saved with the bid-document address (gave a blank PDF) → their own address
+    require('./src/services/tenderDocuments.service').fixGemRaLinks().catch((e) => console.error('[Documents] GeM link repair failed:', e.message));
     (0, scheduler_1.startScheduler)();
     // Memory near its limit / restart after a crash → admin alert + pop-up
     require('./src/services/systemMonitor.service').start();

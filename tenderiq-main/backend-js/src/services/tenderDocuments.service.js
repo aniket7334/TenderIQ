@@ -7,6 +7,10 @@
  * seller must upload, key bid terms (EMD, ePBG, estimated value, contract
  * period…) and links to the buyer's attachments (scope of work, ATC, BOQ…).
  * We download it on first view, parse it, and cache the result on the tender.
+ *
+ * Reverse auctions ("GEM/…/R/…") have their PDF at showradocumentPdf/<id>; showbidDocument/<id>
+ * gives an empty PDF for them. gemDocumentUrl() picks the right one, and fixGemRaLinks() repairs
+ * links saved before 3 Dec 2026.
  */
 const axiosModule = require('axios');
 const axios = axiosModule.default || axiosModule;
@@ -24,6 +28,22 @@ const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
 const RESPOND_WITHIN_MS = 20 * 1000;
 // One GeM fetch per tender at a time (repeat clicks share it)
 const inFlight = new Map();
+
+/** The GeM bid document address for a tender (reverse auctions use showradocumentPdf). */
+function gemDocumentUrl(referenceNo, url) {
+    if (!url) return url;
+    if (/\/R\//i.test(referenceNo || '') && /showbidDocument\//i.test(url)) return url.replace(/showbidDocument\//i, 'showradocumentPdf/');
+    return url;
+}
+
+/** One-off repair at startup: reverse-auction links saved with the bid-document address. */
+async function fixGemRaLinks() {
+    const [r] = await pool.query(
+        "UPDATE tenders SET source_url = REPLACE(source_url, '/showbidDocument/', '/showradocumentPdf/'), docs_fetched_at = NULL " +
+        "WHERE reference_no LIKE 'GEM/%/R/%' AND source_url LIKE '%/showbidDocument/%'"
+    );
+    if (r.affectedRows) console.log(`[Documents] Fixed ${r.affectedRows} GeM reverse-auction document links`);
+}
 
 const ETENDERS_SEARCH_URL = 'https://etenders.gov.in/eprocure/app?page=FrontEndAdvancedSearch&service=page';
 
@@ -86,6 +106,8 @@ function prettyFileName(file) {
 function labelForLink(url, namedFiles) {
     const file = decodeURIComponent(url.split('?')[0].split('/').pop() || '');
     const ext = extOf(url);
+    // A reverse auction links back to the bid it came from (that bid's full document)
+    if (/showbidDocument\/\d+/i.test(url)) return { label: 'Original bid document (before the reverse auction)', kind: 'buyer', type: 'pdf' };
     if (/gtc\/pdfByDate/i.test(url)) return { label: 'GeM General Terms & Conditions (GTC)', kind: 'terms', type: 'pdf' };
     if (/bidsla/i.test(url)) return { label: 'Service Level Agreement (SLA)', kind: 'terms', type: 'web' };
     if (/ATC_/i.test(url) || /slafds/i.test(url)) return { label: 'Additional Terms & Conditions (ATC) by buyer', kind: 'terms', type: ext || 'doc' };
@@ -115,7 +137,8 @@ async function parseGemBidPdf(buffer) {
     // Clickable links inside the PDF (URI annotations)
     const raw = buffer.toString('latin1');
     const urls = [...new Set([...raw.matchAll(/\/URI\s*\((https?:[^)]+)\)/g)].map((m) => m[1].replace(/\\([()\\])/g, '$1')))]
-        .filter((u) => !/downloadOmppdfile\/?$/i.test(u));
+        // skip empty links and the PDF generator's own footer link (tcpdf.org)
+        .filter((u) => !/downloadOmppdfile\/?$/i.test(u) && !/tcpdf\.org/i.test(u));
     const attachments = numberDuplicates(urls.map((url) => ({ url, ...labelForLink(url, namedFiles) })));
 
     const details = {
@@ -155,7 +178,8 @@ async function parseGemBidPdf(buffer) {
 /* ------------------------------------------------------------------ */
 
 async function fetchGemDocuments(tender) {
-    const res = await gemHttp.get(tender.source_url, {
+    const docUrl = gemDocumentUrl(tender.reference_no, tender.source_url);
+    const res = await gemHttp.get(docUrl, {
         responseType: 'arraybuffer',
         headers: { 'User-Agent': UA, Accept: 'application/pdf,*/*' },
         timeout: 30000,
@@ -166,6 +190,9 @@ async function fetchGemDocuments(tender) {
         throw new AppError('GeM did not return the bid document (it may have been withdrawn)', 502);
     }
     const buffer = Buffer.from(res.data);
+    if (!buffer.length) {
+        throw new AppError('GeM sent an empty bid document. Open it on GeM with the Source link, or try again later.', 502);
+    }
     const parsed = await parseGemBidPdf(buffer);
 
     const conn = await pool.getConnection();
@@ -179,7 +206,7 @@ async function fetchGemDocuments(tender) {
         await conn.execute(
             `INSERT INTO tender_documents (id, tender_id, file_name, file_path, file_type, file_size, storage_key, is_primary, ocr_status, extracted_text, created_at)
              VALUES (?, ?, ?, ?, 'pdf', ?, 'source', 1, 'done', ?, NOW())`,
-            [uuidv4(), tender.id, bidLabel, tender.source_url, buffer.length, parsed.text]
+            [uuidv4(), tender.id, bidLabel, docUrl, buffer.length, parsed.text]
         );
         for (const a of parsed.attachments) {
             await conn.execute(
@@ -238,7 +265,7 @@ async function getDocumentsBundle(tenderId, { refresh = false } = {}) {
     const tender = rows[0];
     if (!tender) throw new AppError('Tender not found', 404);
 
-    const isGem = tender.adapter_type === 'gem' && /showbidDocument/i.test(tender.source_url || '');
+    const isGem = tender.adapter_type === 'gem' && /showbidDocument|showradocumentPdf/i.test(tender.source_url || '');
     let fetchError = null;
     const stale = !tender.docs_fetched_at || Date.now() - new Date(tender.docs_fetched_at).getTime() > REFRESH_AFTER_MS;
     if (isGem && (refresh || stale)) {
@@ -303,4 +330,4 @@ async function getDocumentsBundle(tenderId, { refresh = false } = {}) {
     };
 }
 
-module.exports = { getDocumentsBundle, parseGemBidPdf };
+module.exports = { getDocumentsBundle, parseGemBidPdf, gemDocumentUrl, fixGemRaLinks };
