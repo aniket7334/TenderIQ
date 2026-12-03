@@ -46,18 +46,24 @@ function StatCard({ label, value, note, icon: Icon, to }) {
   const body = (
     <>
       <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-gray-500">{label}</p>
-        <Icon className="h-4 w-4 text-gray-400" />
+        <p className="text-sm font-medium text-gray-500 transition-colors group-hover:text-white/85">{label}</p>
+        <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-500 transition-colors group-hover:bg-white/20 group-hover:text-white">
+          <Icon className="h-4 w-4" />
+        </span>
       </div>
-      <p className="mt-2 text-3xl font-semibold tracking-tight text-gray-900">
+      <p className="mt-2 text-3xl font-semibold tracking-tight text-gray-900 transition-colors group-hover:text-white">
         {typeof value === 'number' ? value.toLocaleString() : value}
       </p>
-      {note && <p className="mt-1 text-xs text-gray-500">{note}</p>}
+      {note && <p className="mt-1 text-xs text-gray-500 transition-colors group-hover:text-white/80">{note}</p>}
     </>
   );
-  const cls = 'block rounded-xl border border-gray-200 bg-white p-5 transition-colors';
+  const cls = 'group block rounded-xl border border-gray-200 bg-white p-5 transition-all duration-200';
+  // Hover (3 Dec 2026): the card fills with the sidebar blue, lifts a little, text turns white
   return to ? (
-    <Link to={to} className={clsx(cls, 'hover:border-gray-300 hover:bg-gray-50/60')}>
+    <Link
+      to={to}
+      className={clsx(cls, 'hover:-translate-y-0.5 hover:border-brand-600 hover:bg-brand-600 hover:shadow-lg hover:shadow-brand-600/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400')}
+    >
       {body}
     </Link>
   ) : (
