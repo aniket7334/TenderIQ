@@ -96,14 +96,25 @@ function greetingFor(h) {
   return { text: 'Good evening', Icon: Moon };
 }
 
-function GreetingCard({ name }) {
+const ROLE_NAMES = { admin: 'Admin', manager: 'Manager', analyst: 'Analyst', viewer: 'Viewer' };
+
+// Who to greet: the person's first name; for an account without a personal name (no name, or a
+// built-in one such as "TenderIQ Admin") the role instead, e.g. "Good morning, Admin"
+function greetName(name, role) {
+  const n = (name || '').trim();
+  if (n && !/^tenderiq\b/i.test(n)) return n.split(/\s+/)[0];
+  return ROLE_NAMES[role] || 'there';
+}
+
+function GreetingCard({ name, role }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(t);
   }, []);
   const { text, Icon } = greetingFor(now.getHours());
-  const first = (name || '').split(' ')[0];
+  const who = greetName(name, role);
+  const roleLabel = ROLE_NAMES[role];
   const day = now.toLocaleDateString('en-IN', { weekday: 'long' });
   const date = now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   const time = now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
@@ -116,10 +127,13 @@ function GreetingCard({ name }) {
         </span>
         <div className="min-w-0">
           <p className="truncate text-base font-semibold leading-tight">
-            {text}{first ? `, ${first}` : ''}
+            {text}, {who}
           </p>
-          <p className="mt-0.5 text-xs text-white/85">
-            {day}, {date} · {time}
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-white/85">
+            {roleLabel && who !== roleLabel && (
+              <span className="rounded-full bg-white/20 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wider text-white">{roleLabel}</span>
+            )}
+            <span>{day}, {date} · {time}</span>
           </p>
         </div>
       </div>
@@ -248,7 +262,7 @@ export default function DashboardPage() {
             <p className="mt-1 text-sm text-gray-500">Overview of your tender pipeline</p>
           </div>
           {/* Small greeting card: good morning / afternoon / evening, day, date and time */}
-          <GreetingCard name={user?.full_name || user?.fullName} />
+          <GreetingCard name={user?.full_name || user?.fullName} role={user?.role} />
           <LiveStatus sync={sync} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
