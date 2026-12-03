@@ -285,7 +285,7 @@ export default function AppLayout({ children }) {
       {/* Sidebar - mobile drawer */}
       <aside
         className={clsx(
-          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-brand-600 shadow-xl transition-transform duration-200 lg:hidden',
+          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-gradient-to-b from-brand-400 via-brand-600 to-brand-900 shadow-xl transition-transform duration-200 lg:hidden',
           mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
@@ -295,7 +295,7 @@ export default function AppLayout({ children }) {
       {/* Sidebar - desktop */}
       <aside
         className={clsx(
-          'hidden lg:flex h-screen flex-col bg-brand-600 transition-all duration-200',
+          'hidden lg:flex h-screen flex-col bg-gradient-to-b from-brand-400 via-brand-600 to-brand-900 transition-all duration-200',
           sidebarCollapsed ? 'w-[68px]' : 'w-60',
         )}
       >
@@ -319,7 +319,7 @@ export default function AppLayout({ children }) {
           {/* Search (full-width, primary header element) */}
           <div className="flex flex-1 items-center">
             <form role="search" onSubmit={handleSearchSubmit} className="relative w-full max-w-2xl">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 sm:left-4" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-500 sm:left-4" />
               <input
                 type="text"
                 value={searchQuery}
@@ -345,7 +345,7 @@ export default function AppLayout({ children }) {
                 )}
                 <button
                   type="submit"
-                  className="flex h-8 w-9 items-center justify-center rounded-md bg-brand-700 text-white transition-colors hover:bg-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                  className="flex h-8 w-9 items-center justify-center rounded-md bg-brand-500 bg-brand-gradient text-white shadow-sm shadow-brand-500/40 transition-colors hover:bg-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                   aria-label="Search"
                   title="Search (Enter)"
                 >
@@ -405,7 +405,7 @@ export default function AppLayout({ children }) {
                     {user?.role === 'admin' ? 'Procurement Lead' : (user?.role || 'Member')}
                   </p>
                 </div>
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-500 font-serif sm:h-10 sm:w-10 text-sm font-semibold text-white ring-2 ring-gray-200">
+                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-500 bg-brand-gradient font-serif sm:h-10 sm:w-10 text-sm font-semibold text-white ring-2 ring-gray-200">
                   {initials}
                 </div>
               </button>

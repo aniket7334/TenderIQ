@@ -6,7 +6,7 @@ const variantStyles = {
   // Hover: every button fills with the brand blue (brand-600) and white text; the main blue
   // button deepens to it. Danger buttons keep their red.
   primary:
-    'bg-brand-500 text-white shadow-[0_1px_0_rgba(255,255,255,0.15)_inset,0_4px_12px_-4px_rgba(22,141,228,0.45)] hover:bg-brand-600 focus-visible:ring-blue-500',
+    'bg-brand-500 bg-gradient-to-r from-brand-700 via-brand-500 to-brand-400 text-white shadow-[0_1px_0_rgba(255,255,255,0.2)_inset,0_6px_16px_-6px_rgba(22,141,228,0.6)] hover:from-brand-800 hover:via-brand-600 hover:to-brand-500 focus-visible:ring-blue-500',
   secondary:
     'bg-gray-100 text-gray-900 hover:bg-brand-600 hover:text-white focus-visible:ring-gray-400',
   danger:

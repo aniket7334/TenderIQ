@@ -2,6 +2,151 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Brand gradient themes (3 Dec 2026): blue is the default; html[data-theme] switches it */
+:root {
+  --brand-50: 238 247 254;
+  --brand-100: 216 237 252;
+  --brand-200: 179 220 250;
+  --brand-300: 128 196 245;
+  --brand-400: 67 166 238;
+  --brand-500: 22 141 228;
+  --brand-600: 10 116 201;
+  --brand-700: 11 94 163;
+  --brand-800: 11 90 154;
+  --brand-900: 11 75 130;
+  --brand-950: 8 54 95;
+}
+html[data-theme="aurora"] {
+  --brand-50: 236 254 255;
+  --brand-100: 207 250 254;
+  --brand-200: 165 243 252;
+  --brand-300: 103 232 249;
+  --brand-400: 34 211 238;
+  --brand-500: 6 182 212;
+  --brand-600: 8 145 178;
+  --brand-700: 14 116 144;
+  --brand-800: 109 40 217;
+  --brand-900: 91 33 182;
+  --brand-950: 59 7 100;
+}
+html[data-theme="royal"] {
+  --brand-50: 238 242 255;
+  --brand-100: 224 231 255;
+  --brand-200: 199 210 254;
+  --brand-300: 165 180 252;
+  --brand-400: 129 140 248;
+  --brand-500: 99 102 241;
+  --brand-600: 79 70 229;
+  --brand-700: 67 56 202;
+  --brand-800: 107 33 168;
+  --brand-900: 88 28 135;
+  --brand-950: 59 7 100;
+}
+html[data-theme="sunset"] {
+  --brand-50: 255 247 237;
+  --brand-100: 255 237 213;
+  --brand-200: 254 215 170;
+  --brand-300: 253 186 116;
+  --brand-400: 251 146 60;
+  --brand-500: 249 115 22;
+  --brand-600: 234 88 12;
+  --brand-700: 219 39 119;
+  --brand-800: 190 24 93;
+  --brand-900: 157 23 77;
+  --brand-950: 80 7 36;
+}
+html[data-theme="emerald"] {
+  --brand-50: 236 253 245;
+  --brand-100: 209 250 229;
+  --brand-200: 167 243 208;
+  --brand-300: 110 231 183;
+  --brand-400: 52 211 153;
+  --brand-500: 16 185 129;
+  --brand-600: 5 150 105;
+  --brand-700: 4 120 87;
+  --brand-800: 15 118 110;
+  --brand-900: 17 94 89;
+  --brand-950: 4 47 46;
+}
+html[data-theme="crimson"] {
+  --brand-50: 255 241 242;
+  --brand-100: 255 228 230;
+  --brand-200: 254 205 211;
+  --brand-300: 253 164 175;
+  --brand-400: 251 113 133;
+  --brand-500: 244 63 94;
+  --brand-600: 225 29 72;
+  --brand-700: 190 18 60;
+  --brand-800: 159 18 57;
+  --brand-900: 136 19 55;
+  --brand-950: 76 5 25;
+}
+html[data-theme="gold"] {
+  --brand-50: 255 251 235;
+  --brand-100: 254 243 199;
+  --brand-200: 253 230 138;
+  --brand-300: 252 211 77;
+  --brand-400: 251 191 36;
+  --brand-500: 245 158 11;
+  --brand-600: 217 119 6;
+  --brand-700: 180 83 9;
+  --brand-800: 154 52 18;
+  --brand-900: 124 45 18;
+  --brand-950: 67 20 7;
+}
+html[data-theme="berry"] {
+  --brand-50: 253 242 248;
+  --brand-100: 252 231 243;
+  --brand-200: 251 207 232;
+  --brand-300: 249 168 212;
+  --brand-400: 244 114 182;
+  --brand-500: 236 72 153;
+  --brand-600: 219 39 119;
+  --brand-700: 190 24 93;
+  --brand-800: 134 25 143;
+  --brand-900: 112 26 117;
+  --brand-950: 74 4 78;
+}
+html[data-theme="lagoon"] {
+  --brand-50: 240 249 255;
+  --brand-100: 224 242 254;
+  --brand-200: 186 230 253;
+  --brand-300: 125 211 252;
+  --brand-400: 56 189 248;
+  --brand-500: 14 165 233;
+  --brand-600: 2 132 199;
+  --brand-700: 3 105 161;
+  --brand-800: 15 118 110;
+  --brand-900: 19 78 74;
+  --brand-950: 4 47 46;
+}
+html[data-theme="midnight"] {
+  --brand-50: 241 245 249;
+  --brand-100: 226 232 240;
+  --brand-200: 203 213 225;
+  --brand-300: 165 180 252;
+  --brand-400: 99 102 241;
+  --brand-500: 79 70 229;
+  --brand-600: 55 48 163;
+  --brand-700: 49 46 129;
+  --brand-800: 30 27 75;
+  --brand-900: 23 32 54;
+  --brand-950: 15 23 42;
+}
+html[data-theme="graphite"] {
+  --brand-50: 248 250 252;
+  --brand-100: 241 245 249;
+  --brand-200: 226 232 240;
+  --brand-300: 203 213 225;
+  --brand-400: 100 116 139;
+  --brand-500: 71 85 105;
+  --brand-600: 51 65 85;
+  --brand-700: 30 41 59;
+  --brand-800: 30 41 59;
+  --brand-900: 15 23 42;
+  --brand-950: 2 6 23;
+}
+
 @layer base {
   *:focus-visible {
     @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-white;
@@ -20,16 +165,45 @@
     font-family: 'Work Sans', Inter, sans-serif;
     font-weight: 600;
     letter-spacing: -0.01em;
-    color: theme('colors.brand.500') !important;
+    /* Bold gradient style (3 Dec 2026): titles in a blue gradient */
+    background-image: linear-gradient(90deg, rgb(var(--brand-600)) 0%, rgb(var(--brand-500)) 45%, rgb(var(--brand-400)) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent !important;
+    width: fit-content;
+  }
+
+  /* Table headers: a soft blue wash with blue labels */
+  main thead tr {
+    background-image: linear-gradient(90deg, rgb(var(--brand-50)) 0%, #f5f8fb 100%) !important;
+  }
+  main thead th {
+    color: theme('colors.brand.700') !important;
   }
 }
 
 @layer components {
+  /* Bold gradient style: the one blue gradient for fills (buttons, chips, icon tiles) */
+  .bg-brand-gradient {
+    background-image: linear-gradient(135deg, rgb(var(--brand-400)) 0%, rgb(var(--brand-500)) 45%, rgb(var(--brand-800)) 100%);
+  }
+  .bg-brand-gradient:hover {
+    filter: brightness(1.06);
+  }
+
   /* White cards float on the grey page with a soft, wide shadow (appointments-app look) */
   main .rounded-xl.border.bg-white,
   main .rounded-2xl.border.bg-white,
   main section.rounded-xl.border {
     box-shadow: 0 1px 2px rgba(16, 40, 72, 0.04), 0 8px 24px -12px rgba(16, 40, 72, 0.12);
+  }
+
+  /* Tender cards (Tenders page): a deeper blue shadow on hover, a small one while pressed */
+  main li.rounded-xl.border.bg-white:hover {
+    box-shadow: 0 4px 10px -4px rgba(16, 40, 72, 0.10), 0 20px 40px -18px rgb(var(--brand-500) / 0.45);
+  }
+  main li.rounded-xl.border.bg-white:active {
+    box-shadow: 0 2px 6px -2px rgba(16, 40, 72, 0.10), 0 6px 14px -8px rgb(var(--brand-500) / 0.35);
   }
 
   .scrollbar-thin {
@@ -73,7 +247,7 @@
 }
 
 /*
- * Button hover = brand blue (brand-600, #0a74c9) with white text, app-wide (2 Dec 2026; blue since 3 Dec).
+ * Button hover = brand blue (brand-600, rgb(var(--brand-600))) with white text, app-wide (2 Dec 2026; blue since 3 Dec).
  * The shared <Button> sets it in components/ui/button.jsx; this rule gives the same hover to the
  * many hand-made buttons that used a light-grey hover (Refresh, Export CSV, Columns, Clear, the
  * eye / download / edit icons, page numbers, the rows-per-page dropdown …) and the pale-navy
@@ -89,8 +263,8 @@ button:not(:disabled):is(
   [class*="hover:bg-blue-100"],
   [class*="hover:bg-brand-50"]
 ):hover {
-  background-color: #0a74c9;
-  border-color: #0a74c9;
+  background-color: rgb(var(--brand-600));
+  border-color: rgb(var(--brand-600));
   color: #ffffff;
 }
 button:not(:disabled):is(

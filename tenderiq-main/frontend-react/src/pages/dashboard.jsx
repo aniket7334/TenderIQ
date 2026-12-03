@@ -42,27 +42,39 @@ const daysUntil = (d) => {
 
 const daysLabel = (days) => (days === 0 ? 'Today' : days === 1 ? '1 day left' : `${days} days left`);
 
-function StatCard({ label, value, note, icon: Icon, to }) {
+// Bold gradient style (3 Dec 2026): each key number sits on its own blue-family gradient
+const STAT_TONES = {
+  blue: 'from-brand-400 via-brand-500 to-brand-700 shadow-brand-500/30',
+  teal: 'from-cyan-400 via-sky-500 to-brand-600 shadow-cyan-500/30',
+  violet: 'from-violet-500 via-brand-500 to-brand-400 shadow-violet-500/30',
+  ocean: 'from-brand-600 via-brand-700 to-brand-900 shadow-brand-800/30',
+};
+
+function StatCard({ label, value, note, icon: Icon, to, tone = 'blue' }) {
   const body = (
     <>
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-gray-500 transition-colors group-hover:text-white/85">{label}</p>
-        <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-500 transition-colors group-hover:bg-white/20 group-hover:text-white">
+      {/* soft light circle for depth */}
+      <span aria-hidden className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/15 transition-transform duration-300 group-hover:scale-125" />
+      <div className="relative flex items-center justify-between">
+        <p className="text-sm font-medium text-white/85">{label}</p>
+        <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/20 text-white ring-1 ring-white/25">
           <Icon className="h-4 w-4" />
         </span>
       </div>
-      <p className="mt-2 text-3xl font-semibold tracking-tight text-gray-900 transition-colors group-hover:text-white">
+      <p className="relative mt-2 text-3xl font-semibold tracking-tight text-white">
         {typeof value === 'number' ? value.toLocaleString() : value}
       </p>
-      {note && <p className="mt-1 text-xs text-gray-500 transition-colors group-hover:text-white/80">{note}</p>}
+      {note && <p className="relative mt-1 text-xs text-white/80">{note}</p>}
     </>
   );
-  const cls = 'group block rounded-xl border border-gray-200 bg-white p-5 transition-all duration-200';
-  // Hover (3 Dec 2026): the card fills with the sidebar blue, lifts a little, text turns white
+  const cls = clsx(
+    'group relative block overflow-hidden rounded-xl bg-gradient-to-br p-5 shadow-lg transition-all duration-200',
+    STAT_TONES[tone] || STAT_TONES.blue,
+  );
   return to ? (
     <Link
       to={to}
-      className={clsx(cls, 'hover:-translate-y-0.5 hover:border-brand-600 hover:bg-brand-600 hover:shadow-lg hover:shadow-brand-600/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400')}
+      className={clsx(cls, 'hover:-translate-y-1 hover:shadow-xl hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2')}
     >
       {body}
     </Link>
@@ -210,6 +222,7 @@ export default function DashboardPage() {
       {/* Key numbers — Total = India tenders (stored) + Europe (TED) and UK (Find a Tender) counted live, not stored */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
+          tone="blue"
           label="Total tenders"
           value={(stats?.total_tenders ?? 0) + (stats?.europe_live_total ?? 0) + (stats?.uk_live_total ?? 0) + (stats?.worldbank_live_total ?? 0) + (stats?.mideast_live_total ?? 0) + (stats?.southamerica_live_total ?? 0) + (stats?.northamerica_live_total ?? 0) + (stats?.southeastasia_live_total ?? 0)}
           note={
@@ -230,6 +243,7 @@ export default function DashboardPage() {
           to="/tenders"
         />
         <StatCard
+          tone="teal"
           label="Shortlisted"
           value={stats?.tenders_by_status?.['interested'] ?? stats?.active_tenders ?? 0}
           note="Marked for follow-up"
@@ -237,6 +251,7 @@ export default function DashboardPage() {
           to="/shortlisted"
         />
         <StatCard
+          tone="violet"
           label="Pending review"
           value={stats?.tenders_by_status?.['new'] ?? stats?.tenders_by_status?.['scraped'] ?? 0}
           note="Not yet reviewed"
@@ -244,6 +259,7 @@ export default function DashboardPage() {
           to="/tenders?status=new"
         />
         <StatCard
+          tone="ocean"
           label="Closing soon"
           value={stats?.closing_soon ?? 0}
           note="Within the next 7 days"

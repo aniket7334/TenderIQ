@@ -30,7 +30,7 @@ export default function AdminLayout({ children }) {
     <div className="space-y-6">
       {/* Admin header */}
       <div className="flex items-center gap-3">
-        <div className="rounded-lg bg-brand-500 p-2">
+        <div className="rounded-lg bg-brand-500 bg-brand-gradient p-2">
           <Settings className="h-5 w-5 text-white" />
         </div>
         <div>
@@ -39,9 +39,9 @@ export default function AdminLayout({ children }) {
         </div>
       </div>
 
-      {/* Admin sub-nav */}
-      <div className="border-b border-gray-200">
-        <nav className="scrollbar-none -mb-px flex space-x-6 overflow-x-auto">
+      {/* Admin sub-nav: pill tabs, the active one in the blue gradient (3 Dec 2026) */}
+      <div className="rounded-xl border border-gray-200 bg-white p-1.5 shadow-sm">
+        <nav className="scrollbar-none flex gap-1 overflow-x-auto">
           {adminNavItems.map((item) => {
             const isActive = pathname === item.href;
             return (
@@ -49,10 +49,10 @@ export default function AdminLayout({ children }) {
                 key={item.href}
                 to={item.href}
                 ref={isActive ? activeRef : undefined}
-                className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-1 py-3 text-sm font-medium transition-colors ${
+                className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-all ${
                   isActive
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
+                    ? 'bg-brand-500 bg-brand-gradient text-white shadow-md shadow-brand-500/30'
+                    : 'text-gray-600 hover:bg-[#eef7fe] hover:text-brand-600'
                 }`}
               >
                 <item.icon className="h-4 w-4" />

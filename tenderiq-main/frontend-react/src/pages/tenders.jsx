@@ -22,8 +22,6 @@ import {
   Building2,
   MapPin,
   ArrowRight,
-  LayoutList,
-  LayoutGrid,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -226,7 +224,7 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
   const statusText = tender.is_live ? 'Live' : getStatusLabel(tender.internal_status || tender.status);
   const statusCls = tender.is_live ? 'border-gray-200 text-gray-600' : getStatusColor(tender.internal_status || tender.status);
   return (
-    <li className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md sm:p-5">
+    <li className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-xl hover:shadow-brand-500/15 active:translate-y-0 active:shadow-md active:shadow-brand-500/10 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-5">
         <div className="flex min-w-0 flex-1 gap-3">
           <span className="w-7 flex-shrink-0 pt-0.5 text-base font-bold text-gray-900">{number}.</span>
@@ -297,7 +295,7 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
             <button
               type="button"
               onClick={() => onOpen(tender.id)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-500 bg-brand-gradient px-4 py-2 text-sm font-semibold text-white shadow-md shadow-brand-500/30 transition-all hover:shadow-lg hover:shadow-brand-500/40 active:scale-[0.98]"
             >
               View tender <ArrowRight className="h-4 w-4" />
             </button>
@@ -384,22 +382,10 @@ function TendersPageContent() {
   const [searchUnderstood, setSearchUnderstood] = useState(null);
   // With a search: how many results are still open (they are listed first)
   const [openTotal, setOpenTotal] = useState(null);
-  // Row spacing: Relaxed by default; a person's own choice is remembered in this browser
-  const [density, setDensityState] = useState(() => {
-    try { return localStorage.getItem('tenderiq_density') || 'relaxed'; } catch { return 'relaxed'; }
-  });
-  // List layout: Table or Cards (preview of the card layout; remembered in this browser)
-  const [layout, setLayoutState] = useState(() => {
-    try { return localStorage.getItem('tenderiq_layout') || 'table'; } catch { return 'table'; }
-  });
-  const setLayout = (l) => {
-    setLayoutState(l);
-    try { localStorage.setItem('tenderiq_layout', l); } catch { /* private mode */ }
-  };
-  const setDensity = (d) => {
-    setDensityState(d);
-    try { localStorage.setItem('tenderiq_density', d); } catch { /* private mode */ }
-  };
+  // Tenders are listed as cards only (3 Dec 2026; the Table layout and row-spacing switch were removed).
+  // The table code below stays for now but is not shown.
+  const layout = 'cards';
+  const density = 'relaxed';
   const [filters, setFilters] = useState({
     search: searchParams.get('search') || '',
     status: searchParams.get('status') || '',
@@ -820,7 +806,7 @@ function TendersPageContent() {
           <button
             type="button"
             onClick={() => setShowFilters(!showFilters)}
-            className="inline-flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand-500/30 hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-gray-400"
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-500 bg-brand-gradient px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand-500/30 focus:outline-none focus:ring-2 focus:ring-gray-400"
           >
             <SlidersHorizontal className="h-4 w-4" />
             Advanced Filters
@@ -830,38 +816,6 @@ function TendersPageContent() {
               </span>
             )}
           </button>
-
-          {/* Layout: Table or Cards */}
-          <div className="flex items-center rounded-lg border border-gray-200 bg-white p-0.5 text-sm" role="group" aria-label="List layout">
-            {[['table', 'Table', LayoutList], ['cards', 'Cards', LayoutGrid]].map(([key, label, Icon]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setLayout(key)}
-                aria-pressed={layout === key}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
-                  layout === key ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
-                }`}
-              >
-                <Icon className="h-4 w-4" /> {label}
-              </button>
-            ))}
-          </div>
-
-          {/* Density toggle */}
-          <div className="hidden sm:flex items-center rounded-lg border border-gray-200 bg-white p-0.5 text-sm">
-            {['compact', 'standard', 'relaxed'].map((d) => (
-              <button
-                key={d}
-                onClick={() => setDensity(d)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  density === d ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
-                }`}
-              >
-                {d[0].toUpperCase() + d.slice(1)}
-              </button>
-            ))}
-          </div>
 
           <span className="hidden h-6 w-px bg-gray-200 lg:block" />
           <p className="text-sm text-gray-500">
@@ -1912,7 +1866,7 @@ function TendersPageContent() {
                       onClick={() => updateFilter('page', p)}
                       className={`min-w-[32px] rounded-md px-2 py-1 text-sm font-medium ${
                         filters.page === p
-                          ? 'bg-brand-500 text-white'
+                          ? 'bg-brand-500 bg-brand-gradient text-white'
                           : 'text-gray-700 hover:bg-gray-100'
                       }`}
                     >

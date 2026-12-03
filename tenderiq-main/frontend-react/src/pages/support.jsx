@@ -248,7 +248,7 @@ function ContactTab() {
               className={clsx(
                 'rounded-full border px-3 py-1.5 text-sm transition-colors',
                 category === c
-                  ? 'border-brand-500 bg-brand-500 text-white'
+                  ? 'border-brand-500 bg-brand-500 bg-brand-gradient text-white'
                   : 'border-gray-300 bg-white text-gray-700 hover:border-brand-600',
               )}
             >
@@ -332,7 +332,7 @@ function RequestsTab() {
             onClick={() => setFilter(key)}
             className={clsx(
               'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors',
-              filter === key ? 'border-brand-500 bg-brand-500 text-white' : 'border-gray-300 bg-white text-gray-700 hover:border-brand-600',
+              filter === key ? 'border-brand-500 bg-brand-500 bg-brand-gradient text-white' : 'border-gray-300 bg-white text-gray-700 hover:border-brand-600',
             )}
           >
             {label}

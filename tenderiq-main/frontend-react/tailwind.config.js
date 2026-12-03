@@ -1,18 +1,8 @@
-// Appointments-app look (3 Dec 2026): bright sky blue (titles, links, buttons) with deep blue
-// for the sidebar and hover fills. Kept under the name NAVY so every brand/blue/indigo class follows it.
-const NAVY = {
-  50: '#eef7fe',
-  100: '#d8edfc',
-  200: '#b3dcfa',
-  300: '#80c4f5',
-  400: '#43a6ee',
-  500: '#168de4',
-  600: '#0a74c9',
-  700: '#0b5ea3',
-  800: '#0b5a9a',
-  900: '#0b4b82',
-  950: '#08365f',
-};
+// Brand colour: CSS variables (globals.css) so the gradient theme can be switched; blue is the
+// default. Kept under the name NAVY so every brand/blue/indigo class follows it.
+const NAVY = Object.fromEntries(
+  [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((n) => [n, `rgb(var(--brand-${n}) / <alpha-value>)`]),
+);
 
 /** @type {import('tailwindcss').Config} */
 export default {

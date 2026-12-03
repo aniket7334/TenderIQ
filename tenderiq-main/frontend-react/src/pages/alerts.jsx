@@ -251,7 +251,7 @@ export default function AlertsPage() {
       {/* Turn-on banner */}
       {settings && !anyOn && (
         <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center">
-          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-brand-500 text-white">
+          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-brand-500 bg-brand-gradient text-white">
             <BellRing className="h-5 w-5" />
           </span>
           <div className="min-w-0 flex-1">
