@@ -148,15 +148,15 @@ export default function AppLayout({ children }) {
   const sidebarContent = (
     <>
       {/* Logo */}
-      <div className="flex h-20 items-center border-b border-gray-100 px-5">
+      <div className="flex h-20 items-center border-b border-white/15 px-5">
         <Link to="/dashboard" className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-600 text-white shadow-md shadow-brand-500/30">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-brand-600 shadow-md shadow-brand-900/25">
             <Briefcase className="h-5 w-5" strokeWidth={1.75} />
           </div>
           {!sidebarCollapsed && (
             <div className="flex flex-col leading-tight">
-              <span className="text-[19px] font-semibold tracking-tight text-gray-900">TenderIQ</span>
-              <span className="whitespace-nowrap text-[9.5px] font-medium uppercase tracking-[0.12em] text-gray-400">
+              <span className="text-[19px] font-semibold tracking-tight text-white">TenderIQ</span>
+              <span className="whitespace-nowrap text-[9.5px] font-medium uppercase tracking-[0.12em] text-white/70">
                 Enterprise Procurement
               </span>
             </div>
@@ -165,7 +165,7 @@ export default function AppLayout({ children }) {
         {/* Mobile close */}
         <button
           onClick={() => setMobileSidebarOpen(false)}
-          className="ml-auto rounded-lg p-1 text-gray-400 hover:bg-[#eef7fe] hover:text-brand-600 lg:hidden"
+          className="ml-auto rounded-lg p-1 text-white/75 hover:bg-white/15 hover:text-white lg:hidden"
         >
           <X className="h-5 w-5" />
         </button>
@@ -183,12 +183,12 @@ export default function AppLayout({ children }) {
           return (
           <div key={idx} className={clsx(idx > 0 && 'mt-6')}>
             {section.title && !sidebarCollapsed && (
-              <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-gray-400">
+              <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/60">
                 {section.title}
               </p>
             )}
             {section.title && sidebarCollapsed && (
-              <div className="mb-2 border-t border-gray-100" />
+              <div className="mb-2 border-t border-white/15" />
             )}
             <ul className="space-y-1">
               {section.items.map((item) => {
@@ -202,13 +202,13 @@ export default function AppLayout({ children }) {
                       className={clsx(
                         'relative flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors',
                         active
-                          ? 'bg-brand-50 font-semibold text-brand-600 before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-brand-500'
-                          : 'text-gray-600 hover:bg-gray-50 hover:text-brand-600',
+                          ? 'bg-white font-semibold text-brand-600 shadow-md shadow-brand-900/20'
+                          : 'text-white/85 hover:bg-white/15 hover:text-white',
                         sidebarCollapsed && 'justify-center',
                       )}
                       title={sidebarCollapsed ? item.label : undefined}
                     >
-                      <Icon className={clsx('h-[18px] w-[18px] flex-shrink-0', active ? 'text-brand-500' : 'text-gray-400')} strokeWidth={1.75} />
+                      <Icon className={clsx('h-[18px] w-[18px] flex-shrink-0', active ? 'text-brand-600' : 'text-white/75')} strokeWidth={1.75} />
                       {!sidebarCollapsed && <span>{item.label}</span>}
                     </Link>
                   </li>
@@ -222,10 +222,10 @@ export default function AppLayout({ children }) {
       </SidebarScroll>
 
       {/* Collapse toggle (desktop only) */}
-      <div className="hidden border-t border-gray-100 px-3 py-2 lg:block">
+      <div className="hidden border-t border-white/15 px-3 py-2 lg:block">
         <button
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          className="flex w-full items-center justify-center rounded-md p-2 text-gray-400 hover:bg-[#eef7fe] hover:text-brand-600"
+          className="flex w-full items-center justify-center rounded-md p-2 text-white/75 hover:bg-white/15 hover:text-white"
           aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           {sidebarCollapsed ? (
@@ -237,14 +237,14 @@ export default function AppLayout({ children }) {
       </div>
 
       {/* Bottom links */}
-      <div className="border-t border-gray-100 px-3 py-3">
+      <div className="border-t border-white/15 px-3 py-3">
         <ul className="space-y-1">
           <li>
             <Link
               to="/settings"
               className={clsx(
                 'flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors',
-                isActive('/settings') ? 'bg-brand-50 font-semibold text-brand-600' : 'text-gray-600 hover:bg-gray-50 hover:text-brand-600',
+                isActive('/settings') ? 'bg-white font-semibold text-brand-600 shadow-md shadow-brand-900/20' : 'text-white/85 hover:bg-white/15 hover:text-white',
                 sidebarCollapsed && 'justify-center',
               )}
               title={sidebarCollapsed ? 'Settings' : undefined}
@@ -258,7 +258,7 @@ export default function AppLayout({ children }) {
               to="/support"
               className={clsx(
                 'flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors',
-                isActive('/support') ? 'bg-brand-50 font-semibold text-brand-600' : 'text-gray-600 hover:bg-gray-50 hover:text-brand-600',
+                isActive('/support') ? 'bg-white font-semibold text-brand-600 shadow-md shadow-brand-900/20' : 'text-white/85 hover:bg-white/15 hover:text-white',
                 sidebarCollapsed && 'justify-center',
               )}
               title={sidebarCollapsed ? 'Support' : undefined}
@@ -285,7 +285,7 @@ export default function AppLayout({ children }) {
       {/* Sidebar - mobile drawer */}
       <aside
         className={clsx(
-          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-gray-200 bg-white shadow-xl transition-transform duration-200 lg:hidden',
+          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-brand-600 shadow-xl transition-transform duration-200 lg:hidden',
           mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
@@ -295,7 +295,7 @@ export default function AppLayout({ children }) {
       {/* Sidebar - desktop */}
       <aside
         className={clsx(
-          'hidden lg:flex h-screen flex-col border-r border-gray-200 bg-white transition-all duration-200',
+          'hidden lg:flex h-screen flex-col bg-brand-600 transition-all duration-200',
           sidebarCollapsed ? 'w-[68px]' : 'w-60',
         )}
       >
