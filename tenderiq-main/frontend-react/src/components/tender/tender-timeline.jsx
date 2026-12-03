@@ -47,9 +47,13 @@ export default function TenderTimeline({ tender, compact = false }) {
   }, []);
 
   if (!tender) return null;
+  // GeM reverse auctions ("GEM/…/R/…"): GeM gives the auction's start time, not a publish date
+  const isReverseAuction = /^GEM\/.*\/R\//i.test(tender.reference_number || tender.reference_no || '');
   const portal = tender.source_name ? tender.source_name.replace(/\s*\(.*\)\s*$/, '') : null;
   const steps = [
-    { key: 'published', title: 'Tender Published', text: 'Tender notice published.', date: tender.published_date || tender.issue_date },
+    isReverseAuction
+      ? { key: 'published', title: 'Reverse Auction Starts', text: 'Sellers can start bidding in the reverse auction.', date: tender.published_date || tender.issue_date }
+      : { key: 'published', title: 'Tender Published', text: 'Tender notice published.', date: tender.published_date || tender.issue_date },
     { key: 'start', title: 'Bid Submission Opens', text: 'Bids can be submitted from this date.', date: tender.submission_start_date },
     { key: 'clarify', title: 'Clarification / Pre-bid Queries', text: 'Last date to send questions to the buyer.', date: tender.clarification_date },
     {
@@ -71,6 +75,14 @@ export default function TenderTimeline({ tender, compact = false }) {
 
   const today = istDayNumber(new Date(now));
   const nextIdx = steps.findIndex((s) => s.d.getTime() > now);
+  // Today is before the first date (e.g. a reverse auction that starts tomorrow): a live "Now"
+  // step goes on top, counting down to the first date, so the timeline never looks stuck
+  const beforeStart = now < steps[0].d.getTime();
+  const untilFirstMs = beforeStart ? steps[0].d.getTime() - now : 0;
+  const untilFirst = untilFirstMs >= DAY
+    ? `${Math.floor(untilFirstMs / DAY)} d ${Math.floor((untilFirstMs % DAY) / 3600000)} h`
+    : `${Math.floor(untilFirstMs / 3600000)} h ${Math.floor((untilFirstMs % 3600000) / 60000)} min`;
+  const nowDate = new Date(now);
 
   return (
     <section className={clsx('rounded-xl border border-gray-200 bg-white shadow-sm', compact ? 'p-5' : 'p-4 sm:p-6')} aria-labelledby="tender-timeline-title">
@@ -82,6 +94,38 @@ export default function TenderTimeline({ tender, compact = false }) {
       </div>
 
       <ol className="relative">
+        {beforeStart && (
+          <li
+            className={compact
+              ? 'grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3'
+              : 'grid grid-cols-[minmax(0,7.5rem)_1.5rem_minmax(0,1fr)] gap-x-3 sm:grid-cols-[9rem_2rem_minmax(0,1fr)] sm:gap-x-4'}
+          >
+            {!compact && (
+              <div className="pb-7 pt-0.5 text-right sm:text-left">
+                <p className="text-sm font-bold text-red-600 sm:text-base">{fmtDay(nowDate)}</p>
+                <p className="text-xs text-gray-400 sm:text-sm">{fmtTime(nowDate) || '00:00 IST'}</p>
+              </div>
+            )}
+            {/* dashed red line from "now" down to the first date */}
+            <div className="relative flex justify-center">
+              <span className="absolute top-5 bottom-0 border-l-2 border-dashed border-red-300" aria-hidden />
+              <span className="relative z-10 mt-1 grid h-4 w-4 place-items-center" aria-hidden>
+                <span className="absolute inset-0 animate-ping rounded-full bg-red-400 opacity-60" />
+                <span className="relative block h-3 w-3 rounded-full border-2 border-white bg-red-600 shadow" />
+              </span>
+            </div>
+            <div className={compact ? 'pb-6' : 'pb-7'}>
+              {compact && (
+                <p className="text-xs font-semibold text-red-600">
+                  {fmtDay(nowDate)}<span className="font-normal text-gray-400"> · {fmtTime(nowDate) || '00:00 IST'}</span>
+                </p>
+              )}
+              <p className={clsx('font-semibold text-gray-900', compact && 'mt-0.5 text-sm')}>Now</p>
+              <p className="mt-0.5 text-sm text-gray-500">{steps[0].title} in {untilFirst}.</p>
+              <span className="mt-3 inline-block rounded-md bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-600">Live · not started yet</span>
+            </div>
+          </li>
+        )}
         {steps.map((s, i) => {
           const past = s.d.getTime() <= now;
           const isNext = i === nextIdx;
