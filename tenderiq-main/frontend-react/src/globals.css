@@ -190,6 +190,10 @@ html[data-theme="graphite"] {
   .bg-brand-gradient:hover {
     filter: brightness(1.06);
   }
+  /* Tender page tab boxes: no hover effect yet (3 Dec 2026) */
+  .tab-box.bg-brand-gradient:hover {
+    filter: none;
+  }
 
   /* White cards float on the grey page with a soft, wide shadow (appointments-app look) */
   main .rounded-xl.border.bg-white,

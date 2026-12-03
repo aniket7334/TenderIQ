@@ -630,28 +630,42 @@ export default function TenderDetailPage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Main content */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Tabs */}
-          <div className="border-b border-gray-200 -mx-4 sm:mx-0">
-            <nav className="flex gap-4 overflow-x-auto px-4 sm:gap-6 sm:px-0">
-              {tabs.map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.key}
-                    onClick={() => setActiveTab(tab.key)}
-                    className={`flex flex-shrink-0 items-center gap-2 border-b-2 pb-3 pt-1 text-sm font-medium transition-colors ${
-                      activeTab === tab.key
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
+          {/* Tabs as small boxes (3 Dec 2026); the open one is filled with the brand gradient.
+              No hover effect for now. A count like "Documents (3)" shows as a small badge. */}
+          <nav className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" aria-label="Tender sections">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.key;
+              const m = /^(.*) \((\d+)\)$/.exec(tab.label);
+              const label = m ? m[1] : tab.label;
+              const count = m ? Number(m[2]) : null;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  aria-pressed={active}
+                  className={`tab-box flex flex-shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors ${
+                    active
+                      ? 'border-transparent bg-brand-500 bg-brand-gradient text-white shadow-md shadow-brand-500/30'
+                      : 'border-gray-200 bg-white text-gray-600 shadow-sm'
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 ${active ? 'text-white' : 'text-brand-500'}`} />
+                  {label}
+                  {count != null && (
+                    <span
+                      className={`min-w-[1.25rem] rounded-md px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none ${
+                        active ? 'bg-white/25 text-white' : 'bg-brand-50 text-brand-600'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
           {/* Tab content */}
           {activeTab === 'overview' && (
