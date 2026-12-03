@@ -9,6 +9,10 @@ import {
   Landmark,
   ListChecks,
   Loader2,
+  Moon,
+  Sun,
+  Sunrise,
+  Sunset,
   RefreshCw,
   Star,
 } from 'lucide-react';
@@ -83,6 +87,46 @@ function StatCard({ label, value, note, icon: Icon, to, tone = 'blue' }) {
   );
 }
 
+// Greeting card (3 Dec 2026): a small card in the header — "Good morning / afternoon / evening"
+// with the day, date and time, updated every 30 seconds
+function greetingFor(h) {
+  if (h >= 5 && h < 12) return { text: 'Good morning', Icon: Sunrise };
+  if (h >= 12 && h < 17) return { text: 'Good afternoon', Icon: Sun };
+  if (h >= 17 && h < 21) return { text: 'Good evening', Icon: Sunset };
+  return { text: 'Good evening', Icon: Moon };
+}
+
+function GreetingCard({ name }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(t);
+  }, []);
+  const { text, Icon } = greetingFor(now.getHours());
+  const first = (name || '').split(' ')[0];
+  const day = now.toLocaleDateString('en-IN', { weekday: 'long' });
+  const date = now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const time = now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
+  return (
+    <section className="relative w-full overflow-hidden rounded-xl bg-brand-500 bg-gradient-to-br from-brand-400 via-brand-500 to-brand-700 px-4 py-3.5 text-white shadow-lg shadow-brand-500/25 sm:w-80">
+      <span aria-hidden className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/15" />
+      <div className="relative flex items-center gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/20 ring-1 ring-white/30">
+          <Icon className="h-5 w-5" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-base font-semibold leading-tight">
+            {text}{first ? `, ${first}` : ''}
+          </p>
+          <p className="mt-0.5 text-xs text-white/85">
+            {day}, {date} · {time}
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Panel({ title, subtitle, action, children }) {
   return (
     <section className="flex flex-col rounded-xl border border-gray-200 bg-white">
@@ -105,7 +149,8 @@ const ViewAll = ({ to }) => (
 );
 
 export default function DashboardPage() {
-  const role = useAuth((s) => s.user)?.role;
+  const user = useAuth((s) => s.user);
+  const role = user?.role;
   // GeM Now / Scrape Now: admins, managers and analysts (viewers are read-only)
   const canFetch = role === 'admin' || role === 'manager' || role === 'analyst';
   const [stats, setStats] = useState(null);
@@ -195,11 +240,16 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">Dashboard</h1>
-          <p className="mt-1 text-sm text-gray-500">Overview of your tender pipeline</p>
-          <LiveStatus sync={sync} className="mt-2" />
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        {/* Left: the title on top, the small greeting card under it, then the live status */}
+        <div className="flex flex-col gap-3">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">Dashboard</h1>
+            <p className="mt-1 text-sm text-gray-500">Overview of your tender pipeline</p>
+          </div>
+          {/* Small greeting card: good morning / afternoon / evening, day, date and time */}
+          <GreetingCard name={user?.full_name || user?.fullName} />
+          <LiveStatus sync={sync} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* GeM Now: admins, managers and analysts (the server refuses viewers) */}
@@ -218,6 +268,7 @@ export default function DashboardPage() {
           <RefreshAllButton {...refreshAll} />
         </div>
       </div>
+
 
       {/* Key numbers — Total = India tenders (stored) + Europe (TED) and UK (Find a Tender) counted live, not stored */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

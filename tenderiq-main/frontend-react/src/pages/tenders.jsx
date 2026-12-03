@@ -31,6 +31,7 @@ import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/li
 import toast from 'react-hot-toast';
 import { useLiveTenders } from '@/hooks/useLiveTenders';
 import { useRefreshAll } from '@/hooks/useRefreshAll';
+import RegionSelect from '@/components/ui/region-select';
 import { RefreshAllButton } from '@/components/ui/refresh-all-button';
 import { LiveStatus } from '@/components/ui/live-status';
 import TitleHoverCard from '@/components/tender/title-hover-card';
@@ -897,133 +898,76 @@ function TendersPageContent() {
             <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-gray-500">
               Region
             </label>
-            <select
+            {/* Modern Region dropdown with real flags and search (3 Dec 2026); same groups and counts as before */}
+            <RegionSelect
               value={selectedCountry}
-              onChange={(e) => {
-                setSelectedCountry(e.target.value);
+              onChange={(v) => {
+                setSelectedCountry(v);
                 setSelectedCity('');
                 setCityInput('');
                 setFilters((prev) => ({ ...prev, page: 1 }));
               }}
-              className="block w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-            >
-              <option value="">
-                All Regions
-                {regionFacets.length > 0 && ` (${regionFacets.reduce((s, r) => s + r.count, 0)})`}
-              </option>
-              {/* Countries that have tenders first (with counts), then every other country */}
-              {regionFacets.length > 0 && (
-                <optgroup label="With tenders">
-                  {regionFacets.map((r) => {
-                    const opt = ALL_COUNTRIES.find((c) => c.value === r.country);
-                    return (
-                      <option key={`has-${r.country}`} value={r.country}>
-                        {opt?.flag ? `${opt.flag} ` : ''}
-                        {r.country} ({r.count})
-                      </option>
-                    );
-                  })}
-                </optgroup>
-              )}
-              {liveActive.ted !== false && (
-              <optgroup label="Europe — live from TED">
-                <option value={EUROPE}>
-                  🇪🇺 All Europe{europeTotal != null ? ` (${europeTotal.toLocaleString()})` : ''}
-                </option>
-                {EUROPE_COUNTRY_NAMES.map((name) => {
-                  const opt = ALL_COUNTRIES.find((c) => c.value === name);
-                  return (
-                    <option key={`eu-${name}`} value={name}>
-                      {opt?.flag} {name}{regionCounts[name] != null ? ` (${regionCounts[name].toLocaleString()})` : ''}
-                    </option>
-                  );
-                })}
-              </optgroup>
-              )}
-              {liveActive.fts !== false && (
-              <optgroup label="United Kingdom — live from Find a Tender">
-                <option value={UK}>
-                  🇬🇧 All UK{ukTotal != null ? ` (${ukTotal.toLocaleString()})` : ''}
-                </option>
-                {UK_NATIONS.map((name) => (
-                  <option key={`uk-${name}`} value={name}>
-                    🇬🇧 {name}{regionCounts[name] != null ? ` (${regionCounts[name].toLocaleString()})` : ''}
-                  </option>
-                ))}
-              </optgroup>
-              )}
-              {liveActive.worldbank !== false && (
-              <optgroup label="Worldwide — live from the World Bank">
-                <option value={WORLD_BANK}>
-                  🏦 All World Bank countries{wbTotal != null ? ` (${wbTotal.toLocaleString()})` : ''}
-                </option>
-                {/* Countries with their own region (Romania, Poland … Jordan, India) are listed there,
-                    with their World Bank notices included — each country once */}
-                {wbCountries.filter((c) => !EUROPE_COUNTRY_NAMES.includes(c.label) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.label) && !SOUTH_AMERICA_COUNTRY_NAMES.includes(c.label) && !NORTH_AMERICA_COUNTRY_NAMES.includes(c.label) && !SOUTHEAST_ASIA_COUNTRY_NAMES.includes(c.label) && c.label !== 'India').map((c) => (
-                  <option key={c.value} value={c.value}>
-                    🏦 {c.label} ({c.open.toLocaleString()})
-                  </option>
-                ))}
-              </optgroup>
-              )}
-              {liveActive.mideast !== false && (
-              <optgroup label="Middle East — live from government portals">
-                <option value={MIDDLE_EAST}>
-                  🕌 All Middle East{meTotal != null ? ` (${meTotal.toLocaleString()})` : ''}
-                </option>
-                {meCountries.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…') : (regionCounts[c.value] ?? c.open).toLocaleString()})
-                  </option>
-                ))}
-              </optgroup>
-              )}
-              {liveActive.southeastasia !== false && (
-              <optgroup label="Southeast Asia — live from government portals">
-                <option value={SOUTHEAST_ASIA}>
-                  🌏 All Southeast Asia{seaTotal != null ? ` (${seaTotal.toLocaleString()})` : ''}
-                </option>
-                {seaCountries.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…') : (regionCounts[c.value] ?? c.open).toLocaleString()})
-                  </option>
-                ))}
-              </optgroup>
-              )}
-              {liveActive.northamerica !== false && (
-              <optgroup label="North America — live from official sources">
-                <option value={NORTH_AMERICA}>
-                  🌎 All North America{naTotal != null ? ` (${naTotal.toLocaleString()})` : ''}
-                </option>
-                {naCountries.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…') : (regionCounts[c.value] ?? c.open).toLocaleString()})
-                  </option>
-                ))}
-              </optgroup>
-              )}
-              {liveActive.southamerica !== false && (
-              <optgroup label="South America — live from government portals">
-                <option value={SOUTH_AMERICA}>
-                  🌎 All South America{saTotal != null ? ` (${saTotal.toLocaleString()})` : ''}
-                </option>
-                {saCountries.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label} ({c.status === 'not working' ? 'not working' : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…') : (regionCounts[c.value] ?? c.open).toLocaleString()})
-                  </option>
-                ))}
-              </optgroup>
-              )}
-              {/* No "United Nations" option: UNGM (where UN agencies publish) blocks automated access */}
-              <optgroup label="All countries">
-                {ALL_COUNTRIES.filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.value) && !SOUTH_AMERICA_COUNTRY_NAMES.includes(c.value) && !NORTH_AMERICA_COUNTRY_NAMES.includes(c.value) && !SOUTHEAST_ASIA_COUNTRY_NAMES.includes(c.value) && c.value !== UK
-                  && !(liveActive.worldbank !== false && wbCountries.some((w) => wbCountryName(w.label) === c.value))).map((opt) => (
-                  <option key={opt.code} value={opt.value}>
-                    {opt.flag} {opt.label} (0)
-                  </option>
-                ))}
-              </optgroup>
-            </select>
+              allOption={{
+                value: '',
+                label: 'All Regions',
+                icon: 'globe',
+                count: regionFacets.length > 0 ? regionFacets.reduce((s, r) => s + r.count, 0) : undefined,
+              }}
+              groups={(() => {
+                const flagOf = (name) => ALL_COUNTRIES.find((c) => c.value === name)?.flag;
+                const NATION_FLAGS = {
+                  England: '🏴󠁧󠁢󠁥󠁮󠁧󠁿',
+                  Scotland: '🏴󠁧󠁢󠁳󠁣󠁴󠁿',
+                  Wales: '🏴󠁧󠁢󠁷󠁬󠁳󠁿',
+                  'Northern Ireland': '🇬🇧',
+                };
+                const liveCount = (c) =>
+                  c.status === 'not working' ? 'not working'
+                    : c.status === 'loading' ? (c.open ? `${c.open} so far, loading…` : 'loading…')
+                      : (regionCounts[c.value] ?? c.open);
+                const g = [];
+                if (regionFacets.length > 0) {
+                  g.push({ label: 'With tenders', options: regionFacets.map((r) => ({ value: r.country, label: r.country, flag: flagOf(r.country), count: r.count })) });
+                }
+                if (liveActive.ted !== false) {
+                  g.push({ label: 'Europe — live from TED', options: [
+                    { value: EUROPE, label: 'All Europe', flag: '🇪🇺', count: europeTotal ?? undefined },
+                    ...EUROPE_COUNTRY_NAMES.map((name) => ({ value: name, label: name, flag: flagOf(name), count: regionCounts[name] ?? undefined })),
+                  ] });
+                }
+                if (liveActive.fts !== false) {
+                  g.push({ label: 'United Kingdom — live from Find a Tender', options: [
+                    { value: UK, label: 'All UK', flag: '🇬🇧', count: ukTotal ?? undefined },
+                    ...UK_NATIONS.map((name) => ({ value: name, label: name, flag: NATION_FLAGS[name], count: regionCounts[name] ?? undefined })),
+                  ] });
+                }
+                if (liveActive.worldbank !== false) {
+                  g.push({ label: 'Worldwide — live from the World Bank', options: [
+                    { value: WORLD_BANK, label: 'All World Bank countries', icon: 'bank', count: wbTotal ?? undefined },
+                    ...wbCountries
+                      .filter((c) => !EUROPE_COUNTRY_NAMES.includes(c.label) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.label) && !SOUTH_AMERICA_COUNTRY_NAMES.includes(c.label) && !NORTH_AMERICA_COUNTRY_NAMES.includes(c.label) && !SOUTHEAST_ASIA_COUNTRY_NAMES.includes(c.label) && c.label !== 'India')
+                      .map((c) => ({ value: c.value, label: c.label, flag: flagOf(wbCountryName(c.label)), icon: 'bank', count: c.open })),
+                  ] });
+                }
+                const liveGroup = (on, label, allValue, allLabel, total, list) => {
+                  if (on === false) return;
+                  g.push({ label, options: [
+                    { value: allValue, label: allLabel, icon: 'globe', count: total ?? undefined },
+                    ...list.map((c) => ({ value: c.value, label: c.label, flag: flagOf(c.label), count: liveCount(c) })),
+                  ] });
+                };
+                liveGroup(liveActive.mideast, 'Middle East — live from government portals', MIDDLE_EAST, 'All Middle East', meTotal, meCountries);
+                liveGroup(liveActive.southeastasia, 'Southeast Asia — live from government portals', SOUTHEAST_ASIA, 'All Southeast Asia', seaTotal, seaCountries);
+                liveGroup(liveActive.northamerica, 'North America — live from official sources', NORTH_AMERICA, 'All North America', naTotal, naCountries);
+                liveGroup(liveActive.southamerica, 'South America — live from government portals', SOUTH_AMERICA, 'All South America', saTotal, saCountries);
+                // No "United Nations" option: UNGM (where UN agencies publish) blocks automated access
+                g.push({ label: 'All countries', options: ALL_COUNTRIES
+                  .filter((c) => !regionFacets.some((r) => r.country === c.value) && !EUROPE_COUNTRY_NAMES.includes(c.value) && !MIDDLE_EAST_COUNTRY_NAMES.includes(c.value) && !SOUTH_AMERICA_COUNTRY_NAMES.includes(c.value) && !NORTH_AMERICA_COUNTRY_NAMES.includes(c.value) && !SOUTHEAST_ASIA_COUNTRY_NAMES.includes(c.value) && c.value !== UK
+                    && !(liveActive.worldbank !== false && wbCountries.some((w) => wbCountryName(w.label) === c.value)))
+                  .map((opt) => ({ value: opt.value, label: opt.label, flag: opt.flag, count: 0 })) });
+                return g;
+              })()}
+            />
           </div>
           <div>
             <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-gray-500">
