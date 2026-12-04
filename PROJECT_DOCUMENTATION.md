@@ -1051,6 +1051,8 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 
 **Pushed on 2 Dec 2026 (seventh push, `1864f8c..`, 7 commits; Vercel and Render redeploy from it):** step 110 New Mangalore missing certificate · 111 skeleton loading · 112 no hover on the admin profile button · 113 header above page content · 114 sidebar hidden scrollbar with fades · 115 forgot-password link and page (UI only) · docs: Maharashtra Maritime Board / Mahatenders check (both left on).
 
+**Pushed on 4 Dec 2026 (eighth push, `19aa8f8..`, 20 commits; Vercel and Render redeploy from it):** steps 116–140 — Support page and tabs by role · one Scrape Now for every role · header icons · Profile page · new blue look, Work Sans, blue gradient sidebar, Bold gradient style and 11 switchable themes · Extract costs rename · Dashboard greeting card and gradient stat cards · Admin tabs as count cards · tender page tab boxes and clear Back to results · Tenders as cards (whole card clickable) · Region dropdown with flags and Sector dropdown with icons · **GeM reverse-auction PDFs fixed** (Render repairs saved links on its first start) · Tender Timeline "Now" countdown. **After this deploy:** open a GeM reverse auction (GEM/…/R/…) on the live site and check its Documents tab shows the bid PDF.
+
 **After the deploy, check:** each new source's first run from Render (Singapore) — Admin → Sources badges and "Source not working" alerts; sources refused from Render need the Vercel Mumbai relay (as GeM). Search "dredging" on the live site should list the GeM dredging tenders.
 
 ---
