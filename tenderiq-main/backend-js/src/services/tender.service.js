@@ -69,6 +69,9 @@ function serializeTender(tender, tags, source, assignee, comments, documents, no
         submission_start_date: tender.submission_start_date,
         opening_date: tender.opening_date,
         closing_date: tender.submission_end_date,
+        // Corrigendum gave more time: the first deadline and when the extension was found
+        deadline_extended_from: tender.deadline_extended_from || null,
+        deadline_extended_at: tender.deadline_extended_at || null,
         clarification_date: tender.clarification_date,
         location: tender.location || null,
         state: tender.state || null,
@@ -599,11 +602,8 @@ async function listDocuments(tenderId) {
 }
 
 async function getTenderHistory(tenderId) {
-    const [logs] = await pool.execute(
-        `SELECT * FROM audit_logs WHERE entity_type = 'tender' AND entity_id = ? ORDER BY created_at DESC`,
-        [tenderId]
-    );
-    return logs;
+    // Portal events (found, deadline extended, new documents) and team actions, newest first
+    return require('./deadlineWatch.service').tenderHistory(tenderId);
 }
 
 /**

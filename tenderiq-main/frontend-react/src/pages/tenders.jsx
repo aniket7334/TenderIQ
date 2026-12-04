@@ -35,6 +35,7 @@ import { useLiveTenders } from '@/hooks/useLiveTenders';
 import { useRefreshAll } from '@/hooks/useRefreshAll';
 import RegionSelect from '@/components/ui/region-select';
 import { isReverseAuction, REVERSE_AUCTION_LABEL, REVERSE_AUCTION_SHORT } from '@/lib/reverse-auction';
+import { ExtendedChip } from '@/components/tender-history';
 import {
   LayoutGrid as SecAll, Shovel as SecShovel, Mountain as SecMountain, Waves as SecWaves, Anchor as SecAnchor,
   Sailboat as SecSailboat, Ship as SecShip, Warehouse as SecWarehouse, Container as SecContainer, Building2 as SecBuilding,
@@ -301,6 +302,11 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
                     ? `Closed ${formatDate(tender.submission_deadline, 'MMM dd, yyyy')}`
                     : `${auction ? 'Auction ends' : 'Closes'} ${formatDate(tender.submission_deadline, 'MMM dd, yyyy')} · ${daysLeft <= 0 ? 'today' : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}`}
                 </span>
+              )}
+              {/* the portal gave more time */}
+              <ExtendedChip tender={tender} />
+              {tender.deadline_extended_from && (
+                <span className="text-xs text-gray-400 line-through" title="Original deadline">{formatDate(tender.deadline_extended_from, 'MMM dd')}</span>
               )}
               {tender.estimated_value ? (
                 <span className="font-semibold text-gray-700">

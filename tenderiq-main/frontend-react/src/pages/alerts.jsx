@@ -12,6 +12,7 @@ import {
   RotateCcw,
   BellOff,
   BellRing,
+  CalendarClock,
   Check,
   CheckCheck,
   Clock,
@@ -54,6 +55,8 @@ const ALERT_STYLES = {
   new_tenders_digest: { icon: Layers, cls: 'bg-emerald-50 text-emerald-700 ring-emerald-100', label: 'New tenders' },
   deadline: { icon: Hourglass, cls: 'bg-amber-50 text-amber-700 ring-amber-100', label: 'Closing soon' },
   deadline_digest: { icon: Clock, cls: 'bg-amber-50 text-amber-700 ring-amber-100', label: 'Closing soon' },
+  // The portal gave more time (corrigendum / extension)
+  deadline_extended: { icon: CalendarClock, cls: 'bg-violet-50 text-violet-700 ring-violet-100', label: 'Deadline extended' },
   // Admins only: every new account (sign-up waiting for approval / account created)
   signup_pending: { icon: UserPlus, cls: 'bg-blue-50 text-blue-700 ring-blue-100', label: 'Sign-up · needs approval' },
   account_created: { icon: UserPlus, cls: 'bg-blue-50 text-blue-700 ring-blue-100', label: 'New account' },
@@ -71,6 +74,7 @@ const FEED_TABS = [
   { key: 'unread', label: 'Unread' },
   { key: 'new', label: 'New tenders' },
   { key: 'closing', label: 'Closing soon' },
+  { key: 'extended', label: 'Extended' },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -126,7 +130,7 @@ export default function AlertsPage() {
       try {
         const params = { page: nextPage, page_size: 15 };
         if (tab === 'unread') params.is_read = false;
-        if (tab === 'new' || tab === 'closing') params.alert_type = tab;
+        if (tab === 'new' || tab === 'closing' || tab === 'extended') params.alert_type = tab;
         const [list, unread] = await Promise.all([api.get('/alerts', { params }), api.get('/alerts/unread-count')]);
         setAlerts((prev) => (nextPage === 1 ? list.data.items : [...prev, ...list.data.items]));
         setTotal(list.data.total || 0);
@@ -227,7 +231,7 @@ export default function AlertsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">Alerts</h1>
-          <p className="mt-1 text-sm text-gray-500">New tenders and closing deadlines, in one place.</p>
+          <p className="mt-1 text-sm text-gray-500">New tenders, closing deadlines and deadline extensions, in one place.</p>
         </div>
         <div className="flex items-center gap-2">
           {unreadTotal > 0 && (

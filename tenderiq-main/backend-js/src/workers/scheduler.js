@@ -77,6 +77,14 @@ function startScheduler() {
             .catch((err) => console.error('[Scheduler] Priority refresh failed:', err.message));
     });
 
+    // Deadline extensions: columns + one-time marking of earlier ones, then re-check the GeM bids
+    // the team follows every 2 hours (GeM's own sync only reads newly published bids)
+    const deadlineWatch = require('../services/deadlineWatch.service');
+    deadlineWatch.ensureSchema().catch((e) => console.error('[Deadlines] setup failed:', e.message));
+    cron.schedule('40 */2 * * *', () => {
+        deadlineWatch.watchGem().catch((err) => console.error('[Scheduler] GeM deadline watch failed:', err.message));
+    });
+
     // Check upcoming deadlines daily at 8 AM
     cron.schedule('0 8 * * *', async () => {
         console.log('[Scheduler] Checking upcoming deadlines...');

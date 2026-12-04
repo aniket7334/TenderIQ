@@ -260,6 +260,12 @@ async function updateFromSource(tender, listing, detail = {}, { ownSource = fals
         require('./audit.service').logAction(null, 'tender', tender.id, 'source_update', { source: sourceName, ...changes }, null)
             .catch(() => {});
     }
+    // A later closing date: if it is a real extension, mark the tender and alert the team
+    if (changes.closing_date && changes.closing_date.from) {
+        await require('./deadlineWatch.service')
+            .onClosingDateChange(tender, changes.closing_date.from, changes.closing_date.to, sourceName)
+            .catch((e) => console.error('[Deadlines] extension alert failed:', e.message));
+    }
     return changes;
 }
 

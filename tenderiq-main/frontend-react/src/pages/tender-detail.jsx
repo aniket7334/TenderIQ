@@ -36,6 +36,7 @@ import HowToApply from '@/components/tender/how-to-apply';
 import TenderTimeline from '@/components/tender/tender-timeline';
 import { isReverseAuction, REVERSE_AUCTION_HELP } from '@/lib/reverse-auction';
 import { AssessmentButton } from '@/pages/tender-assessment';
+import { DeadlineExtendedBanner, TenderHistory } from '@/components/tender-history';
 import { TenderDetailSkeleton } from '@/components/ui/skeleton';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
@@ -87,7 +88,6 @@ export default function TenderDetailPage() {
   const [docBundle, setDocBundle] = useState(null);
   const [docsLoading, setDocsLoading] = useState(true);
   const [docsRefreshing, setDocsRefreshing] = useState(false);
-  const [auditLogs, setAuditLogs] = useState([]);
   const [comments, setComments] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -108,9 +108,8 @@ export default function TenderDetailPage() {
     try {
       setLoading(true);
       setError(null);
-      const [tenderRes, logsRes, commentsRes, usersRes] = await Promise.allSettled([
+      const [tenderRes, commentsRes, usersRes] = await Promise.allSettled([
         api.get(`/tenders/${id}`),
-        api.get(`/audit-logs`, { params: { entity_type: 'tender', entity_id: id, page_size: 50 } }),
         api.get(`/tenders/${id}/comments`),
         api.get('/users'),
       ]);
@@ -118,7 +117,6 @@ export default function TenderDetailPage() {
       if (tenderRes.status === 'fulfilled') setTender(tenderRes.value.data);
       else throw new Error('Failed to load tender');
 
-      if (logsRes.status === 'fulfilled') setAuditLogs(logsRes.value.data.items || logsRes.value.data || []);
       if (commentsRes.status === 'fulfilled') setComments(commentsRes.value.data.items || commentsRes.value.data || []);
       if (usersRes.status === 'fulfilled') setUsers(usersRes.value.data.items || usersRes.value.data || []);
     } catch (err) {
@@ -597,6 +595,9 @@ export default function TenderDetailPage() {
         </div>
       </div>
 
+      {/* The portal gave more time (corrigendum / extension) */}
+      {!isLive && <DeadlineExtendedBanner tender={tender} />}
+
       {/* Infographic Modal */}
       {showInfographic && infographicHtml && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
@@ -786,46 +787,7 @@ export default function TenderDetailPage() {
           {activeTab === 'apply' && isLive && <HowToApply tender={tender} />}
 
           {activeTab === 'history' && (
-            <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
-              {auditLogs.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 text-center">
-                  <History className="mb-3 h-10 w-10 text-gray-300" />
-                  <p className="text-sm font-medium text-gray-600">No history entries</p>
-                </div>
-              ) : (
-                <ul className="divide-y divide-gray-100">
-                  {auditLogs.map((log) => (
-                    <li key={log.id} className="px-4 py-4 sm:px-6">
-                      <div className="flex items-start gap-3">
-                        <div className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gray-100">
-                          <History className="h-4 w-4 text-gray-500" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm text-gray-900">
-                            <span className="font-medium">{log.performed_by_name}</span>{' '}
-                            {log.action}
-                          </p>
-                          <p className="mt-0.5 text-xs text-gray-500">
-                            {formatDate(log.created_at, 'dd MMM yyyy HH:mm:ss')}
-                            {log.ip_address && ` from ${log.ip_address}`}
-                          </p>
-                          {log.details && Object.keys(log.details).length > 0 && (
-                            <details className="mt-2">
-                              <summary className="cursor-pointer text-xs text-blue-600 hover:text-blue-700">
-                                View changes
-                              </summary>
-                              <pre className="mt-1 rounded-lg bg-gray-50 p-3 text-xs text-gray-600 overflow-x-auto">
-                                {JSON.stringify(log.details, null, 2)}
-                              </pre>
-                            </details>
-                          )}
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <TenderHistory tenderId={id} />
           )}
         </div>
 
