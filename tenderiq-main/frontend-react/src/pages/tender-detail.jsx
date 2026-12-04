@@ -25,6 +25,7 @@ import {
   User as UserIcon,
   Clock,
   Globe,
+  Gavel,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -33,6 +34,7 @@ import api from '@/lib/api';
 import DocumentsPanel, { WhereToApply } from '@/components/tender/documents-panel';
 import HowToApply from '@/components/tender/how-to-apply';
 import TenderTimeline from '@/components/tender/tender-timeline';
+import { isReverseAuction, REVERSE_AUCTION_HELP } from '@/lib/reverse-auction';
 import { TenderDetailSkeleton } from '@/components/ui/skeleton';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
@@ -396,6 +398,8 @@ export default function TenderDetailPage() {
 
   // Live tenders (Europe from TED, UK from Find a Tender) aren't stored: no notes/history/shortlist
   const isLive = !!tender.is_live;
+  // GeM reverse auction (bid number with "/R/"): labelled and explained, dates read as auction start / end
+  const auction = isReverseAuction(tender);
   // Viewers are read-only
   const canEdit = canEditTenders(useAuth.getState().user);
   const money = (v, cur) => {
@@ -449,17 +453,25 @@ export default function TenderDetailPage() {
     { label: 'Department', value: tender.department },
     { label: 'Category', value: tender.category },
     { label: 'Sub-Category', value: tender.subcategory },
-    { label: 'Tender Type', value: tender.tender_type },
+    { label: 'Tender Type', value: auction ? 'Reverse auction (qualified sellers only)' : tender.tender_type },
     // City, state, country — each once ("Mumbai, Maharashtra, India")
     { label: 'Location', value: [...new Map([tender.city, tender.state, tender.location, tender.country].filter(Boolean).map((v) => [String(v).trim().toLowerCase(), String(v).trim()])).values()].join(', ') || null, icon: MapPin },
     { label: 'Estimated Cost', value: '__EDITABLE_COST__', icon: IndianRupee },
     { label: 'EMD Amount', value: tender.emd_amount ? formatCurrency(tender.emd_amount, tender.currency || 'INR', tender.country) : null },
     { label: 'Tender Fee', value: tender.tender_fee ? formatCurrency(tender.tender_fee, tender.currency || 'INR', tender.country) : null },
     { label: 'Currency', value: tender.currency },
-    { label: 'Published Date', value: formatDate(tender.published_date), icon: Calendar },
-    { label: 'Submission Deadline', value: formatDate(tender.submission_deadline), icon: Clock },
-    { label: 'Opening Date', value: formatDate(tender.opening_date) },
-    { label: 'Closing Date', value: formatDate(tender.closing_date) },
+    // A GeM reverse auction's dates are the auction's start and end (see lib/reverse-auction.js)
+    ...(auction
+      ? [
+        { label: 'Auction Starts', value: formatDate(tender.published_date, 'dd MMM yyyy, hh:mm a'), icon: Calendar },
+        { label: 'Auction Ends', value: formatDate(tender.submission_deadline, 'dd MMM yyyy, hh:mm a'), icon: Clock },
+      ]
+      : [
+        { label: 'Published Date', value: formatDate(tender.published_date), icon: Calendar },
+        { label: 'Submission Deadline', value: formatDate(tender.submission_deadline), icon: Clock },
+        { label: 'Opening Date', value: formatDate(tender.opening_date) },
+        { label: 'Closing Date', value: formatDate(tender.closing_date) },
+      ]),
     { label: 'Eligibility / Scope', value: tender.eligibility_criteria },
     // The same tender can be published on several sources: name them all
     { label: tender.also_on?.length ? 'Sources' : 'Source', value: [tender.source_name, ...(tender.also_on || []).map((a) => a.source_name)].filter(Boolean).join(', ') },
@@ -637,6 +649,28 @@ export default function TenderDetailPage() {
         <div className={`rounded-lg border px-4 py-2 text-sm ${fetchResult.startsWith('Updated') ? 'bg-green-50 border-green-200 text-green-700' : fetchResult.startsWith('No additional') ? 'bg-yellow-50 border-yellow-200 text-yellow-700' : 'bg-red-50 border-red-200 text-red-700'}`}>
           {fetchResult}
         </div>
+      )}
+
+      {/* GeM reverse auction: what it is, so the short auction window isn't mistaken for a fake tender */}
+      {auction && (
+        <details className="group rounded-xl border border-violet-200 bg-violet-50/70 px-4 py-3" open>
+          <summary className="flex cursor-pointer list-none items-center gap-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-violet-600 text-white">
+              <Gavel className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-violet-900">Reverse auction — qualified sellers only</span>
+              <span className="block text-xs text-violet-700">
+                The final price round of an earlier GeM bid, not a new tender. What is a reverse auction?
+              </span>
+            </span>
+            <span className="text-xs font-medium text-violet-700 group-open:hidden">Show</span>
+            <span className="hidden text-xs font-medium text-violet-700 group-open:inline">Hide</span>
+          </summary>
+          <div className="mt-3 space-y-2 pl-12 text-sm leading-relaxed text-violet-900">
+            {REVERSE_AUCTION_HELP.map((p) => <p key={p.slice(0, 24)}>{p}</p>)}
+          </div>
+        </details>
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

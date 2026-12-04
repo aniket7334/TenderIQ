@@ -58,8 +58,10 @@ export default function TenderTimeline({ tender, compact = false }) {
     { key: 'clarify', title: 'Clarification / Pre-bid Queries', text: 'Last date to send questions to the buyer.', date: tender.clarification_date },
     {
       key: 'deadline',
-      title: 'Bid Submission Deadline',
-      text: portal ? `Online submission via ${portal}.` : 'Online submission via the eProcurement portal.',
+      title: isReverseAuction ? 'Reverse Auction Ends' : 'Bid Submission Deadline',
+      text: isReverseAuction
+        ? 'The lowest price when the auction closes wins.'
+        : portal ? `Online submission via ${portal}.` : 'Online submission via the eProcurement portal.',
       date: tender.submission_deadline || tender.closing_date || tender.submission_end_date,
       deadline: true,
     },

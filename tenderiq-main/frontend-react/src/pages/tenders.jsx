@@ -22,6 +22,7 @@ import {
   Building2,
   MapPin,
   ArrowRight,
+  Gavel,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,6 +33,7 @@ import toast from 'react-hot-toast';
 import { useLiveTenders } from '@/hooks/useLiveTenders';
 import { useRefreshAll } from '@/hooks/useRefreshAll';
 import RegionSelect from '@/components/ui/region-select';
+import { isReverseAuction, REVERSE_AUCTION_LABEL, REVERSE_AUCTION_SHORT } from '@/lib/reverse-auction';
 import {
   LayoutGrid as SecAll, Shovel as SecShovel, Mountain as SecMountain, Waves as SecWaves, Anchor as SecAnchor,
   Sailboat as SecSailboat, Ship as SecShip, Warehouse as SecWarehouse, Container as SecContainer, Building2 as SecBuilding,
@@ -249,6 +251,8 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
   const closed = isClosedTender(tender);
   const daysLeft = deadline && !closed ? Math.ceil((deadline.getTime() - Date.now()) / DAY_MS) : null;
   const soon = daysLeft != null && daysLeft <= 3;
+  // GeM reverse auction: a short final price round of an earlier bid, labelled as such
+  const auction = isReverseAuction(tender);
   const country = tender.country;
   const city = tender.city && country && tender.city.toLowerCase() !== country.toLowerCase() ? tender.city : '';
   const place = [city, country].filter(Boolean).join(', ') || tender.location;
@@ -274,6 +278,14 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
                 </span>
               )}
               {tender.priority_level >= 3 && <FocusLabel dredging={tender.priority_level >= 5} />}
+              {auction && (
+                <span
+                  title={REVERSE_AUCTION_SHORT}
+                  className="inline-flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700"
+                >
+                  <Gavel className="h-3 w-3" /> {REVERSE_AUCTION_LABEL}
+                </span>
+              )}
             </div>
             {/* title */}
             <button type="button" onClick={() => onOpen(tender.id)} className="mt-2 block text-left text-[15px] font-semibold leading-snug text-gray-900 hover:text-brand-700">
@@ -286,7 +298,7 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
                   <Clock className="h-4 w-4" />
                   {closed
                     ? `Closed ${formatDate(tender.submission_deadline, 'MMM dd, yyyy')}`
-                    : `Closes ${formatDate(tender.submission_deadline, 'MMM dd, yyyy')} · ${daysLeft <= 0 ? 'today' : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}`}
+                    : `${auction ? 'Auction ends' : 'Closes'} ${formatDate(tender.submission_deadline, 'MMM dd, yyyy')} · ${daysLeft <= 0 ? 'today' : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}`}
                 </span>
               )}
               {tender.estimated_value ? (

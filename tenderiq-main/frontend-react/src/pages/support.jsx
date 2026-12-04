@@ -25,6 +25,7 @@ import {
 import { Button } from '@/components/ui/button';
 import api from '@/lib/api';
 import useAuth from '@/hooks/useAuth';
+import { REVERSE_AUCTION_HELP } from '@/lib/reverse-auction';
 
 /*
  * Support page — preview (2 Dec 2026). Help guides, FAQ and System status work; the
@@ -130,6 +131,10 @@ const FAQS = [
   {
     q: 'Why are some regions paused?',
     a: 'Some outside-India regions are paused for now to keep the server fast. They will be turned back on step by step.',
+  },
+  {
+    q: 'What is a reverse auction, and why does it close one or two days after it starts?',
+    a: REVERSE_AUCTION_HELP.join(' '),
   },
 ];
 
