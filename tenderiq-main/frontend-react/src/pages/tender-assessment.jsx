@@ -29,7 +29,7 @@ function useAssessment(id) {
   return { data, setData, error, reload: load };
 }
 
-async function downloadWord(id) {
+export async function downloadWord(id) {
   try {
     const res = await api.get(`/tenders/${id}/assessment/docx`, { responseType: 'blob' });
     const name = (res.headers['content-disposition'] || '').match(/filename="([^"]+)"/)?.[1] || 'Tender_Assessment.docx';
@@ -76,7 +76,7 @@ export default function TenderAssessmentPage() {
       setSaving(true);
       const { data: d } = await api.put(`/tenders/${id}/assessment`, { values, status });
       setData(d);
-      toast.success(status === 'final' ? 'Saved and marked final' : 'Assessment saved', { id: 'assessment' });
+      toast.success(status === 'final' ? 'Saved and marked final — find it in Tender Notes' : 'Saved — find it in Tender Notes', { id: 'assessment' });
     } catch {
       // the API helper reports errors
     } finally {

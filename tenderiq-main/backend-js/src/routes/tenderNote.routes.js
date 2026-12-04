@@ -146,6 +146,20 @@ router.post('/generate/:tender_id', auth_1.authenticate, (0, auth_1.requireRole)
         res.status(500).json({ detail: 'Internal server error' });
     }
 });
+// GET /assessments — saved Tender Assessment Sheets, listed on the Tender Notes page
+// (must stay above /:note_id)
+router.get('/assessments', auth_1.authenticate, async (req, res) => {
+    try {
+        const { listAssessments } = require('../services/assessment.service');
+        const items = await listAssessments({ search: req.query.search || '', status: req.query.status || '' });
+        res.json({ items, total: items.length });
+    }
+    catch (err) {
+        if (err instanceof errorHandler_1.AppError)
+            return res.status(err.statusCode).json({ detail: err.message });
+        res.status(500).json({ detail: 'Internal server error' });
+    }
+});
 // GET /:note_id
 router.get('/:note_id', auth_1.authenticate, async (req, res) => {
     try {

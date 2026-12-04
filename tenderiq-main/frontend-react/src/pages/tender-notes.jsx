@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import api from '@/lib/api';
 import { formatDate } from '@/lib/utils';
+import AssessmentSheets from '@/components/assessment-sheets';
 
 export default function TenderNotesPage() {
   const navigate = useNavigate();
@@ -43,6 +44,7 @@ export default function TenderNotesPage() {
   const [selectedTemplate, setSelectedTemplate] = useState('');
   const [generating, setGenerating] = useState(false);
   const [exporting, setExporting] = useState(null);
+  const [sheetCount, setSheetCount] = useState(null);
 
   const fetchNotes = useCallback(async () => {
     try {
@@ -140,7 +142,7 @@ export default function TenderNotesPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">Tender Notes</h1>
-            <p className="mt-1 text-sm text-gray-500">{total} notes found</p>
+            <p className="mt-1 text-sm text-gray-500">{sheetCount !== null && `${sheetCount} assessment sheet${sheetCount === 1 ? "" : "s"} · `}{total} note{total === 1 ? "" : "s"}</p>
           </div>
           <Button onClick={openGenerateModal} variant="primary" size="md" className="self-start sm:self-auto">
             <Sparkles className="h-4 w-4" />
@@ -153,7 +155,7 @@ export default function TenderNotesPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="flex-1">
             <Input
-              placeholder="Search by tender title..."
+              placeholder="Search by tender title, reference or sheet no..."
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               leftIcon={<Search className="h-4 w-4" />}
@@ -176,6 +178,9 @@ export default function TenderNotesPage() {
             <option value="final">Final</option>
           </select>
         </div>
+
+        {/* Saved Tender Assessment Sheets (from a tender's Assessment page) */}
+        <AssessmentSheets search={search} status={statusFilter} onCount={setSheetCount} />
 
         {/* Data table */}
         <div className="rounded-xl border border-gray-200 bg-white shadow-sm">

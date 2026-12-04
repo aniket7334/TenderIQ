@@ -237,6 +237,33 @@ async function saveAssessment(tenderId, body, user) {
     return getAssessment(tenderId);
 }
 
+/** Every saved sheet, newest first — shown on the Tender Notes page. */
+async function listAssessments({ search = '', status = '' } = {}) {
+    await ensureTable();
+    const where = [];
+    const params = [];
+    if (status === 'draft' || status === 'final') { where.push('a.status = ?'); params.push(status); }
+    if (search) {
+        where.push('(t.title LIKE ? OR t.reference_no LIKE ? OR a.sheet_no LIKE ? OR t.client_name LIKE ?)');
+        const like = `%${String(search).slice(0, 100)}%`;
+        params.push(like, like, like, like);
+    }
+    const [rows] = await pool.query(
+        `SELECT a.id, a.tender_id, a.sheet_no, a.status, a.version, a.created_at, a.updated_at,
+                t.title AS tender_title, t.reference_no, t.client_name, t.submission_end_date,
+                cu.full_name AS created_by_name, uu.full_name AS updated_by_name
+           FROM tender_assessments a
+           JOIN tenders t ON t.id = a.tender_id
+           LEFT JOIN users cu ON cu.id = a.created_by
+           LEFT JOIN users uu ON uu.id = a.updated_by
+          ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+          ORDER BY a.updated_at DESC
+          LIMIT 200`,
+        params
+    );
+    return rows;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Word (.docx) in the sample layout                                  */
 /* ------------------------------------------------------------------ */
@@ -294,4 +321,4 @@ async function assessmentDocx(tenderId) {
     return { buffer, fileName };
 }
 
-module.exports = { getAssessment, saveAssessment, assessmentDocx, ensureTable, SECTIONS };
+module.exports = { getAssessment, saveAssessment, listAssessments, assessmentDocx, ensureTable, SECTIONS };
