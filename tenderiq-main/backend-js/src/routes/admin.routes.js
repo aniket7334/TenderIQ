@@ -49,11 +49,12 @@ router.get('/dashboard', auth_1.authenticate, async (req, res) => {
         const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
 
         const [[totalR], [newR], [shortR], [sourceR], [todayR], [closingR]] = await Promise.all([
-            pool.execute('SELECT COUNT(*) as c FROM tenders'),
-            pool.execute("SELECT COUNT(*) as c FROM tenders WHERE status = 'new'"),
-            pool.execute("SELECT COUNT(*) as c FROM tenders WHERE status = 'shortlisted' OR is_shortlisted = 1"),
+            // open tenders only (4 Dec 2026): closed ones are not listed or counted anywhere
+            pool.execute('SELECT COUNT(*) as c FROM tenders WHERE (submission_end_date IS NULL OR submission_end_date >= NOW())'),
+            pool.execute("SELECT COUNT(*) as c FROM tenders WHERE status = 'new' AND (submission_end_date IS NULL OR submission_end_date >= NOW())"),
+            pool.execute("SELECT COUNT(*) as c FROM tenders WHERE (status = 'shortlisted' OR is_shortlisted = 1) AND (submission_end_date IS NULL OR submission_end_date >= NOW())"),
             pool.execute('SELECT COUNT(*) as c FROM tender_sources WHERE is_active = 1'),
-            pool.execute('SELECT COUNT(*) as c FROM tenders WHERE created_at >= ?', [todayStart]),
+            pool.execute('SELECT COUNT(*) as c FROM tenders WHERE created_at >= ? AND (submission_end_date IS NULL OR submission_end_date >= NOW())', [todayStart]),
             pool.execute('SELECT COUNT(*) as c FROM tenders WHERE submission_end_date >= ? AND submission_end_date <= ?', [now, sevenDaysFromNow]),
         ]);
 
@@ -70,7 +71,7 @@ router.get('/dashboard', auth_1.authenticate, async (req, res) => {
         );
 
         // Tenders by status
-        const [statusGroups] = await pool.execute('SELECT status, COUNT(*) as cnt FROM tenders GROUP BY status');
+        const [statusGroups] = await pool.execute('SELECT status, COUNT(*) as cnt FROM tenders WHERE (submission_end_date IS NULL OR submission_end_date >= NOW()) GROUP BY status');
         const tenders_by_status = {};
         for (const g of statusGroups) tenders_by_status[g.status] = g.cnt;
 
@@ -78,6 +79,7 @@ router.get('/dashboard', auth_1.authenticate, async (req, res) => {
         const [sourceGroups] = await pool.execute(
             `SELECT s.name, COUNT(t.id) as cnt FROM tenders t
              LEFT JOIN tender_sources s ON t.source_id = s.id
+             WHERE (t.submission_end_date IS NULL OR t.submission_end_date >= NOW())
              GROUP BY s.name`
         );
         const tenders_by_source = {};

@@ -218,12 +218,11 @@ async function listTenders(params) {
         queryParams.push(new Date(params.dateTo));
     }
 
-    // "open" / "closed" in the search box (smart search): by the bid deadline
-    if (params.openOnly) {
+    // Only open tenders are listed (4 Dec 2026): deadline still ahead, or no deadline given.
+    // Closed tenders stay in the database (a direct link still opens one) but no list,
+    // search or count shows them. params.includeClosed lets an internal caller see them.
+    if (!params.includeClosed) {
         conditions.push('(t.submission_end_date IS NULL OR t.submission_end_date >= NOW())');
-    }
-    if (params.closedOnly) {
-        conditions.push('t.submission_end_date < NOW()');
     }
 
     if (params.isShortlisted !== undefined) {

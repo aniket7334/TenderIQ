@@ -145,8 +145,7 @@ router.get('/', auth_1.authenticate, async (req, res) => {
             sortBy: sort_by,
             sortOrder: sort_order,
             priorityFirst: priority_first === '1' || priority_first === 'true',
-            openOnly: intent.status === 'open',
-            closedOnly: intent.status === 'closed',
+            // only open tenders are listed (see listTenders); "closed" in the search box no longer lists any
         });
         const pageNo = page ? Number(page) : 1;
         const size = page_size ? Number(page_size) : 20;
@@ -211,12 +210,14 @@ router.get('/facets', auth_1.authenticate, async (_req, res) => {
     try {
         const { pool } = require('../db');
         const [sectors] = await pool.execute(
-            `SELECT tag_name AS sector, COUNT(DISTINCT tender_id) AS count
-               FROM tender_tags
-              GROUP BY tag_name
+            // open tenders only (closed ones are not listed anywhere)
+            `SELECT tt.tag_name AS sector, COUNT(DISTINCT tt.tender_id) AS count
+               FROM tender_tags tt JOIN tenders t ON t.id = tt.tender_id
+              WHERE (t.submission_end_date IS NULL OR t.submission_end_date >= NOW())
+              GROUP BY tt.tag_name
               ORDER BY count DESC, tag_name ASC`
         );
-        const [[india]] = await pool.execute('SELECT COUNT(*) AS count FROM tenders');
+        const [[india]] = await pool.execute('SELECT COUNT(*) AS count FROM tenders WHERE (submission_end_date IS NULL OR submission_end_date >= NOW())');
         // Every sector is listed (0 when no tender has it yet), plus any hand-made tags
         const counts = new Map(sectors.map((r) => [r.sector, Number(r.count)]));
         const { CATEGORY_NAMES, FOCUS_SECTORS, MIDDLE_SECTORS } = require('../services/category.service');

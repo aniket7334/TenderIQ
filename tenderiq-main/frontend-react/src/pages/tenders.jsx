@@ -55,7 +55,7 @@ const STATUS_OPTIONS = [
   { value: 'scraped', label: 'Reviewed' },
   { value: 'submitted', label: 'Submitted' },
   { value: 'awarded', label: 'Awarded' },
-  { value: 'closed', label: 'Closed' },
+  // no "Closed": closed tenders are not listed anywhere (4 Dec 2026)
 ];
 
 const COUNTRY_OPTIONS = [
@@ -905,8 +905,8 @@ function TendersPageContent() {
             <span className="text-gray-400"> · in titles, work descriptions, buyers and places; bid numbers too</span>
             {openTotal !== null && (
               <span className="mt-1 block text-gray-700">
-                <span className="font-medium text-gray-900">{openTotal.toLocaleString()} open</span> listed first
-                {total - openTotal > 0 && <>, then {(total - openTotal).toLocaleString()} closed</>}
+                {/* only open tenders are listed (closed ones are hidden everywhere, 4 Dec 2026) */}
+                <span className="font-medium text-gray-900">{openTotal.toLocaleString()} open tender{openTotal === 1 ? '' : 's'}</span> found
               </span>
             )}
           </p>
