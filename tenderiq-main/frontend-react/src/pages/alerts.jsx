@@ -4,6 +4,7 @@ import { clsx } from 'clsx';
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import toast from 'react-hot-toast';
 import {
+  AlarmClock,
   ArrowRight,
   Bell,
   CheckCircle2,
@@ -29,6 +30,7 @@ import { Button } from '@/components/ui/button';
 import api from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { notifyAlertsChanged } from '@/hooks/useAlertNotifications';
+import { MyDeadlineAlerts } from '@/components/deadline-alert';
 
 /* ------------------------------------------------------------------ */
 /*  Small building blocks                                              */
@@ -55,6 +57,8 @@ const ALERT_STYLES = {
   new_tenders_digest: { icon: Layers, cls: 'bg-emerald-50 text-emerald-700 ring-emerald-100', label: 'New tenders' },
   deadline: { icon: Hourglass, cls: 'bg-amber-50 text-amber-700 ring-amber-100', label: 'Closing soon' },
   deadline_digest: { icon: Clock, cls: 'bg-amber-50 text-amber-700 ring-amber-100', label: 'Closing soon' },
+  // The user's own deadline alert on a tender (Deadline alert button)
+  deadline_reminder: { icon: AlarmClock, cls: 'bg-orange-50 text-orange-700 ring-orange-100', label: 'Your deadline alert' },
   // The portal gave more time (corrigendum / extension)
   deadline_extended: { icon: CalendarClock, cls: 'bg-violet-50 text-violet-700 ring-violet-100', label: 'Deadline extended' },
   // Admins only: every new account (sign-up waiting for approval / account created)
@@ -388,6 +392,9 @@ export default function AlertsPage() {
               </div>
             )}
           </section>
+
+          {/* The user's own deadline alerts (set on tender pages) */}
+          <MyDeadlineAlerts />
 
           {/* Alerts feed */}
           <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">

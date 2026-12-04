@@ -37,6 +37,7 @@ import TenderTimeline from '@/components/tender/tender-timeline';
 import { isReverseAuction, REVERSE_AUCTION_HELP } from '@/lib/reverse-auction';
 import { AssessmentButton } from '@/pages/tender-assessment';
 import { DeadlineExtendedBanner, TenderHistory } from '@/components/tender-history';
+import { DeadlineAlertButton } from '@/components/deadline-alert';
 import { TenderDetailSkeleton } from '@/components/ui/skeleton';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
@@ -537,6 +538,8 @@ export default function TenderDetailPage() {
         <div className="flex flex-wrap gap-2 xl:max-w-[52%] xl:flex-shrink-0 xl:justify-end">
           {/* Tender Assessment Sheet (stored tenders only) */}
           {!isLive && <AssessmentButton tenderId={id} />}
+          {/* Personal on-screen alert before the bid deadline (every role) */}
+          {!isLive && <DeadlineAlertButton tenderId={id} deadline={tender.submission_deadline} />}
           {!isLive && canEdit && (
           <Button
             onClick={handleShortlist}

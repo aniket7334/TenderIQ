@@ -304,6 +304,23 @@ router.get('/:tender_id', auth_1.authenticate, async (req, res) => {
     }
 });
 // PATCH /:tender_id - Update tender (analyst or admin)
+// Personal deadline alert on this tender (every signed-in user, their own): read, set (7 / 3 / 1 days before), remove
+const reminderService = require('../services/reminder.service');
+const sendErr = (res, err) => (err instanceof errorHandler_1.AppError
+    ? res.status(err.statusCode).json({ detail: err.message })
+    : res.status(500).json({ detail: 'Internal server error' }));
+router.get('/:tender_id/reminder', auth_1.authenticate, async (req, res) => {
+    try { res.json({ reminder: await reminderService.getReminder(req.user.id, req.params.tender_id) }); }
+    catch (err) { sendErr(res, err); }
+});
+router.put('/:tender_id/reminder', auth_1.authenticate, async (req, res) => {
+    try { res.json({ reminder: await reminderService.setReminder(req.user.id, req.params.tender_id, req.body?.days_before) }); }
+    catch (err) { sendErr(res, err); }
+});
+router.delete('/:tender_id/reminder', auth_1.authenticate, async (req, res) => {
+    try { res.json(await reminderService.removeReminder(req.user.id, req.params.tender_id)); }
+    catch (err) { sendErr(res, err); }
+});
 // Tender Assessment Sheet (4 Dec 2026): read (everyone signed in), save (analyst, manager, admin), Word download
 const assessmentService = require('../services/assessment.service');
 router.get('/:tender_id/assessment', auth_1.authenticate, async (req, res) => {

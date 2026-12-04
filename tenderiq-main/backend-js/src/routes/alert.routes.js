@@ -199,5 +199,20 @@ router.patch('/settings', auth_1.authenticate, async (req, res) => {
         res.status(500).json({ detail: 'Internal server error' });
     }
 });
+// Personal deadline alerts (set on a tender page): the user's list, the ones due for the on-screen
+// pop-up, and "Remind me tomorrow" (hide the pop-up for today; tender_id = one tender, none = all)
+const reminderService = require('../services/reminder.service');
+router.get('/reminders', auth_1.authenticate, async (req, res) => {
+    try { res.json({ items: await reminderService.listReminders(req.user.id) }); }
+    catch { res.status(500).json({ detail: 'Internal server error' }); }
+});
+router.get('/reminders/due', auth_1.authenticate, async (req, res) => {
+    try { res.json({ items: await reminderService.dueReminders(req.user.id) }); }
+    catch { res.status(500).json({ detail: 'Internal server error' }); }
+});
+router.post('/reminders/hide', auth_1.authenticate, async (req, res) => {
+    try { res.json(await reminderService.hideForToday(req.user.id, req.body?.tender_id || null)); }
+    catch { res.status(500).json({ detail: 'Internal server error' }); }
+});
 exports.default = router;
 //# sourceMappingURL=alert.routes.js.map

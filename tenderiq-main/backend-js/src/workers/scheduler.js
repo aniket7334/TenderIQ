@@ -85,6 +85,15 @@ function startScheduler() {
         deadlineWatch.watchGem().catch((err) => console.error('[Scheduler] GeM deadline watch failed:', err.message));
     });
 
+    // Personal deadline alerts: Alerts-page entry when a tender enters its window and on its last day
+    const reminders = require('../services/reminder.service');
+    reminders.ensureTable().catch((e) => console.error('[Reminders] setup failed:', e.message));
+    cron.schedule('5 * * * *', () => {
+        reminders.checkReminders()
+            .then((r) => { if (r.alerts) console.log(`[Reminders] ${r.alerts} deadline alert(s) sent`); })
+            .catch((err) => console.error('[Scheduler] Deadline alerts failed:', err.message));
+    });
+
     // Check upcoming deadlines daily at 8 AM
     cron.schedule('0 8 * * *', async () => {
         console.log('[Scheduler] Checking upcoming deadlines...');

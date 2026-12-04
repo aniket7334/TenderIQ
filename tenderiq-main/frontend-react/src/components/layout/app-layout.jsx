@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
 import useAlertNotifications from '@/hooks/useAlertNotifications';
 import SystemAlertPopup from '@/components/admin/system-alert-popup';
+import { DeadlineAlertPopup } from '@/components/deadline-alert';
 import SearchSuggest from './search-suggest';
 import SidebarScroll from '@/components/layout/sidebar-scroll';
 import useAuth from '@/hooks/useAuth';
@@ -486,6 +487,8 @@ export default function AppLayout({ children }) {
         <main className="flex-1 overflow-y-auto p-4 lg:px-8 lg:py-7">{children}</main>
         {/* Admins: pop-up when a source stops working, memory is high or the server restarted */}
         <SystemAlertPopup isAdmin={user?.role === 'admin'} />
+        {/* Everyone: their deadline alerts, every day from the chosen days before the bid deadline */}
+        <DeadlineAlertPopup />
       </div>
     </div>
   );
