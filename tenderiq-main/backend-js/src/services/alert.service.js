@@ -195,7 +195,8 @@ async function buildTodaySummary(userId, scope) {
   const where = ['t.created_at >= CURDATE()'];
   const params = [];
   if (scope === 'mine') {
-    if (settings.keyword_matches_only) where.push('t.is_shortlisted = 1');
+    // keyword matches = the company keyword list (priority 3+), not the Shortlisted star (4 Dec 2026)
+    if (settings.keyword_matches_only) where.push('t.is_priority >= 3');
     if (settings.alert_categories.length) {
       where.push('EXISTS (SELECT 1 FROM tender_tags x WHERE x.tender_id = t.id AND x.tag_name IN (' + settings.alert_categories.map(() => '?').join(',') + '))');
       params.push(...settings.alert_categories);

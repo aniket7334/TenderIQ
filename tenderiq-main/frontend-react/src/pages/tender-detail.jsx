@@ -168,9 +168,10 @@ export default function TenderDetailPage() {
   const handleShortlist = async () => {
     if (!tender) return;
     try {
-      const newStatus = tender.internal_status === 'interested' ? 'new' : 'interested';
-      await api.patch(`/tenders/${id}`, { internal_status: newStatus });
-      setTender((prev) => (prev ? { ...prev, internal_status: newStatus } : prev));
+      // Shortlisted = the star (is_shortlisted), set only by a person (4 Dec 2026)
+      const next = !tender.is_shortlisted;
+      await api.patch(`/tenders/${id}`, { is_shortlisted: next });
+      setTender((prev) => (prev ? { ...prev, is_shortlisted: next } : prev));
     } catch {
       // handled by interceptor
     }
@@ -550,15 +551,15 @@ export default function TenderDetailPage() {
           {!isLive && canEdit && (
           <Button
             onClick={handleShortlist}
-            variant={tender.internal_status === 'interested' ? 'primary' : 'outline'}
+            variant={tender.is_shortlisted ? 'primary' : 'outline'}
             size="sm"
           >
             <Star
               className="h-4 w-4"
-              fill={tender.internal_status === 'interested' ? 'currentColor' : 'none'}
+              fill={tender.is_shortlisted ? 'currentColor' : 'none'}
             />
             <span className="hidden sm:inline">
-              {tender.internal_status === 'interested' ? 'Shortlisted' : 'Shortlist'}
+              {tender.is_shortlisted ? 'Shortlisted' : 'Shortlist'}
             </span>
           </Button>
           )}

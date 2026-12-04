@@ -54,7 +54,6 @@ import useAuth, { canEditTenders } from '@/hooks/useAuth';
 const STATUS_OPTIONS = [
   { value: '', label: 'All Statuses' },
   { value: 'new', label: 'New' },
-  { value: 'interested', label: 'Shortlisted' },
   { value: 'scraped', label: 'Reviewed' },
   { value: 'submitted', label: 'Submitted' },
   { value: 'awarded', label: 'Awarded' },
@@ -257,8 +256,9 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
   const country = tender.country;
   const city = tender.city && country && tender.city.toLowerCase() !== country.toLowerCase() ? tender.city : '';
   const place = [city, country].filter(Boolean).join(', ') || tender.location;
-  const statusText = tender.is_live ? 'Live' : getStatusLabel(tender.internal_status || tender.status);
-  const statusCls = tender.is_live ? 'border-gray-200 text-gray-600' : getStatusColor(tender.internal_status || tender.status);
+  // "Shortlisted" only when a person starred it (is_shortlisted); otherwise the tender's status
+  const statusText = tender.is_live ? 'Live' : tender.is_shortlisted ? 'Shortlisted' : getStatusLabel(tender.internal_status || tender.status);
+  const statusCls = tender.is_live ? 'border-gray-200 text-gray-600' : getStatusColor(tender.is_shortlisted ? 'interested' : (tender.internal_status || tender.status));
   return (
     <li
       onClick={openFromCard}
@@ -349,10 +349,10 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
               <button
                 type="button"
                 onClick={(e) => onShortlist(tender.id, e)}
-                title={tender.internal_status === 'interested' ? 'Remove from shortlist' : 'Shortlist tender'}
-                className={`${tender.is_live || !canEdit ? 'hidden ' : ''}rounded-lg p-1.5 transition-colors ${tender.internal_status === 'interested' ? 'text-amber-500 hover:bg-amber-50' : 'text-gray-400 hover:bg-amber-50 hover:text-amber-500'}`}
+                title={tender.is_shortlisted ? 'Remove from shortlist' : 'Shortlist tender'}
+                className={`${tender.is_live || !canEdit ? 'hidden ' : ''}rounded-lg p-1.5 transition-colors ${tender.is_shortlisted ? 'text-amber-500 hover:bg-amber-50' : 'text-gray-400 hover:bg-amber-50 hover:text-amber-500'}`}
               >
-                <Star className="h-4 w-4" fill={tender.internal_status === 'interested' ? 'currentColor' : 'none'} />
+                <Star className="h-4 w-4" fill={tender.is_shortlisted ? 'currentColor' : 'none'} />
               </button>
               <button
                 type="button"
@@ -686,13 +686,14 @@ function TendersPageContent() {
     e.stopPropagation();
     // Star toggles: shortlist, or remove from the shortlist if already starred
     const current = tenders.find((t) => t.id === tenderId);
-    const next = current?.internal_status === 'interested' ? 'new' : 'interested';
+    // Shortlisted = the star (is_shortlisted), set only by a person (4 Dec 2026)
+    const next = !current?.is_shortlisted;
     try {
-      await api.patch(`/tenders/${tenderId}`, { internal_status: next });
+      await api.patch(`/tenders/${tenderId}`, { is_shortlisted: next });
       setTenders((prev) =>
-        prev.map((t) => (t.id === tenderId ? { ...t, internal_status: next } : t)),
+        prev.map((t) => (t.id === tenderId ? { ...t, is_shortlisted: next } : t)),
       );
-      toast.success(next === 'interested' ? 'Added to Shortlisted' : 'Removed from Shortlisted', { id: 'shortlist' });
+      toast.success(next ? 'Added to Shortlisted' : 'Removed from Shortlisted', { id: 'shortlist' });
     } catch {
       // error handled by interceptor
     }
@@ -1629,16 +1630,16 @@ function TendersPageContent() {
                           <div className="flex items-center justify-center gap-1">
                             <button
                               onClick={(e) => handleShortlist(tender.id, e)}
-                              title={tender.internal_status === 'interested' ? 'Remove from shortlist' : 'Shortlist tender'}
+                              title={tender.is_shortlisted ? 'Remove from shortlist' : 'Shortlist tender'}
                               className={`${tender.is_live || !canEdit ? 'hidden ' : ''}rounded-lg p-1.5 transition-colors ${
-                                tender.internal_status === 'interested'
+                                tender.is_shortlisted
                                   ? 'text-amber-500 hover:bg-amber-50'
                                   : 'text-gray-400 hover:bg-amber-50 hover:text-amber-500'
                               }`}
                             >
                               <Star
                                 className="h-4 w-4"
-                                fill={tender.internal_status === 'interested' ? 'currentColor' : 'none'}
+                                fill={tender.is_shortlisted ? 'currentColor' : 'none'}
                               />
                             </button>
                             <button
@@ -1760,16 +1761,16 @@ function TendersPageContent() {
                       </button>
                       <button
                         onClick={(e) => handleShortlist(tender.id, e)}
-                        title={tender.internal_status === 'interested' ? 'Remove from shortlist' : 'Shortlist tender'}
+                        title={tender.is_shortlisted ? 'Remove from shortlist' : 'Shortlist tender'}
                         className={`${tender.is_live || !canEdit ? 'hidden ' : ''}rounded-lg p-2 ${
-                          tender.internal_status === 'interested'
+                          tender.is_shortlisted
                             ? 'text-amber-500 hover:bg-amber-50'
                             : 'text-gray-500 hover:bg-amber-50 hover:text-amber-500'
                         }`}
                       >
                         <Star
                           className="h-4 w-4"
-                          fill={tender.internal_status === 'interested' ? 'currentColor' : 'none'}
+                          fill={tender.is_shortlisted ? 'currentColor' : 'none'}
                         />
                       </button>
                     </div>

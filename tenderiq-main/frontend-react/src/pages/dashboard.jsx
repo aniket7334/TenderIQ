@@ -310,7 +310,7 @@ export default function DashboardPage() {
         <StatCard
           tone="teal"
           label="Shortlisted"
-          value={stats?.tenders_by_status?.['interested'] ?? stats?.active_tenders ?? 0}
+          value={stats?.shortlisted_tenders ?? 0 /* starred by a person (4 Dec 2026) */}
           note="Marked for follow-up"
           icon={Star}
           to="/shortlisted"

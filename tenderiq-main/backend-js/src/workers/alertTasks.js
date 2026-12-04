@@ -42,7 +42,8 @@ function parseCategories(raw) {
 function preferenceFilter(pref) {
     const where = [];
     const params = [];
-    if (pref.keyword_matches_only) where.push('t.is_shortlisted = 1');
+    // keyword matches = the company keyword list (priority 3+), not the Shortlisted star (4 Dec 2026)
+    if (pref.keyword_matches_only) where.push('t.is_priority >= 3');
     const cats = parseCategories(pref.alert_categories);
     if (cats.length) {
         where.push(`EXISTS (SELECT 1 FROM tender_tags x WHERE x.tender_id = t.id AND x.tag_name IN (${cats.map(() => '?').join(',')}))`);

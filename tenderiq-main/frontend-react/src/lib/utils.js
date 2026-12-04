@@ -146,6 +146,7 @@ export function getStatusLabel(status) {
     submitted: 'Submitted',
     scraped: 'Scraped',
     new: 'New',
+    shortlisted: 'Shortlisted',
     interested: 'Interested',
     not_interested: 'Not Interested',
     bid_submitted: 'Bid Submitted',

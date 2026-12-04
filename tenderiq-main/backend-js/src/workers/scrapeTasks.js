@@ -234,8 +234,10 @@ async function scrapeSource(sourceId, opts = {}) {
                         detail.scopeOfWork || listing.scopeOfWork || null,
                         source.id,
                         listing.sourceUrl || null,
-                        shouldShortlist ? 'shortlisted' : 'new',
-                        shouldShortlist ? 1 : 0,
+                        // never shortlisted automatically (4 Dec 2026): Shortlisted = starred by a person;
+                        // keyword matches are shown by their priority badge (is_priority)
+                        'new',
+                        0,
                     ]
                 );
 

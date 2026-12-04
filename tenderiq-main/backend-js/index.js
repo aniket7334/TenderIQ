@@ -108,6 +108,8 @@ const server = app.listen(port, () => {
     require('./src/services/account.service').ensureSchema().catch((e) => console.error('[Accounts] setup failed:', e.message));
     // GeM reverse auctions saved with the bid-document address (gave a blank PDF) → their own address
     require('./src/services/tenderDocuments.service').fixGemRaLinks().catch((e) => console.error('[Documents] GeM link repair failed:', e.message));
+    // Shortlisted = starred by a person: clear the old automatic keyword marks once
+    require('./src/services/tender.service').clearAutoShortlists().catch((e) => console.error('[Shortlist] clean-up failed:', e.message));
     (0, scheduler_1.startScheduler)();
     // Memory near its limit / restart after a crash → admin alert + pop-up
     require('./src/services/systemMonitor.service').start();

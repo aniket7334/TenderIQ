@@ -52,7 +52,8 @@ router.get('/dashboard', auth_1.authenticate, async (req, res) => {
             // open tenders only (4 Dec 2026): closed ones are not listed or counted anywhere
             pool.execute('SELECT COUNT(*) as c FROM tenders WHERE (submission_end_date IS NULL OR submission_end_date >= NOW())'),
             pool.execute("SELECT COUNT(*) as c FROM tenders WHERE status = 'new' AND (submission_end_date IS NULL OR submission_end_date >= NOW())"),
-            pool.execute("SELECT COUNT(*) as c FROM tenders WHERE (status = 'shortlisted' OR is_shortlisted = 1) AND (submission_end_date IS NULL OR submission_end_date >= NOW())"),
+            // Shortlisted = starred by a person (is_shortlisted), open tenders only
+            pool.execute("SELECT COUNT(*) as c FROM tenders WHERE is_shortlisted = 1 AND (submission_end_date IS NULL OR submission_end_date >= NOW())"),
             pool.execute('SELECT COUNT(*) as c FROM tender_sources WHERE is_active = 1'),
             pool.execute('SELECT COUNT(*) as c FROM tenders WHERE created_at >= ? AND (submission_end_date IS NULL OR submission_end_date >= NOW())', [todayStart]),
             pool.execute('SELECT COUNT(*) as c FROM tenders WHERE submission_end_date >= ? AND submission_end_date <= ?', [now, sevenDaysFromNow]),

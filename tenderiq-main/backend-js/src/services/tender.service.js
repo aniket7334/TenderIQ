@@ -605,3 +605,30 @@ async function getTenderHistory(tenderId) {
     );
     return logs;
 }
+
+/**
+ * One-off clean-up (4 Dec 2026): until now every new tender that matched the company keywords was
+ * marked shortlisted automatically (status 'shortlisted', is_shortlisted = 1), so "Shortlisted"
+ * held thousands of tenders nobody had starred. Shortlisted now means starred by a person.
+ *  1. automatic marks are cleared (status back to 'new', flag off);
+ *  2. real stars, saved by the old star button as status 'interested', become the flag.
+ * Runs once (recorded in app_migrations).
+ */
+async function clearAutoShortlists() {
+    const ID = 'shortlist_only_starred_2026_12_04';
+    await pool.query(`CREATE TABLE IF NOT EXISTS app_migrations (
+        id VARCHAR(64) NOT NULL PRIMARY KEY, applied_at DATETIME NOT NULL, note VARCHAR(255) NULL
+    )`);
+    const [[done]] = await pool.query('SELECT id FROM app_migrations WHERE id = ?', [ID]);
+    if (done) return;
+    const [auto] = await pool.query(
+        "UPDATE tenders SET is_shortlisted = 0, status = 'new' WHERE status = 'shortlisted' OR (is_shortlisted = 1 AND status <> 'interested')"
+    );
+    const [starred] = await pool.query(
+        "UPDATE tenders SET is_shortlisted = 1, status = 'new' WHERE status = 'interested'"
+    );
+    const note = `cleared ${auto.affectedRows} automatic shortlist mark(s); kept ${starred.affectedRows} starred`;
+    await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', [ID, note]);
+    console.log(`[Shortlist] ${note}`);
+}
+exports.clearAutoShortlists = clearAutoShortlists;

@@ -34,7 +34,7 @@ router.get('/dashboard', auth_1.authenticate, async (_req, res) => {
         const [[totalR], [newR], [shortR], [sourceR], [todayR], [closingR]] = await Promise.all([
             pool.execute('SELECT COUNT(*) as c FROM tenders'),
             pool.execute("SELECT COUNT(*) as c FROM tenders WHERE status = 'new'"),
-            pool.execute("SELECT COUNT(*) as c FROM tenders WHERE status = 'shortlisted' OR is_shortlisted = 1"),
+            pool.execute("SELECT COUNT(*) as c FROM tenders WHERE is_shortlisted = 1"),
             pool.execute('SELECT COUNT(*) as c FROM tender_sources WHERE is_active = 1'),
             pool.execute('SELECT COUNT(*) as c FROM tenders WHERE created_at >= ?', [todayStart]),
             pool.execute('SELECT COUNT(*) as c FROM tenders WHERE submission_end_date >= ? AND submission_end_date <= ?', [now, sevenDaysFromNow]),

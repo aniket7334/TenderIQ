@@ -54,7 +54,9 @@ export default function ShortlistedPage() {
       setError(null);
       const [sort_by, sort_order] = sort.split(':');
       const res = await api.get('/tenders', {
-        params: { internal_status: 'interested', page, page_size: PAGE_SIZE, sort_by, sort_order },
+        // Shortlisted = starred with the ⭐ (is_shortlisted); it used to ask for status "interested",
+        // which no tender ever has, so this page was always empty (fixed 4 Dec 2026)
+        params: { is_shortlisted: 'true', page, page_size: PAGE_SIZE, sort_by, sort_order },
       });
       setItems(res.data.items || []);
       setTotal(res.data.total || 0);
