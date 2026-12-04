@@ -1025,6 +1025,8 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
    - **Alerts page:** a **My deadline alerts** card lists the user's alerts (time left, or "Starts <date>" when not in the window yet, or Closed) with a turn-off button; and an entry `deadline_reminder` ("Your deadline alert: … closes in 2 days 21 h — bid deadline 07 Dec 2026", under **Closing soon**) when the window starts and again on the last day. A new (extended) deadline starts it again; the window always follows the tender's current deadline.
    - **Backend:** `services/reminder.service.js` (table `tender_reminders`: user, tender, days_before 7/3/1, popup_hidden_on, notified_stage / notified_deadline; created on start), `GET/PUT/DELETE /api/v1/tenders/:id/reminder`, `GET /api/v1/alerts/reminders`, `GET /api/v1/alerts/reminders/due`, `POST /api/v1/alerts/reminders/hide`; hourly check at :05 (`workers/scheduler.js`). Times for GeM tenders follow the saved deadline, which is still 5½ hours late (known issue).
 
+151. **Tender page: header Source button removed** — saved tenders already link to the portal in Overview (Source URL / the source card) and in the Documents tab ("Get the documents on <portal>"), so the extra **Source** button in the header is gone. The Overview link now uses the same lasting address the header button used (`stableSourceUrl`: for CPPP / eTenders / NIC portals the portal's search page, because their tender links only work for one visit). Live notices (Europe / UK, no Documents tab) keep their **View notice** button.
+
 
 
 

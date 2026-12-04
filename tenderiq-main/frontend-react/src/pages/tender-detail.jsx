@@ -583,16 +583,16 @@ export default function TenderDetailPage() {
           </Button>
           </>
           )}
-          {tender.source_url && (
+          {/* Live notices only: stored tenders link to the source in Overview (Source URL) and the Documents tab */}
+          {isLive && tender.source_url && (
             <a
-              href={stableSourceUrl(tender.source_url)}
+              href={tender.source_url}
               target="_blank"
               rel="noopener noreferrer"
-              title={stableSourceUrl(tender.source_url) !== tender.source_url ? 'Opens the portal’s search: enter the Tender ID there (its tender links only last one visit)' : undefined}
               className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
             >
               <ExternalLink className="h-4 w-4" />
-              <span className="hidden sm:inline">{isLive ? 'View notice' : 'Source'}</span>
+              <span className="hidden sm:inline">View notice</span>
             </a>
           )}
         </div>
@@ -754,9 +754,10 @@ export default function TenderDetailPage() {
                         )
                       ) : field.label === 'Source URL' && field.value && field.value !== '-' ? (
                         <a
-                          href={field.value}
+                          href={isLive ? field.value : stableSourceUrl(field.value)}
                           target="_blank"
                           rel="noopener noreferrer"
+                          title={!isLive && stableSourceUrl(field.value) !== field.value ? 'Opens the portal’s search: enter the Tender ID there (its tender links only last one visit)' : undefined}
                           className="text-blue-600 hover:underline break-all"
                         >
                           {field.value}
