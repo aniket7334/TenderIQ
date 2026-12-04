@@ -87,7 +87,6 @@ export default function TenderDetailPage() {
   const [docBundle, setDocBundle] = useState(null);
   const [docsLoading, setDocsLoading] = useState(true);
   const [docsRefreshing, setDocsRefreshing] = useState(false);
-  const [notes, setNotes] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [comments, setComments] = useState([]);
   const [users, setUsers] = useState([]);
@@ -98,7 +97,6 @@ export default function TenderDetailPage() {
   const [editingCost, setEditingCost] = useState(false);
   const [costInput, setCostInput] = useState('');
   const [newComment, setNewComment] = useState('');
-  const [generatingNote, setGeneratingNote] = useState(false);
   const [fetchingDetails, setFetchingDetails] = useState(false);
   const [fetchResult, setFetchResult] = useState(null);
   const [generatingInfographic, setGeneratingInfographic] = useState(false);
@@ -110,9 +108,8 @@ export default function TenderDetailPage() {
     try {
       setLoading(true);
       setError(null);
-      const [tenderRes, notesRes, logsRes, commentsRes, usersRes] = await Promise.allSettled([
+      const [tenderRes, logsRes, commentsRes, usersRes] = await Promise.allSettled([
         api.get(`/tenders/${id}`),
-        api.get(`/tenders/${id}/notes`),
         api.get(`/audit-logs`, { params: { entity_type: 'tender', entity_id: id, page_size: 50 } }),
         api.get(`/tenders/${id}/comments`),
         api.get('/users'),
@@ -121,7 +118,6 @@ export default function TenderDetailPage() {
       if (tenderRes.status === 'fulfilled') setTender(tenderRes.value.data);
       else throw new Error('Failed to load tender');
 
-      if (notesRes.status === 'fulfilled') setNotes(notesRes.value.data.items || notesRes.value.data || []);
       if (logsRes.status === 'fulfilled') setAuditLogs(logsRes.value.data.items || logsRes.value.data || []);
       if (commentsRes.status === 'fulfilled') setComments(commentsRes.value.data.items || commentsRes.value.data || []);
       if (usersRes.status === 'fulfilled') setUsers(usersRes.value.data.items || usersRes.value.data || []);
@@ -351,23 +347,6 @@ export default function TenderDetailPage() {
     }
   };
 
-  const handleGenerateNote = async () => {
-    try {
-      setGeneratingNote(true);
-      const res = await api.post(`/tender-notes/generate`, { tender_id: Number(id) });
-      const note = res.data;
-      if (note?.id) {
-        navigate(`/tender-notes/${note.id}`);
-      } else {
-        await fetchTender();
-      }
-    } catch {
-      // handled by interceptor
-    } finally {
-      setGeneratingNote(false);
-    }
-  };
-
   const handleAddComment = async () => {
     if (!newComment.trim()) return;
     try {
@@ -453,7 +432,6 @@ export default function TenderDetailPage() {
   const storedTabs = [
     { key: 'overview', label: 'Overview', icon: Eye },
     { key: 'documents', label: `Documents (${documents.length})`, icon: FileText },
-    { key: 'notes', label: `Notes (${notes.length})`, icon: MessageSquare },
     { key: 'history', label: 'History', icon: History },
   ];
   const tabs = isLive ? liveTabs : storedTabs;
@@ -806,63 +784,6 @@ export default function TenderDetailPage() {
           )}
 
           {activeTab === 'apply' && isLive && <HowToApply tender={tender} />}
-
-          {activeTab === 'notes' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-medium text-gray-900">Tender Notes</h3>
-                <Button
-                  onClick={handleGenerateNote}
-                  loading={generatingNote}
-                  variant="primary"
-                  size="sm"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  Generate Note
-                </Button>
-              </div>
-              {notes.length === 0 ? (
-                <div className="rounded-xl border border-gray-200 bg-white py-16 text-center shadow-sm">
-                  <MessageSquare className="mx-auto mb-3 h-10 w-10 text-gray-300" />
-                  <p className="text-sm font-medium text-gray-600">No notes yet</p>
-                  <p className="mt-1 text-sm text-gray-400">
-                    Generate a note to get started
-                  </p>
-                </div>
-              ) : (
-                <ul className="space-y-3">
-                  {notes.map((note) => (
-                    <li
-                      key={note.id}
-                      className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm"
-                    >
-                      <div className="flex items-start justify-between">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 text-xs text-gray-500">
-                            <span>{note.created_by_name}</span>
-                            <span>&middot;</span>
-                            <span>{formatDate(note.created_at, 'dd MMM yyyy HH:mm')}</span>
-                            {note.is_internal && (
-                              <Badge variant="default">Internal</Badge>
-                            )}
-                          </div>
-                          <p className="mt-2 text-sm text-gray-700 whitespace-pre-wrap line-clamp-4">
-                            {note.content}
-                          </p>
-                        </div>
-                        <Link
-                          to={`/tender-notes/${note.id}`}
-                          className="ml-3 flex-shrink-0 rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                        </Link>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
 
           {activeTab === 'history' && (
             <div className="rounded-xl border border-gray-200 bg-white shadow-sm">

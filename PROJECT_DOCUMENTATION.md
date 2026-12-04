@@ -1011,6 +1011,8 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 
 147. **Saved assessment sheets in Tender Notes** — the Tender Notes page now opens with an **Assessment sheets** card listing every saved sheet, newest first: sheet number, Draft/Final, version, tender title, reference, authority, and who saved it when. Each row has **Word** (downloads the .docx), **PDF** (opens the print view to save as PDF) and **Open** (the whole row opens the sheet to edit). The page's search box (title, reference or sheet number) and Draft/Final filter apply to the sheets too; the header counts sheets and notes. After saving, the Assessment page says "find it in Tender Notes". Backend: `listAssessments()` in `assessment.service.js` and `GET /api/v1/tender-notes/assessments` (`search`, `status`); frontend: `components/assessment-sheets.jsx`.
 
+148. **Notes tab removed from the tender page** — a saved tender now has three tabs: Overview, Documents, History. The Notes tab (list of notes for that tender and its Generate Note button) and its `/tenders/:id/notes` request are gone from `tender-detail.jsx`; notes and assessment sheets live in the **Tender Notes** page, and the tender page's **Assessment** button opens the sheet. The Tender Notes page and its Generate Note button are unchanged.
+
 
 
 
