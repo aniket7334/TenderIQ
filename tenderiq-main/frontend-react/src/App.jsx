@@ -16,6 +16,7 @@ import ShortlistedPage from './pages/shortlisted';
 import SettingsPage from './pages/settings';
 import SupportPage from './pages/support';
 import ProfilePage from './pages/profile';
+import TenderAssessmentPage, { TenderAssessmentPrint } from './pages/tender-assessment';
 import AdminSourcesPage from './pages/admin/sources';
 import AdminKeywordsPage from './pages/admin/keywords';
 import AdminUsersPage from './pages/admin/users';
@@ -34,6 +35,13 @@ function ProtectedRoute() {
       <Outlet />
     </AppLayout>
   );
+}
+
+// Pages without the app frame (sidebar / header), for signed-in users: the assessment print view
+function SignedInOnly({ children }) {
+  const user = useAuth((s) => s.user);
+  if (!user) return <Navigate to="/login" replace />;
+  return children;
 }
 
 function AdminGuard() {
@@ -78,11 +86,13 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/tenders/:id/assessment/print" element={<SignedInOnly><TenderAssessmentPrint /></SignedInOnly>} />
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/tenders" element={<TendersPage />} />
         <Route path="/tenders/:id" element={<TenderDetailPage />} />
+        <Route path="/tenders/:id/assessment" element={<TenderAssessmentPage />} />
         <Route path="/shortlisted" element={<ShortlistedPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/tender-notes" element={<TenderNotesPage />} />

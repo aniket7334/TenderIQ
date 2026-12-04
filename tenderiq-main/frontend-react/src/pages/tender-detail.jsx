@@ -35,6 +35,7 @@ import DocumentsPanel, { WhereToApply } from '@/components/tender/documents-pane
 import HowToApply from '@/components/tender/how-to-apply';
 import TenderTimeline from '@/components/tender/tender-timeline';
 import { isReverseAuction, REVERSE_AUCTION_HELP } from '@/lib/reverse-auction';
+import { AssessmentButton } from '@/pages/tender-assessment';
 import { TenderDetailSkeleton } from '@/components/ui/skeleton';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
@@ -558,6 +559,8 @@ export default function TenderDetailPage() {
           )}
         </div>
         <div className="flex flex-wrap gap-2 xl:max-w-[52%] xl:flex-shrink-0 xl:justify-end">
+          {/* Tender Assessment Sheet (stored tenders only) */}
+          {!isLive && <AssessmentButton tenderId={id} />}
           {!isLive && canEdit && (
           <Button
             onClick={handleShortlist}

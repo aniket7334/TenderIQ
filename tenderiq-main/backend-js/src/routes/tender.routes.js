@@ -304,6 +304,44 @@ router.get('/:tender_id', auth_1.authenticate, async (req, res) => {
     }
 });
 // PATCH /:tender_id - Update tender (analyst or admin)
+// Tender Assessment Sheet (4 Dec 2026): read (everyone signed in), save (analyst, manager, admin), Word download
+const assessmentService = require('../services/assessment.service');
+router.get('/:tender_id/assessment', auth_1.authenticate, async (req, res) => {
+    try {
+        res.json(await assessmentService.getAssessment(req.params.tender_id));
+    }
+    catch (err) {
+        if (err instanceof errorHandler_1.AppError) return res.status(err.statusCode).json({ detail: err.message });
+        console.error('[Assessment] read failed:', err.message);
+        res.status(500).json({ detail: 'Could not load the assessment' });
+    }
+});
+router.put('/:tender_id/assessment', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
+    try {
+        const tenderId = req.params.tender_id;
+        const saved = await assessmentService.saveAssessment(tenderId, req.body, req.user);
+        await auditService.logAction(req.user.id, 'tender', tenderId, 'save_assessment', { sheet_no: saved.sheet_no, status: saved.status, version: saved.version }, req.ip);
+        res.json(saved);
+    }
+    catch (err) {
+        if (err instanceof errorHandler_1.AppError) return res.status(err.statusCode).json({ detail: err.message });
+        console.error('[Assessment] save failed:', err.message);
+        res.status(500).json({ detail: 'Could not save the assessment' });
+    }
+});
+router.get('/:tender_id/assessment/docx', auth_1.authenticate, async (req, res) => {
+    try {
+        const { buffer, fileName } = await assessmentService.assessmentDocx(req.params.tender_id);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+        res.send(buffer);
+    }
+    catch (err) {
+        if (err instanceof errorHandler_1.AppError) return res.status(err.statusCode).json({ detail: err.message });
+        console.error('[Assessment] Word file failed:', err.message);
+        res.status(500).json({ detail: 'Could not make the Word file' });
+    }
+});
 router.patch('/:tender_id', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
     try {
         const tenderId = req.params.tender_id;
