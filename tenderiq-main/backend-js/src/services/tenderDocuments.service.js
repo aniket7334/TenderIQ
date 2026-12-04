@@ -45,6 +45,59 @@ async function fixGemRaLinks() {
     if (r.affectedRows) console.log(`[Documents] Fixed ${r.affectedRows} GeM reverse-auction document links`);
 }
 
+/*
+ * Where to get the documents when TenderIQ cannot copy them (4 Dec 2026). Every tender's
+ * Documents tab gets a "Get the documents on the portal" card: the portal's name, why the files
+ * are not copied, a link that keeps working, and the Tender ID to search for.
+ *  - NIC portals (CPPP, eTenders, state portals like Kerala, Maharashtra, Tamil Nadu, Odisha, Coal
+ *    India, NTPC, IOCL, Defence): files only after a captcha, which TenderIQ never gets around; their
+ *    tender links last only for one visit, so the link is the portal's search page.
+ *  - KPPP (Karnataka), AP eProcurement, Gujarat Maritime Board: on the portal (often after sign-in).
+ *  - Anything else: the tender's own page on its source.
+ */
+const NIC_ADAPTERS = new Set(['etenders', 'cppp_org', 'nic_state', 'cppp']);
+
+/** "https://etenders.kerala.gov.in/nicgep/app?…" → that portal's search page */
+function nicSearchUrl(sourceUrl) {
+    const m = String(sourceUrl || '').match(/^(https?:\/\/[^/]+\/[^?]*?\/app)\b/i);
+    return m ? `${m[1]}?page=FrontEndAdvancedSearch&service=page` : null;
+}
+
+function portalNote(tender) {
+    const ref = tender.reference_no || null;
+    const portal = tender.source_name ? tender.source_name.replace(/\s*\(.*\)\s*$/, '') : 'the portal';
+    const host = (() => { try { return new URL(tender.source_url).hostname.replace(/^www\./, ''); } catch { return null; } })();
+    if (NIC_ADAPTERS.has(tender.adapter_type)) {
+        const search = nicSearchUrl(tender.source_url) || ETENDERS_SEARCH_URL;
+        return {
+            text: `${host || portal} publishes this tender's documents (NIT, BOQ, drawings, work-item files) on its own site and asks for a captcha before each download, so TenderIQ can't copy them. Open its search, enter the Tender ID below, and download the documents there.`,
+            link: search,
+            stable_link: search,
+            link_label: `Search on ${host || portal}`,
+            tender_id: ref,
+            portal: host || portal,
+        };
+    }
+    if (tender.adapter_type === 'kppp') {
+        return { text: 'Karnataka\'s KPPP lists this tender on its live tenders page. Its documents are downloaded there (the portal may ask you to register first).', link: tender.source_url, link_label: 'Open on KPPP', tender_id: ref, portal: 'KPPP' };
+    }
+    if (tender.adapter_type === 'apeproc') {
+        return { text: 'AP eProcurement shows tender documents only to registered bidders after they sign in. Search there by the Tender ID below.', link: tender.source_url, link_label: 'Open AP eProcurement', tender_id: ref, portal: 'AP eProcurement' };
+    }
+    if (tender.adapter_type === 'gmb') {
+        return { text: 'Gujarat Maritime Board lists this tender on its website; the documents are downloaded there (some through Gujarat\'s nProcure portal).', link: tender.source_url, link_label: 'Open Gujarat Maritime Board tenders', tender_id: ref, portal: 'Gujarat Maritime Board' };
+    }
+    if (tender.adapter_type === 'gem') return null; // GeM documents are fetched (Re-fetch / View on portal)
+    if (!tender.source_url) return null;
+    return {
+        text: `This tender's documents are published on ${portal}. If a file is missing here, open the tender there.`,
+        link: tender.source_url,
+        link_label: `Open on ${host || portal}`,
+        tender_id: ref,
+        portal: host || portal,
+    };
+}
+
 const ETENDERS_SEARCH_URL = 'https://etenders.gov.in/eprocure/app?page=FrontEndAdvancedSearch&service=page';
 
 /* ------------------------------------------------------------------ */
@@ -304,14 +357,7 @@ async function getDocumentsBundle(tenderId, { refresh = false } = {}) {
     );
     const { required_documents = [], attachment_kinds = {}, ...terms } = details;
 
-    let note = null;
-    if (tender.adapter_type === 'etenders') {
-        note = {
-            text: 'eTenders (CPPP) only lets you download tender documents from its own site after a captcha. Search there by the tender ID shown in the reference number.',
-            link: ETENDERS_SEARCH_URL,
-            link_label: 'Open eTenders search',
-        };
-    }
+    const note = portalNote(tender);
 
     return {
         items: docs.map((d) => serializeDocument(d, attachment_kinds)),
@@ -321,7 +367,8 @@ async function getDocumentsBundle(tenderId, { refresh = false } = {}) {
             name: tender.source_name,
             type: tender.adapter_type,
             // eTenders links are tied to an expiring session, so link to their search page instead
-            url: tender.adapter_type === 'etenders' ? ETENDERS_SEARCH_URL : tender.source_url,
+            // NIC portal links expire with the visit, so those open the portal's search page instead
+            url: (note && note.stable_link) || tender.source_url,
             can_fetch: isGem,
         },
         fetched_at: fresh.docs_fetched_at,

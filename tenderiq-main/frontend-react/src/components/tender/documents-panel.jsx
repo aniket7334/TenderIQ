@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { clsx } from 'clsx';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   FileSpreadsheet,
   FileText,
@@ -111,6 +113,28 @@ function hostOf(url) {
   } catch {
     return '';
   }
+}
+
+/** The Tender ID to search on the portal, with a copy button */
+function TenderIdCopy({ id }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(id); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
+  };
+  return (
+    <div className="mt-4 inline-flex max-w-full items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 py-1.5 pl-3 pr-1.5">
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Tender ID</span>
+      <span className="truncate font-mono text-sm text-gray-800">{id}</span>
+      <button
+        type="button"
+        onClick={copy}
+        className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-700"
+        title="Copy the Tender ID"
+      >
+        {copied ? <><Check className="h-3.5 w-3.5 text-green-600" /> Copied</> : <><Copy className="h-3.5 w-3.5" /> Copy</>}
+      </button>
+    </div>
+  );
 }
 
 function DocumentRow({ doc }) {
@@ -312,19 +336,25 @@ export default function DocumentsPanel({ bundle, loading, refreshing, onRefresh 
         </header>
         {groups.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <FileText className="mb-3 h-10 w-10 text-gray-300" />
-            <p className="text-sm font-medium text-gray-600">No documents available</p>
+            {/* No files copied: where to get them on the portal (4 Dec 2026) */}
+            <span className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-brand-50 text-brand-500">
+              <FileText className="h-6 w-6" />
+            </span>
+            <p className="text-sm font-semibold text-gray-900">
+              {bundle?.note ? `Get the documents on ${bundle.note.portal || 'the portal'}` : 'No documents available'}
+            </p>
             {bundle?.note ? (
-              <p className="mt-1 max-w-md text-sm text-gray-500">{bundle.note.text}</p>
+              <p className="mt-1 max-w-lg text-sm leading-relaxed text-gray-500">{bundle.note.text}</p>
             ) : (
               <p className="mt-1 text-sm text-gray-400">This source doesn't publish downloadable documents.</p>
             )}
+            {bundle?.note?.tender_id && <TenderIdCopy id={bundle.note.tender_id} />}
             {bundle?.note?.link && (
               <a
                 href={bundle.note.link}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-brand-500 bg-brand-gradient px-4 py-2 text-sm font-semibold text-white shadow-md shadow-brand-500/30"
               >
                 {bundle.note.link_label} <ExternalLink className="h-3.5 w-3.5" />
               </a>
@@ -344,6 +374,16 @@ export default function DocumentsPanel({ bundle, loading, refreshing, onRefresh 
               </ul>
             </div>
           ))
+        )}
+        {/* Files listed, and the portal may hold more (corrigenda, addenda): say where */}
+        {groups.length > 0 && bundle?.note?.link && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-gray-100 bg-gray-50/60 px-5 py-3 text-xs text-gray-500">
+            <Info className="h-3.5 w-3.5 shrink-0 text-gray-400" />
+            Missing a file, or looking for a corrigendum?
+            <a href={bundle.note.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-brand-600 hover:underline">
+              {bundle.note.link_label} <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
         )}
       </section>
     </div>

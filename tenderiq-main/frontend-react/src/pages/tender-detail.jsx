@@ -39,6 +39,16 @@ import { TenderDetailSkeleton } from '@/components/ui/skeleton';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
 
+/**
+ * NIC portals (CPPP, eTenders, state portals) give tender links that work only in the visit
+ * that opened them ("…DirectLink…session=T…"); for those, open the portal's search page instead.
+ */
+function stableSourceUrl(url) {
+  if (!/DirectLink/i.test(url || '') || !/session=T/i.test(url || '')) return url;
+  const m = String(url).match(/^(https?:\/\/[^/]+\/[^?]*?\/app)\b/i);
+  return m ? `${m[1]}?page=FrontEndAdvancedSearch&service=page` : url;
+}
+
 export default function TenderDetailPage() {
   const params = useParams();
   const navigate = useNavigate();
@@ -593,9 +603,10 @@ export default function TenderDetailPage() {
           )}
           {tender.source_url && (
             <a
-              href={tender.source_url}
+              href={stableSourceUrl(tender.source_url)}
               target="_blank"
               rel="noopener noreferrer"
+              title={stableSourceUrl(tender.source_url) !== tender.source_url ? 'Opens the portal’s search: enter the Tender ID there (its tender links only last one visit)' : undefined}
               className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
             >
               <ExternalLink className="h-4 w-4" />
