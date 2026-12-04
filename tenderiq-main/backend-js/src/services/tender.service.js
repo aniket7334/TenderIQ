@@ -221,6 +221,10 @@ async function listTenders(params) {
     // Only open tenders are listed (4 Dec 2026): deadline still ahead, or no deadline given.
     // Closed tenders stay in the database (a direct link still opens one) but no list,
     // search or count shows them. params.includeClosed lets an internal caller see them.
+    // "reverse auction" in the search box: GeM reverse auctions only (bid numbers GEM/…/R/…)
+    if (params.reverseAuction) {
+        conditions.push("t.reference_no LIKE 'GEM/%/R/%'");
+    }
     if (!params.includeClosed) {
         conditions.push('(t.submission_end_date IS NULL OR t.submission_end_date >= NOW())');
     }

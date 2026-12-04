@@ -23,6 +23,7 @@ import {
   MapPin,
   ArrowRight,
   Gavel,
+  SearchX,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1392,11 +1393,27 @@ function TendersPageContent() {
           </div>
         ) : tenders.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <FileText className="mb-3 h-10 w-10 text-gray-300" />
-            <p className="text-sm font-medium text-gray-600">No tenders found</p>
-            <p className="mt-1 text-sm text-gray-400">
-              Try adjusting your search or filters
+            {/* No results: name the search and offer a way out (4 Dec 2026) */}
+            <span className="mb-3 grid h-14 w-14 place-items-center rounded-full bg-gray-100 text-gray-400">
+              <SearchX className="h-7 w-7" />
+            </span>
+            <p className="text-base font-semibold text-gray-900">
+              {filters.search ? <>No results for “{filters.search}”</> : 'No tenders found'}
             </p>
+            <p className="mt-1 max-w-md text-sm text-gray-500">
+              {filters.search
+                ? 'No open tender matches this search. Check the spelling, try a shorter or more general word, or search by bid number.'
+                : 'No open tender matches these filters. Try removing a filter.'}
+            </p>
+            {filters.search && (
+              <button
+                type="button"
+                onClick={() => navigate('/tenders')}
+                className="mt-4 inline-flex items-center gap-2 rounded-full border border-brand-200 bg-white px-4 py-2 text-sm font-medium text-brand-700 shadow-sm hover:border-brand-400"
+              >
+                <X className="h-4 w-4" /> Clear search
+              </button>
+            )}
           </div>
         ) : (
           <>

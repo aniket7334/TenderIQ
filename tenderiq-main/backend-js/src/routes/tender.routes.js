@@ -146,6 +146,7 @@ router.get('/', auth_1.authenticate, async (req, res) => {
             sortOrder: sort_order,
             priorityFirst: priority_first === '1' || priority_first === 'true',
             // only open tenders are listed (see listTenders); "closed" in the search box no longer lists any
+            reverseAuction: !!intent.reverseAuction,
         });
         const pageNo = page ? Number(page) : 1;
         const size = page_size ? Number(page_size) : 20;

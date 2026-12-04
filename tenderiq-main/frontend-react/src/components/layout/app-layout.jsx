@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
 import useAlertNotifications from '@/hooks/useAlertNotifications';
 import SystemAlertPopup from '@/components/admin/system-alert-popup';
+import SearchSuggest from './search-suggest';
 import SidebarScroll from '@/components/layout/sidebar-scroll';
 import useAuth from '@/hooks/useAuth';
 import { Link } from 'react-router-dom';
@@ -99,6 +100,9 @@ export default function AppLayout({ children }) {
   const location = useLocation();
   const urlSearch = new URLSearchParams(location.search).get('search') || '';
   const [searchQuery, setSearchQuery] = useState(urlSearch);
+  // Instant results under the search bar while typing (SearchSuggest)
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  useEffect(() => { setSuggestOpen(false); }, [pathname]);
 
   // Phones and tablets get a shorter search placeholder (the long one gets cut off)
   const [isPhone, setIsPhone] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
@@ -117,11 +121,18 @@ export default function AppLayout({ children }) {
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     const q = searchQuery.trim();
+    setSuggestOpen(false);
     navigate(q ? `/tenders?search=${encodeURIComponent(q)}` : '/tenders');
+  };
+  // A tender picked from the instant results: open it, with "Back to results" for this search
+  const openSuggested = (id) => {
+    const q = searchQuery.trim();
+    navigate(`/tenders/${id}`, { state: { fromList: `/tenders?search=${encodeURIComponent(q)}` } });
   };
 
   const handleSearchClear = () => {
     setSearchQuery('');
+    setSuggestOpen(false);
     // If a search is currently applied on the Tenders page, remove it too
     if (pathname.startsWith('/tenders') && urlSearch) navigate('/tenders');
   };
@@ -323,10 +334,14 @@ export default function AppLayout({ children }) {
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => { setSearchQuery(e.target.value); setSuggestOpen(true); }}
+                onFocus={() => { if (searchQuery.trim()) setSuggestOpen(true); }}
+                onBlur={() => setSuggestOpen(false)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape') handleSearchClear();
+                  if (e.key === 'Escape') { if (suggestOpen) setSuggestOpen(false); else handleSearchClear(); }
                 }}
+                aria-expanded={suggestOpen}
+                autoComplete="off"
                 placeholder={isPhone ? 'Search tenders…' : 'Search tenders by title, bid number or keyword…'}
                 aria-label="Search tenders"
                 className={`w-full rounded-lg border border-gray-200 bg-gray-50 py-2.5 pl-10 text-sm sm:pl-11 ${searchQuery ? 'pr-[84px]' : 'pr-12'} text-gray-900 placeholder:text-gray-400 transition-colors focus:border-brand-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100`}
@@ -352,6 +367,13 @@ export default function AppLayout({ children }) {
                   <Search className="h-4 w-4" />
                 </button>
               </div>
+              <SearchSuggest
+                query={searchQuery}
+                open={suggestOpen}
+                onClose={() => setSuggestOpen(false)}
+                onSeeAll={() => handleSearchSubmit({ preventDefault() {} })}
+                onOpenTender={openSuggested}
+              />
             </form>
           </div>
 

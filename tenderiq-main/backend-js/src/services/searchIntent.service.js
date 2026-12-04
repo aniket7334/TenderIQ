@@ -94,13 +94,19 @@ function take(text, rx) {
  */
 function parse(text, { dbSources = [], wbCountries = [] } = {}) {
     let rest = String(text || '').trim();
-    const out = { region: null, city: null, sourceId: null, status: null, shortlisted: false, rest, understood: [] };
+    const out = { region: null, city: null, sourceId: null, status: null, shortlisted: false, reverseAuction: false, rest, understood: [] };
     if (!rest) return out;
     // A bid / reference number ("GEM/2026/B/8330390", "TED 757708-2026", "26-112730") is searched as typed
     if (/^[\w./-]*\d[\w./-]*$/.test(rest) || /^(ted|boamp|placsp|doffin|hilma)\s+[\w./-]*\d/i.test(rest)) return out;
     let n = norm(rest);
     const cut = (rx) => { const [hit, r] = take(n, rx); if (hit) n = r; return hit; };
 
+    // 0. "reverse auction(s)" → GeM reverse auctions (bid numbers GEM/…/R/…), 4 Dec 2026
+    if (cut(/(^|[^\p{L}\p{N}])(reverse[\s-]*auctions?|gem\s+ra)(?=[^\p{L}\p{N}]|$)/iu)) {
+        out.reverseAuction = true;
+        out.region = 'India';
+        out.understood.push('type: reverse auction');
+    }
     // 1. live sources (they also decide the region)
     for (const [region, words] of Object.entries(LIVE_SOURCES)) {
         if (cut(phraseRx(words))) { out.region = region; out.understood.push(`source: ${words[0].toUpperCase()}`); break; }
