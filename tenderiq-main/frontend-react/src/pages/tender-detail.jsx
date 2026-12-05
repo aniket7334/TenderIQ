@@ -37,6 +37,7 @@ import { isReverseAuction, REVERSE_AUCTION_HELP } from '@/lib/reverse-auction';
 import { AssessmentButton } from '@/pages/tender-assessment';
 import { DeadlineExtendedBanner, TenderHistory } from '@/components/tender-history';
 import { DeadlineAlertButton } from '@/components/deadline-alert';
+import { SourceCheckButton, SourceCheckStatus } from '@/components/tender/source-check';
 import { TenderDetailSkeleton } from '@/components/ui/skeleton';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/lib/utils';
@@ -164,6 +165,12 @@ export default function TenderDetailPage() {
       fetchDocuments();
     }
   }, [id, fetchTender, fetchDocuments]);
+
+  // After "Fetch from source" (button or the automatic check): show what changed
+  const onSourceChecked = useCallback((data) => {
+    if (data?.tender) setTender(data.tender);
+    fetchDocuments();
+  }, [fetchDocuments]);
 
   const handleShortlist = async () => {
     if (!tender) return;
@@ -462,6 +469,8 @@ export default function TenderDetailPage() {
           </div>
           <h1 className="mt-2 break-words text-xl font-bold text-gray-900 sm:text-2xl">{tender.title}</h1>
           <p className="mt-1 text-sm text-gray-500">{[tender.organization, isLive && tender.location].filter(Boolean).join(' · ')}</p>
+          {/* "Checked on GeM 5 minutes ago" / "Checking GeM for updates…" */}
+          {!isLive && <SourceCheckStatus tender={tender} />}
           {/* The same tender on other sources — kept as ONE entry, updated from all of them */}
           {Array.isArray(tender.also_on) && tender.also_on.length > 0 && (
             <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
@@ -503,6 +512,8 @@ export default function TenderDetailPage() {
             <Download className="h-4 w-4" />
             <span className="hidden sm:inline">Download</span>
           </Button>
+          {/* Check this tender on its own portal now (also runs by itself when not checked for 6 h) */}
+          {!isLive && <SourceCheckButton tender={tender} onUpdated={onSourceChecked} />}
           {/* Live notices only: stored tenders link to the source in Overview (Source URL) and the Documents tab */}
           {isLive && tender.source_url && (
             <a

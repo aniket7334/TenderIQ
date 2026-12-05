@@ -84,6 +84,18 @@ function startScheduler() {
     cron.schedule('40 */2 * * *', () => {
         deadlineWatch.watchGem().catch((err) => console.error('[Scheduler] GeM deadline watch failed:', err.message));
     });
+    // Every GeM bid whose saved deadline just passed (last 3.5 h): an extended bid reappears instead of
+    // staying hidden as closed. Every 3 hours at :50, about 80 GeM searches, 2 s apart.
+    cron.schedule('50 */3 * * *', () => {
+        deadlineWatch.watchGem({ mode: 'closed', hours: 3.5, limit: 400, delayMs: 2000 })
+            .catch((err) => console.error('[Scheduler] GeM closed-bid sweep failed:', err.message));
+    });
+    // Nightly deep read (2:15 AM): every non-GeM source down to 20 pages (the hourly run reads 5),
+    // so tenders far down long lists get their extensions, corrigenda and new files too.
+    cron.schedule('15 2 * * *', () => {
+        require('./scrapeTasks').deepReadAllSources()
+            .catch((err) => console.error('[Scheduler] Nightly deep read failed:', err.message));
+    });
 
     // Personal deadline alerts: Alerts-page entry when a tender enters its window and on its last day
     const reminders = require('../services/reminder.service');

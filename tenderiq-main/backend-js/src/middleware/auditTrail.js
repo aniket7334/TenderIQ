@@ -54,7 +54,6 @@ const RULES = [
     ['DELETE', `/tenders/${ID}/tags/[^/]+`, 'tender', 'remove_tag'],
     ['POST', `/tenders/${ID}/tags/[^/]+/delete`, 'tender', 'remove_tag'],
     ['POST', `/tenders/${ID}/comments`, 'tender', 'add_comment'],
-    ['POST', `/tenders/${ID}/fetch-details`, 'tender', 'fetch_details'],
     // Tender notes
     ['POST', '/tender-notes/generate', 'tender_note', 'generate_note'],
     ['POST', `/tender-notes/generate/${ID}`, 'tender_note', 'generate_note'],

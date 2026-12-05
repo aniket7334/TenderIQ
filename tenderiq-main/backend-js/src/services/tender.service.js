@@ -72,6 +72,8 @@ function serializeTender(tender, tags, source, assignee, comments, documents, no
         // Corrigendum gave more time: the first deadline and when the extension was found
         deadline_extended_from: tender.deadline_extended_from || null,
         deadline_extended_at: tender.deadline_extended_at || null,
+        // Last checked on its own portal (Fetch from source, auto-check on open, GeM watchers)
+        source_checked_at: tender.source_checked_at || null,
         clarification_date: tender.clarification_date,
         location: tender.location || null,
         state: tender.state || null,

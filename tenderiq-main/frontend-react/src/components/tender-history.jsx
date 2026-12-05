@@ -62,6 +62,8 @@ export function ExtendedChip({ tender, className }) {
 
 const KIND = {
   extended: { icon: CalendarClock, dot: 'bg-violet-600 text-white', ring: 'border-violet-200 bg-violet-50/70' },
+  earlier: { icon: CalendarClock, dot: 'bg-red-600 text-white', ring: 'border-red-200 bg-red-50/70' },
+  check: { icon: RefreshCw, dot: 'bg-gray-400 text-white', ring: 'border-gray-200 bg-white' },
   documents: { icon: FileStack, dot: 'bg-sky-500 text-white', ring: 'border-sky-100 bg-sky-50/50' },
   updated: { icon: RefreshCw, dot: 'bg-sky-500 text-white', ring: 'border-gray-200 bg-white' },
   found: { icon: Search, dot: 'bg-emerald-500 text-white', ring: 'border-gray-200 bg-white' },
@@ -137,6 +139,14 @@ export function TenderHistory({ tenderId }) {
                     <p className={clsx('text-sm font-semibold', i.kind === 'extended' ? 'text-violet-900' : 'text-gray-900')}>{i.title}</p>
                     <p className="text-xs text-gray-400">{dt(i.at)}</p>
                   </div>
+                  {i.kind === 'earlier' && i.from && i.to && (
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-red-900">
+                      <span className="text-red-400 line-through">{dt(i.from, false)}</span>
+                      <ArrowRight className="h-3.5 w-3.5 text-red-400" />
+                      <span className="font-semibold">{dt(i.to, false)}</span>
+                      <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">{days(i.to, i.from)} day{days(i.to, i.from) === 1 ? '' : 's'} less</span>
+                    </p>
+                  )}
                   {i.kind === 'extended' && i.from && i.to && (
                     <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-violet-900">
                       <span className="text-violet-500 line-through">{dt(i.from, false)}</span>

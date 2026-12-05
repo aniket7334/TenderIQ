@@ -304,6 +304,23 @@ router.get('/:tender_id', auth_1.authenticate, async (req, res) => {
     }
 });
 // PATCH /:tender_id - Update tender (analyst or admin)
+// Fetch from source: check this tender on its own portal now (button), or when opened (auto: only if
+// not checked for 6 hours). Every signed-in user; it only reads the portal.
+router.post('/:tender_id/refresh', auth_1.authenticate, async (req, res) => {
+    if (live.sourceForId(req.params.tender_id)) return res.json({ skipped: 'live', changes: {}, summary: [] });
+    try {
+        const { refreshTender } = require('../services/tenderRefresh.service');
+        const result = await refreshTender(req.params.tender_id, { auto: !!req.body?.auto, user: req.user });
+        const tender = result.updates ? await tenderService.getTender(req.params.tender_id) : undefined;
+        res.json({ ...result, tender });
+    }
+    catch (err) {
+        if (err instanceof errorHandler_1.AppError)
+            return res.status(err.statusCode).json({ detail: err.message });
+        console.error('[Refresh] failed:', err.message);
+        res.status(502).json({ detail: `Couldn't reach the portal right now (${err.code || err.message}). Try again shortly.` });
+    }
+});
 // Personal deadline alert on this tender (every signed-in user, their own): read, set (7 / 3 / 1 days before), remove
 const reminderService = require('../services/reminder.service');
 const sendErr = (res, err) => (err instanceof errorHandler_1.AppError
@@ -485,90 +502,6 @@ router.get('/:tender_id/history', auth_1.authenticate, async (req, res) => {
         if (err instanceof errorHandler_1.AppError)
             return res.status(err.statusCode).json({ detail: err.message });
         res.status(500).json({ detail: 'Internal server error' });
-    }
-});
-// POST /:tender_id/fetch-details - Re-fetch details from third-party source
-router.post('/:tender_id/fetch-details', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
-    try {
-        const tenderId = req.params.tender_id;
-        const { pool } = require('../db');
-        const { getAdapter } = require('../scrapers/adapters');
-
-        // Get tender with source info
-        const [rows] = await pool.execute(
-            `SELECT t.*, ts.adapter_type, ts.base_url, ts.config as source_config, ts.name as source_name
-             FROM tenders t LEFT JOIN tender_sources ts ON t.source_id = ts.id
-             WHERE t.id = ?`,
-            [tenderId]
-        );
-        if (!rows.length) return res.status(404).json({ detail: 'Tender not found' });
-
-        const tender = rows[0];
-        if (!tender.source_url) return res.status(400).json({ detail: 'No source URL for this tender' });
-
-        // Fetch detail from source
-        const cfg = typeof tender.source_config === 'string' ? JSON.parse(tender.source_config) : (tender.source_config || {});
-        const adapter = getAdapter(tender.adapter_type || 'generic', tender.base_url || '', cfg);
-        const detail = await adapter.fetchDetail(tender.source_url);
-
-        // Also try extracting from title text
-        function extractCost(text) {
-            if (!text) return null;
-            const crM = text.match(/(?:rs\.?|inr|₹)?\s*([\d,.]+)\s*(?:crore|cr)\b/i);
-            if (crM) { const n = parseFloat(crM[1].replace(/,/g, '')); if (!isNaN(n) && n > 0) return n * 10000000; }
-            const lM = text.match(/(?:rs\.?|inr|₹)?\s*([\d,.]+)\s*(?:lakh|lac|lakhs)\b/i);
-            if (lM) { const n = parseFloat(lM[1].replace(/,/g, '')); if (!isNaN(n) && n > 0) return n * 100000; }
-            const cM = text.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
-            if (cM) { const n = parseFloat(cM[1].replace(/,/g, '')); if (!isNaN(n) && n >= 10000) return n; }
-            return null;
-        }
-
-        const textCost = extractCost([tender.title, tender.name_of_work, tender.scope_of_work, detail.nameOfWork, detail.scopeOfWork].filter(Boolean).join(' '));
-
-        const estimatedCost = detail.estimatedProjectCost || textCost || null;
-        const emdAmount = detail.emdAmount || null;
-        const tenderFee = detail.tenderFee || null;
-        const scopeOfWork = detail.scopeOfWork || null;
-        const nameOfWork = detail.nameOfWork || null;
-        const location = detail.location || null;
-
-        // Update tender with fetched details
-        const updates = [];
-        const params = [];
-
-        if (estimatedCost) { updates.push('estimated_project_cost = ?'); params.push(estimatedCost); }
-        if (emdAmount) { updates.push('emd_amount = COALESCE(emd_amount, ?)'); params.push(emdAmount); }
-        if (tenderFee) { updates.push('tender_fee = COALESCE(tender_fee, ?)'); params.push(tenderFee); }
-        if (scopeOfWork) { updates.push('scope_of_work = COALESCE(scope_of_work, ?)'); params.push(scopeOfWork); }
-        if (nameOfWork) { updates.push('name_of_work = COALESCE(name_of_work, ?)'); params.push(nameOfWork); }
-        if (location) { updates.push('location = COALESCE(location, ?)'); params.push(location); }
-
-        if (updates.length > 0) {
-            updates.push('updated_at = NOW()');
-            params.push(tenderId);
-            await pool.execute(`UPDATE tenders SET ${updates.join(', ')} WHERE id = ?`, params);
-        }
-
-        // Return updated tender
-        const updated = await tenderService.getTender(tenderId);
-        res.json({
-            tender: updated,
-            fetched: {
-                estimated_project_cost: estimatedCost,
-                emd_amount: emdAmount,
-                tender_fee: tenderFee,
-                scope_of_work: scopeOfWork ? scopeOfWork.substring(0, 100) + '...' : null,
-                name_of_work: nameOfWork ? nameOfWork.substring(0, 100) : null,
-                location,
-            },
-            fields_updated: updates.length - 1, // minus updated_at
-        });
-    }
-    catch (err) {
-        console.error('Fetch details error:', err);
-        if (err instanceof errorHandler_1.AppError)
-            return res.status(err.statusCode).json({ detail: err.message });
-        res.status(500).json({ detail: 'Failed to fetch details from source' });
     }
 });
 

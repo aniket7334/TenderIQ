@@ -45,10 +45,12 @@ function ensureSchema() {
             const [cols] = await pool.query(
                 `SELECT COLUMN_NAME FROM information_schema.COLUMNS
                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenders'
-                    AND COLUMN_NAME IN ('deadline_extended_from', 'deadline_extended_at')`);
+                    AND COLUMN_NAME IN ('deadline_extended_from', 'deadline_extended_at', 'source_checked_at')`);
             const have = new Set(cols.map((c) => c.COLUMN_NAME));
             if (!have.has('deadline_extended_from')) await pool.query('ALTER TABLE tenders ADD COLUMN deadline_extended_from DATETIME NULL');
             if (!have.has('deadline_extended_at')) await pool.query('ALTER TABLE tenders ADD COLUMN deadline_extended_at DATETIME NULL');
+            // When the tender was last checked on its own portal (Fetch from source / auto-check / watchers)
+            if (!have.has('source_checked_at')) await pool.query('ALTER TABLE tenders ADD COLUMN source_checked_at DATETIME NULL');
             await backfill();
         })().catch((e) => { ready = null; throw e; });
     }
@@ -90,6 +92,7 @@ async function backfill() {
 const fmt = (d) => new Date(d).toLocaleString('en-IN', {
     timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true,
 }).replace(',', '');
+const money = (n) => (Number(n) > 0 ? '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 }) : String(n ?? ''));
 const fmtDay = (d) => new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
 
 /**
@@ -140,80 +143,151 @@ async function onClosingDateChange(tender, from, to, sourceName) {
     return true;
 }
 
+/**
+ * The tender's own portal moved the deadline EARLIER (corrigendum). Rare but urgent: less time to bid.
+ * History entry 'deadline_earlier' and an alert to everyone (same rules as extensions).
+ * If it is back at or before the first deadline, the "extended" mark is cleared.
+ */
+async function onDeadlineEarlier(tender, from, to, sourceName) {
+    await ensureSchema();
+    await pool.query(
+        `UPDATE tenders SET deadline_extended_from = NULL, deadline_extended_at = NULL
+          WHERE id = ? AND deadline_extended_from IS NOT NULL AND deadline_extended_from >= ?`, [tender.id, new Date(to)]);
+    await pool.query(
+        `INSERT INTO audit_logs (id, user_id, entity_type, entity_id, action, changes, ip_address, created_at)
+         VALUES (?, NULL, 'tender', ?, 'deadline_earlier', ?, NULL, NOW())`,
+        [uuidv4(), tender.id, JSON.stringify({ from, to, source: sourceName || null })]);
+    console.log(`[Deadlines] Brought forward: ${tender.reference_no || tender.id} ${fmt(from)} → ${fmt(to)} (${sourceName || 'source'})`);
+    if (await shouldAlert(tender.id)) {
+        const title = String(tender.title || tender.reference_no || 'Tender');
+        const short = title.length > 110 ? title.slice(0, 107) + '…' : title;
+        const msg = `Deadline brought forward: ${fmtDay(from)} → ${fmtDay(to)} — ${short}${tender.reference_no ? ` (${tender.reference_no})` : ''}`;
+        const [users] = await pool.query('SELECT id FROM users WHERE is_active = 1');
+        for (const u of users) {
+            await pool.query(
+                'INSERT INTO alerts (id, user_id, alert_type, message, tender_id, created_at) VALUES (?, ?, ?, ?, ?, NOW())',
+                [uuidv4(), u.id, 'deadline_earlier', msg.slice(0, 1000), tender.id]);
+        }
+    }
+    return true;
+}
+
 /* ------------------------------------------------------------------ */
 /*  GeM watcher                                                        */
 /* ------------------------------------------------------------------ */
 let watching = false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function watchGem({ limit = 250, delayMs = 2500 } = {}) {
+/** The GeM source and an adapter for it (session reused between calls). */
+let gemCtx = null;
+async function gemContext() {
+    if (gemCtx && Date.now() - gemCtx.at < 30 * 60 * 1000) return gemCtx;
+    const [[src]] = await pool.query("SELECT id, name, base_url, config FROM tender_sources WHERE adapter_type = 'gem' AND is_active = 1 LIMIT 1");
+    if (!src) return null;
+    const { getAdapter } = require('../scrapers/adapters');
+    const adapter = getAdapter('gem', src.base_url, typeof src.config === 'string' ? JSON.parse(src.config || '{}') : (src.config || {}));
+    gemCtx = { src, adapter, at: Date.now() };
+    return gemCtx;
+}
+
+/**
+ * One GeM bid as GeM lists it now (GeM's own search by bid number, ongoing bids).
+ * Returns the normalised listing, or null when GeM has no ongoing bid with that number
+ * (closed or cancelled — GeM answers 404 or an empty list).
+ */
+async function gemLookup(adapter, bidNo) {
+    const { gemHttp } = require('../scrapers/gemHttp');
+    const { cookies, csrfToken } = await adapter.getSession();
+    const payload = new URLSearchParams({
+        payload: JSON.stringify({
+            param: { searchBid: bidNo, searchType: 'fullText' },
+            filter: { bidStatusType: 'ongoing_bids', byType: 'all', highBidValue: '', byEndDate: { from: '', to: '' }, sort: 'Bid-Start-Date-Latest' },
+            page: 1,
+        }),
+        ...(csrfToken ? { csrf_bd_gem_nk: csrfToken } : {}),
+    });
+    let res;
+    try {
+        res = await gemHttp.post('https://bidplus.gem.gov.in/all-bids-data', payload.toString(), {
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+                'Accept': 'application/json, text/javascript, */*; q=0.01',
+                'X-Requested-With': 'XMLHttpRequest',
+                'Referer': 'https://bidplus.gem.gov.in/all-bids',
+                'Origin': 'https://bidplus.gem.gov.in',
+                ...(cookies ? { Cookie: cookies } : {}),
+            },
+            timeout: 20000,
+        });
+    } catch (e) {
+        if (e.response?.status === 404 || /status code 404|HTTP 404/.test(e.message)) return null;
+        if (e.response?.status === 403) adapter.session = null; // new session next time
+        throw e;
+    }
+    const d = res.data;
+    const docs = d?.data?.response?.response?.docs || d?.response?.response?.docs || [];
+    const one = (v) => (Array.isArray(v) ? v[0] : v);
+    const hit = docs.find((x) => String(one(x.b_bid_number) || '') === bidNo);
+    return hit ? adapter.normalizeApiItem(hit) : null;
+}
+
+/**
+ * Re-check GeM bids on GeM, one search each, a few seconds apart.
+ *  mode 'followed' (every 2 h): bids the team follows — starred, assessment sheet, company keywords —
+ *     closing in the next 10 days or closed in the last 3.
+ *  mode 'closed' (every 3 h): EVERY GeM bid whose saved deadline passed in the last `hours` hours.
+ *     An extended bid would otherwise stay hidden as "closed" (lists show open tenders only);
+ *     most extensions are published around the original deadline.
+ */
+async function watchGem({ mode = 'followed', hours = 3.5, limit = 250, delayMs = 2500 } = {}) {
     if (watching) return { skipped: 'already running' };
     watching = true;
     const started = Date.now();
     let checked = 0, extended = 0, notFound = 0, failed = 0;
     try {
         await ensureSchema();
-        const [[src]] = await pool.query("SELECT id, base_url, config FROM tender_sources WHERE adapter_type = 'gem' AND is_active = 1 LIMIT 1");
-        if (!src) return { skipped: 'GeM source off' };
-        const [assessTable] = await pool.query("SHOW TABLES LIKE 'tender_assessments'");
-        const assessed = assessTable.length ? 'OR EXISTS (SELECT 1 FROM tender_assessments a WHERE a.tender_id = t.id)' : '';
-        const [tenders] = await pool.query(
-            `SELECT t.* FROM tenders t
-              WHERE t.source_id = ? AND t.reference_no LIKE 'GEM/%'
-                AND t.submission_end_date BETWEEN NOW() - INTERVAL 3 DAY AND NOW() + INTERVAL 10 DAY
-                AND (t.is_shortlisted = 1 OR t.is_priority >= 3 ${assessed})
-              ORDER BY t.is_shortlisted DESC, t.submission_end_date ASC
-              LIMIT ?`, [src.id, limit]);
+        const ctx = await gemContext();
+        if (!ctx) return { skipped: 'GeM source off' };
+        let tenders;
+        if (mode === 'closed') {
+            [tenders] = await pool.query(
+                `SELECT t.* FROM tenders t
+                  WHERE t.source_id = ? AND t.reference_no LIKE 'GEM/%'
+                    AND t.submission_end_date BETWEEN NOW() - INTERVAL ? MINUTE AND NOW()
+                  ORDER BY t.is_priority DESC, t.submission_end_date DESC
+                  LIMIT ?`, [ctx.src.id, Math.round(hours * 60), limit]);
+        } else {
+            const [assessTable] = await pool.query("SHOW TABLES LIKE 'tender_assessments'");
+            const assessed = assessTable.length ? 'OR EXISTS (SELECT 1 FROM tender_assessments a WHERE a.tender_id = t.id)' : '';
+            [tenders] = await pool.query(
+                `SELECT t.* FROM tenders t
+                  WHERE t.source_id = ? AND t.reference_no LIKE 'GEM/%'
+                    AND t.submission_end_date BETWEEN NOW() - INTERVAL 3 DAY AND NOW() + INTERVAL 10 DAY
+                    AND (t.is_shortlisted = 1 OR t.is_priority >= 3 ${assessed})
+                  ORDER BY t.is_shortlisted DESC, t.submission_end_date ASC
+                  LIMIT ?`, [ctx.src.id, limit]);
+        }
         if (!tenders.length) return { checked: 0 };
-        const { getAdapter } = require('../scrapers/adapters');
-        const { gemHttp } = require('../scrapers/gemHttp');
-        const adapter = getAdapter('gem', src.base_url, typeof src.config === 'string' ? JSON.parse(src.config || '{}') : (src.config || {}));
         const crossSource = require('./crossSource.service');
         for (const t of tenders) {
             if (checked) await sleep(delayMs);
             checked++;
             try {
-                const { cookies, csrfToken } = await adapter.getSession();
-                const payload = new URLSearchParams({
-                    payload: JSON.stringify({
-                        param: { searchBid: t.reference_no, searchType: 'fullText' },
-                        filter: { bidStatusType: 'ongoing_bids', byType: 'all', highBidValue: '', byEndDate: { from: '', to: '' }, sort: 'Bid-Start-Date-Latest' },
-                        page: 1,
-                    }),
-                    ...(csrfToken ? { csrf_bd_gem_nk: csrfToken } : {}),
-                });
-                const res = await gemHttp.post('https://bidplus.gem.gov.in/all-bids-data', payload.toString(), {
-                    headers: {
-                        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-                        'Accept': 'application/json, text/javascript, */*; q=0.01',
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'Referer': 'https://bidplus.gem.gov.in/all-bids',
-                        'Origin': 'https://bidplus.gem.gov.in',
-                        ...(cookies ? { Cookie: cookies } : {}),
-                    },
-                    timeout: 20000,
-                });
-                const d = res.data;
-                const docs = d?.data?.response?.response?.docs || d?.response?.response?.docs || [];
-                const one = (v) => (Array.isArray(v) ? v[0] : v);
-                const hit = docs.find((x) => String(one(x.b_bid_number) || '') === t.reference_no);
-                if (!hit) { notFound++; continue; } // closed / cancelled: nothing to do
-                const listing = adapter.normalizeApiItem(hit);
+                const listing = await gemLookup(ctx.adapter, t.reference_no);
+                if (!listing) { notFound++; continue; } // closed / cancelled: nothing to do
                 const changes = await crossSource.updateFromSource(t, listing, {}, { ownSource: true, sourceName: 'GeM' });
+                await pool.query('UPDATE tenders SET source_checked_at = NOW() WHERE id = ?', [t.id]);
                 if (changes.closing_date && isRealExtension(changes.closing_date.from, changes.closing_date.to)) extended++;
             } catch (e) {
-                // GeM answers 404 when no ongoing bid has that number (closed or cancelled)
-                if (e.response?.status === 404 || /status code 404|HTTP 404/.test(e.message)) { notFound++; continue; }
                 failed++;
-                if (e.response?.status === 403) adapter.session = null; // new session next time
                 if (failed >= 5 && failed > checked / 2) { console.warn(`[Deadlines] GeM watch stopped: ${e.message}`); break; }
             }
         }
         return { checked, extended, notFound, failed };
     } finally {
         watching = false;
-        if (checked) console.log(`[Deadlines] GeM watch: ${checked} bids checked, ${extended} extended, ${notFound} closed/not listed, ${failed} failed (${Math.round((Date.now() - started) / 1000)}s)`);
+        if (checked) console.log(`[Deadlines] GeM watch (${mode}): ${checked} bids checked, ${extended} extended, ${notFound} closed/not listed, ${failed} failed (${Math.round((Date.now() - started) / 1000)}s)`);
     }
 }
 
@@ -247,14 +321,25 @@ async function tenderHistory(tenderId) {
                 title: 'Deadline extended', from: c.from, to: c.to });
         } else if (l.action === 'source_update') {
             const parts = [];
-            if (c.closing_date && !isRealExtension(c.closing_date.from, c.closing_date.to))
+            // (extensions and earlier deadlines have their own entries)
+            if (c.closing_date && !c.closing_date.earlier && !isRealExtension(c.closing_date.from, c.closing_date.to))
                 parts.push({ label: 'Closing date', from: c.closing_date.from, to: c.closing_date.to });
             if (c.documents_added) parts.push({ label: 'Documents', text: `${c.documents_added} new file${c.documents_added === 1 ? '' : 's'} (corrigendum or added document)` });
             for (const [k, label] of [['estimated_project_cost', 'Estimated value'], ['emd_amount', 'EMD'], ['tender_fee', 'Tender fee'], ['location', 'Location'], ['issued_by', 'Department']])
-                if (c[k]) parts.push({ label, text: String(c[k]) });
+                if (c[k] && typeof c[k] === 'object' && 'to' in c[k]) parts.push({ label, text: `${money(c[k].from)} → ${money(c[k].to)} (changed on the portal)` });
+                else if (c[k]) parts.push({ label, text: typeof c[k] === 'number' ? money(c[k]) : String(c[k]) });
             if (!parts.length) continue; // only the deadline (shown as "Deadline extended") or scope notes
             items.push({ id: l.id, at: l.created_at, kind: c.documents_added ? 'documents' : 'updated', by: 'portal', actor: c.source || t.source_name || 'Portal',
                 title: c.documents_added ? 'New documents on the portal' : 'Updated from the portal', parts });
+        } else if (l.action === 'deadline_earlier') {
+            items.push({ id: l.id, at: l.created_at, kind: 'earlier', by: 'portal', actor: c.source || t.source_name || 'Portal',
+                title: 'Deadline brought forward', from: c.from, to: c.to });
+        } else if (l.action === 'source_check') {
+            const n = Number(c.updates || 0);
+            items.push({ id: l.id, at: l.created_at, kind: 'check', by: 'team', actor: l.full_name || 'Someone',
+                title: c.found === false
+                    ? `Checked on ${c.source || 'the portal'} — not in its current list (closed or withdrawn)`
+                    : `Checked on ${c.source || 'the portal'} — ${n ? `${n} update${n === 1 ? '' : 's'}` : 'no changes'}` });
         } else if (l.action === 'save_assessment') {
             items.push({ id: l.id, at: l.created_at, kind: 'assessment', by: 'team', actor: l.full_name || 'Someone',
                 title: `Assessment sheet ${c.sheet_no || ''} saved${c.status === 'final' ? ' as final' : ''}${c.version ? ` (v${c.version})` : ''}`.replace('  ', ' ') });
@@ -267,4 +352,4 @@ async function tenderHistory(tenderId) {
     return items;
 }
 
-module.exports = { isRealExtension, ensureSchema, onClosingDateChange, watchGem, tenderHistory };
+module.exports = { isRealExtension, ensureSchema, onClosingDateChange, onDeadlineEarlier, watchGem, gemContext, gemLookup, tenderHistory };

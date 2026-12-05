@@ -61,6 +61,8 @@ const ALERT_STYLES = {
   deadline_reminder: { icon: AlarmClock, cls: 'bg-orange-50 text-orange-700 ring-orange-100', label: 'Your deadline alert' },
   // The portal gave more time (corrigendum / extension)
   deadline_extended: { icon: CalendarClock, cls: 'bg-violet-50 text-violet-700 ring-violet-100', label: 'Deadline extended' },
+  // The tender's own portal moved the deadline earlier (less time to bid)
+  deadline_earlier: { icon: CalendarClock, cls: 'bg-red-50 text-red-700 ring-red-100', label: 'Deadline brought forward' },
   // Admins only: every new account (sign-up waiting for approval / account created)
   signup_pending: { icon: UserPlus, cls: 'bg-blue-50 text-blue-700 ring-blue-100', label: 'Sign-up · needs approval' },
   account_created: { icon: UserPlus, cls: 'bg-blue-50 text-blue-700 ring-blue-100', label: 'New account' },

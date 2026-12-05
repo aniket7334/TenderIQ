@@ -68,6 +68,7 @@ async function closeStaleRuns(sourceId) {
  * opts.full     — ignore the "stop at bids older than the last run" shortcut
  *                 (used for the first full GeM import).
  * opts.maxPages — override how many listing pages to read.
+ * opts.minPages — read at least this many pages (nightly deep read).
  * opts.marginMinutes — how far before the last run to re-check (default 120).
  */
 async function scrapeSource(sourceId, opts = {}) {
@@ -110,7 +111,8 @@ async function scrapeSource(sourceId, opts = {}) {
         const adapter = getAdapter(source.adapter_type || 'generic', source.base_url, adapterConfig);
 
         // Adapters can opt in to larger crawls (GeM: thousands of pages)
-        const maxPages = opts.maxPages || adapterConfig?.maxPages || adapter.maxPages || 5;
+        // opts.minPages: the nightly deep read goes further down long lists than the hourly run (5 pages)
+        const maxPages = Math.max(opts.minPages || 0, opts.maxPages || adapterConfig?.maxPages || adapter.maxPages || 5);
         // Incremental runs: listings come newest-first, so stop once a whole page
         // is older than the previous run (minus a safety margin, 2h by default).
         const marginMs = (opts.marginMinutes ?? 120) * 60 * 1000;
@@ -447,6 +449,23 @@ exports.getScrapeAllStatus = getScrapeAllStatus;
  * Live GeM sync: fetch only bids published since the last run (newest-first,
  * stops at older pages). Runs every few minutes; skips if one is still going.
  */
+/**
+ * Nightly deep read: every active non-GeM source, one after another, at least 20 listing pages
+ * (the hourly run reads 5), up to 8 minutes each. Stored tenders it meets are brought up to date by
+ * crossSource.updateFromSource (extensions, earlier deadlines, changed amounts, new files).
+ */
+async function deepReadAllSources() {
+    const [sources] = await pool.execute(
+        "SELECT id, name FROM tender_sources WHERE is_active = 1 AND adapter_type <> 'gem' ORDER BY name");
+    const started = Date.now();
+    for (const s of sources) {
+        try { await scrapeSource(s.id, { minPages: 20, maxMinutes: 8 }); }
+        catch (err) { console.error(`[Deep read] ${s.name} failed:`, err.message); }
+    }
+    console.log(`[Deep read] ${sources.length} sources read to 20 pages in ${Math.round((Date.now() - started) / 60000)} min`);
+}
+exports.deepReadAllSources = deepReadAllSources;
+
 async function syncGem(opts = {}) {
     const [sources] = await pool.execute(
         "SELECT id, name FROM tender_sources WHERE adapter_type = 'gem' AND is_active = 1"

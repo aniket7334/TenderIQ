@@ -195,7 +195,9 @@ async function recordAlias(tenderId, sourceId, listing) {
 
 /**
  * Bring a stored tender up to date from a source that lists it (its own source or another).
- * The closing date only moves LATER (a corrigendum / extension).
+ * Another source: the closing date only moves LATER (extension) and empty facts are filled in.
+ * Its OWN source is the authority (5 Dec 2026): it may also move the deadline EARLIER and correct
+ * an EMD / fee / estimated value that changed (a corrigendum) — each change kept as { from, to }.
  * Returns the list of changes (also written to the Audit Log).
  */
 async function updateFromSource(tender, listing, detail = {}, { ownSource = false, sourceName = '' } = {}) {
@@ -207,20 +209,27 @@ async function updateFromSource(tender, listing, detail = {}, { ownSource = fals
     const oldClose = tender.submission_end_date ? new Date(tender.submission_end_date) : null;
     // (not from a listing that only knows the bid opening date — closingApprox: Paradip's own site)
     if (newClose && !Number.isNaN(newClose.getTime()) && !listing.closingApprox) {
-        // Only LATER, by more than an hour: a corrigendum / extension. (Small differences
-        // between sources' time formats must not keep rewriting it.)
-        // A date without a time (closingDayOnly: DCI / Kamarajar sites, read as 23:59) counts only when it
-        // is a later DAY — not 15:00 → 23:59 on the same day
-        const later = !oldClose || newClose.getTime() > oldClose.getTime() + (listing.closingDayOnly ? 24 : 1) * 3600 * 1000;
-        if (later) {
+        // Only by more than an hour (small differences between time formats must not keep
+        // rewriting it). A date without a time (closingDayOnly: DCI / Kamarajar sites, read as 23:59)
+        // counts only when it is a different DAY — not 15:00 → 23:59 on the same day
+        const gap = (listing.closingDayOnly ? 24 : 1) * 3600 * 1000;
+        const later = !oldClose || newClose.getTime() > oldClose.getTime() + gap;
+        // Earlier: only the tender's own portal can bring the deadline forward
+        const earlier = ownSource && oldClose && newClose.getTime() < oldClose.getTime() - gap;
+        if (later || earlier) {
             sets.push('submission_end_date = ?'); params.push(newClose);
-            changes.closing_date = { from: oldClose ? oldClose.toISOString() : null, to: newClose.toISOString() };
+            changes.closing_date = { from: oldClose ? oldClose.toISOString() : null, to: newClose.toISOString(), ...(earlier ? { earlier: true } : {}) };
         }
     }
-    // Missing facts
+    // Missing facts (any source); changed amounts (own source only)
     const fill = (col, value) => {
         if ((tender[col] === null || tender[col] === undefined || tender[col] === '' || Number(tender[col]) === 0 && typeof value === 'number') && value) {
             sets.push(`${col} = ?`); params.push(value); changes[col] = value;
+            return;
+        }
+        const now = Number(tender[col]), next = Number(value);
+        if (ownSource && now > 0 && next > 0 && Math.abs(next - now) / now > 0.005) {
+            sets.push(`${col} = ?`); params.push(next); changes[col] = { from: now, to: next };
         }
     };
     fill('estimated_project_cost', listing.estimatedProjectCost || detail.estimatedProjectCost);
@@ -260,11 +269,14 @@ async function updateFromSource(tender, listing, detail = {}, { ownSource = fals
         require('./audit.service').logAction(null, 'tender', tender.id, 'source_update', { source: sourceName, ...changes }, null)
             .catch(() => {});
     }
-    // A later closing date: if it is a real extension, mark the tender and alert the team
+    // A later closing date: if it is a real extension, mark the tender and alert the team.
+    // An earlier one (own portal only): "deadline brought forward" alert.
     if (changes.closing_date && changes.closing_date.from) {
-        await require('./deadlineWatch.service')
-            .onClosingDateChange(tender, changes.closing_date.from, changes.closing_date.to, sourceName)
-            .catch((e) => console.error('[Deadlines] extension alert failed:', e.message));
+        const dw = require('./deadlineWatch.service');
+        await (changes.closing_date.earlier
+            ? dw.onDeadlineEarlier(tender, changes.closing_date.from, changes.closing_date.to, sourceName)
+            : dw.onClosingDateChange(tender, changes.closing_date.from, changes.closing_date.to, sourceName))
+            .catch((e) => console.error('[Deadlines] deadline alert failed:', e.message));
     }
     return changes;
 }

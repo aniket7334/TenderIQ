@@ -15,7 +15,7 @@ async function listAlerts(userId, params = {}) {
   if (params.type !== undefined || params.alertType !== undefined) {
     const type = params.type !== undefined ? params.type : params.alertType;
     // Groups used by the Alerts page tabs
-    const groups = { new: ['new_tender', 'new_tenders_digest'], closing: ['deadline', 'deadline_digest', 'deadline_reminder'], extended: ['deadline_extended'] };
+    const groups = { new: ['new_tender', 'new_tenders_digest'], closing: ['deadline', 'deadline_digest', 'deadline_reminder'], extended: ['deadline_extended', 'deadline_earlier'] };
     if (groups[type]) {
       conditions.push(`alert_type IN (${groups[type].map(() => '?').join(',')})`);
       values.push(...groups[type]);
