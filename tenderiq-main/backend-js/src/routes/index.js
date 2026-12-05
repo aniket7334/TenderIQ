@@ -82,70 +82,59 @@ router.get('/dashboard', auth_1.authenticate, async (_req, res) => {
     }
 });
 
-// POST /extract-costs - Extract estimated costs from tender titles for all tenders missing values
-router.post('/extract-costs', auth_1.authenticate, (0, auth_1.requireRole)('manager', 'admin'), async (_req, res) => {
+// POST /extract-costs — fill in EMD and estimated cost from each tender's OWN information (5 Dec 2026).
+// Never a guess: 1. the tender's text, only where it labels the estimated cost; 2. the tender checked on
+// its own portal (Fetch from source: GeM bid document / the portal's EMD and value fields) — open
+// tenders missing an amount, non-GeM first, then GeM keyword matches, within ~90 seconds per click.
+router.post('/extract-costs', auth_1.authenticate, (0, auth_1.requireRole)('manager', 'admin'), async (req, res) => {
     try {
-        function extractCost(text) {
-            if (!text) return null;
-            const crM = text.match(/(?:rs\.?|inr|₹)?\s*([\d,.]+)\s*(?:crore|cr)\b/i);
-            if (crM) { const n = parseFloat(crM[1].replace(/,/g, '')); if (!isNaN(n) && n > 0) return n * 10000000; }
-            const lM = text.match(/(?:rs\.?|inr|₹)?\s*([\d,.]+)\s*(?:lakh|lac|lakhs)\b/i);
-            if (lM) { const n = parseFloat(lM[1].replace(/,/g, '')); if (!isNaN(n) && n > 0) return n * 100000; }
-            const cM = text.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
-            if (cM) { const n = parseFloat(cM[1].replace(/,/g, '')); if (!isNaN(n) && n >= 10000) return n; }
-            const eM = text.match(/(?:estimated\s*(?:cost|value)|tender\s*value|contract\s*value)[\s:]*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)/i);
-            if (eM) { const n = parseFloat(eM[1].replace(/,/g, '')); if (!isNaN(n) && n >= 1000) return n; }
-            return null;
+        const amounts = require('../services/amounts.service');
+        await amounts.ensureColumns();
+        const [missing] = await pool.query(
+            `SELECT t.id, t.title, t.name_of_work, t.scope_of_work, s.adapter_type
+               FROM tenders t JOIN tender_sources s ON s.id = t.source_id
+              WHERE t.submission_end_date > NOW() AND s.is_active = 1
+                AND (t.estimated_project_cost IS NULL OR t.estimated_project_cost = 0 OR t.emd_amount IS NULL OR t.emd_amount = 0)
+              ORDER BY (s.adapter_type = 'gem'), t.is_priority DESC, t.submission_end_date`);
+        // 1. Labelled in the tender's own text
+        let fromText = 0;
+        for (const t of missing) {
+            const cost = amounts.costFromText([t.title, t.name_of_work, t.scope_of_work].filter(Boolean).join(' '));
+            if (!cost) continue;
+            const [r] = await pool.query(
+                "UPDATE tenders SET estimated_project_cost = ?, estimated_cost_source = 'tender_text', updated_at = NOW() WHERE id = ? AND (estimated_project_cost IS NULL OR estimated_project_cost = 0)",
+                [cost, t.id]);
+            fromText += r.affectedRows;
         }
-
-        const [tenders] = await pool.query(
-            'SELECT id, title, name_of_work, scope_of_work, emd_amount, tender_fee FROM tenders WHERE estimated_project_cost IS NULL'
-        );
-
-        let updated = 0;
-        for (const t of tenders) {
-            const text = [t.title, t.name_of_work, t.scope_of_work].filter(Boolean).join(' ');
-            const textCost = extractCost(text);
-            // Formula: 1. Text extraction  2. EMD × 50  3. Tender fee × 500
-            const cost = textCost || (t.emd_amount ? t.emd_amount * 50 : null) || (t.tender_fee ? t.tender_fee * 500 : null);
-            if (cost) {
-                await pool.execute(
-                    'UPDATE tenders SET estimated_project_cost = ?, updated_at = NOW() WHERE id = ?',
-                    [cost, t.id]
-                );
-                updated++;
-            }
-        }
-
-        // Also try re-fetching detail pages for remaining tenders
-        const [remaining] = await pool.query(
-            `SELECT t.id, t.source_url, ts.adapter_type, ts.base_url, ts.config
-             FROM tenders t LEFT JOIN tender_sources ts ON t.source_id = ts.id
-             WHERE t.estimated_project_cost IS NULL AND t.source_url IS NOT NULL`
-        );
-
-        let detailUpdated = 0;
-        const { getAdapter } = require("../scrapers/adapters");
-        for (const t of remaining) {
+        // 2. Checked on its own portal, within the time budget (portals are read politely, one at a time)
+        const { refreshTender } = require('../services/tenderRefresh.service');
+        const until = Date.now() + 90 * 1000;
+        const queue = missing.filter((t) => t.adapter_type !== 'gem')
+            .concat(missing.filter((t) => t.adapter_type === 'gem').slice(0, 60));
+        let checked = 0, updated = 0, failed = 0;
+        for (const t of queue) {
+            if (Date.now() > until) break;
             try {
-                const cfg = typeof t.config === 'string' ? JSON.parse(t.config) : (t.config || {});
-                const adapter = getAdapter(t.adapter_type || 'generic', t.base_url || '', cfg);
-                const detail = await adapter.fetchDetail(t.source_url);
-                if (detail.estimatedProjectCost) {
-                    await pool.execute(
-                        'UPDATE tenders SET estimated_project_cost = ?, emd_amount = COALESCE(emd_amount, ?), scope_of_work = COALESCE(scope_of_work, ?), updated_at = NOW() WHERE id = ?',
-                        [detail.estimatedProjectCost, detail.emdAmount || null, detail.scopeOfWork || null, t.id]
-                    );
-                    detailUpdated++;
-                }
-            } catch {}
+                const r = await refreshTender(t.id, { auto: true, user: req.user });
+                if (r.skipped) continue;
+                checked++;
+                if (r.changes && (r.changes.emd_amount || r.changes.estimated_project_cost)) updated++;
+            } catch { failed++; }
         }
-
+        const [[left]] = await pool.query(
+            `SELECT SUM(t.estimated_project_cost IS NULL OR t.estimated_project_cost = 0) AS no_cost,
+                    SUM(t.emd_amount IS NULL OR t.emd_amount = 0) AS no_emd, COUNT(*) AS open_tenders
+               FROM tenders t WHERE t.submission_end_date > NOW()`);
         res.json({
-            total_missing: tenders.length,
-            updated_from_text: updated,
-            updated_from_detail: detailUpdated,
-            still_missing: tenders.length - updated - detailUpdated,
+            missing_before: missing.length,
+            from_tender_text: fromText,
+            checked_on_portal: checked,
+            updated_from_portal: updated,
+            portal_errors: failed,
+            open_tenders: Number(left.open_tenders),
+            still_without_cost: Number(left.no_cost || 0),
+            still_without_emd: Number(left.no_emd || 0),
+            note: 'Amounts come only from the tender (its portal fields, GeM bid document or labelled text); none are estimated.',
         });
     } catch (err) {
         console.error('Extract costs error:', err);

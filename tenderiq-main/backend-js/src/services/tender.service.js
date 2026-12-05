@@ -61,6 +61,9 @@ function serializeTender(tender, tags, source, assignee, comments, documents, no
         currency: tender.estimated_cost_currency || 'INR',
         estimated_cost_currency: tender.estimated_cost_currency,
         emd_amount: tender.emd_amount ? Number(tender.emd_amount) : null,
+        // Where the EMD / estimated cost came from: gem_bid_document | gem | portal | tender_text | team
+        emd_source: tender.emd_amount ? (tender.emd_source || null) : null,
+        estimated_cost_source: tender.estimated_project_cost ? (tender.estimated_cost_source || null) : null,
         tender_fee: tender.tender_fee ? Number(tender.tender_fee) : null,
         published_date: tender.issue_date,
         issue_date: tender.issue_date,
@@ -477,6 +480,11 @@ async function updateTender(tenderId, data) {
         const dbCol = fieldMap[key] || key;
         setClauses.push(`${dbCol} = ?`);
         updateParams.push(value);
+        // An amount typed in by someone: say so on the tender page (amounts.service.js)
+        if (dbCol === 'estimated_project_cost' || dbCol === 'emd_amount') {
+            setClauses.push(`${dbCol === 'emd_amount' ? 'emd_source' : 'estimated_cost_source'} = ?`);
+            updateParams.push(value === null || value === '' ? null : 'team');
+        }
     }
 
     // Always update updated_at

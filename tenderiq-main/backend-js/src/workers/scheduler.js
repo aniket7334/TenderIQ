@@ -77,6 +77,11 @@ function startScheduler() {
             .catch((err) => console.error('[Scheduler] Priority refresh failed:', err.message));
     });
 
+    // EMD / estimated cost: only amounts the tender states — columns for where each came from and the
+    // one-time removal of guessed amounts (services/amounts.service.js)
+    require('../services/amounts.service').ensureColumns()
+        .catch((e) => console.error('[Amounts] setup failed:', e.message));
+
     // Deadline extensions: columns + one-time marking of earlier ones, then re-check the GeM bids
     // the team follows every 2 hours (GeM's own sync only reads newly published bids)
     const deadlineWatch = require('../services/deadlineWatch.service');

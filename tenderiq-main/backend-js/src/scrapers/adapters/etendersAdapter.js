@@ -153,24 +153,10 @@ class EtendersAdapter extends baseAdapter_1.BaseAdapter {
                 // Kamarajar Port): config.buyers names the real buyer by its office —
                 // [{ match: 'PPT', buyer: 'Paradip Port Authority', location: 'Paradip', state: 'Odisha' }]
                 const unit = (this.config?.buyers || []).find((b) => new RegExp(b.match, 'i').test(officeName));
-                // Try to extract estimated cost from extra columns (some eTenders pages have 7+ cols)
-                let estimatedProjectCost = null;
-                for (let ci = 5; ci < cells.length; ci++) {
-                    const cellText = cells.eq(ci).text().trim();
-                    // Look for currency values (e.g., "Rs. 1,23,456", "INR 50,00,000", "12.5 Lakh", "3.2 Cr")
-                    if (/(?:rs\.?|inr|₹)\s*[\d,.\s]+/i.test(cellText) || /[\d,.]+\s*(?:lakh|lac|crore|cr)\b/i.test(cellText) || /^[\d,]+\.?\d*$/.test(cellText.replace(/,/g, ''))) {
-                        let numStr = cellText.replace(/[^\d.,]/g, '').replace(/,/g, '');
-                        let num = parseFloat(numStr);
-                        if (!isNaN(num) && num > 0) {
-                            // Handle Lakh/Crore notation
-                            const lower = cellText.toLowerCase();
-                            if (lower.includes('crore') || lower.includes('cr')) num *= 10000000;
-                            else if (lower.includes('lakh') || lower.includes('lac')) num *= 100000;
-                            estimatedProjectCost = num;
-                            break;
-                        }
-                    }
-                }
+                // The list has no "tender value" column: the value comes only from the tender's own
+                // "Tender Value" field on its detail page (5 Dec 2026: the old guess — the first number-like
+                // cell in the row — could read a reference or ID as money, so it was removed)
+                const estimatedProjectCost = null;
 
                 // The cell reads "[work title] [office ref no][2026_JNPT_935034_1]": split it so the
                 // title is just the work and the reference is the portal's Tender ID.

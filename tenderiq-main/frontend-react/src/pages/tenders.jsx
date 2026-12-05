@@ -771,7 +771,7 @@ function TendersPageContent() {
       setExtractResult(null);
       const res = await api.post('/extract-costs');
       const d = res.data;
-      setExtractResult(`Updated ${d.updated_from_text + d.updated_from_detail} tenders (${d.updated_from_text} from text, ${d.updated_from_detail} from detail pages). ${d.still_missing} still missing.`);
+      setExtractResult(`Checked ${d.checked_on_portal} tenders on their portals: ${d.updated_from_portal} got an EMD or estimated cost from the tender${d.from_tender_text ? `, ${d.from_tender_text} from the tender's own text` : ''}. Amounts are only what each tender states — nothing is estimated. Open tenders still without a stated cost: ${d.still_without_cost} of ${d.open_tenders} (most GeM bids don't publish one); click again to check more.`);
       fetchTenders();
     } catch (err) {
       setExtractResult(err instanceof Error ? err.message : 'Failed to extract costs');
@@ -894,7 +894,7 @@ function TendersPageContent() {
               onClick={handleExtractCosts}
               loading={extracting}
               disabled={extracting}
-              title="Fill in the estimated cost for every tender that has none: read from the tender text, else estimated from the EMD or tender fee, else read from the tender's page on its website"
+              title="Fill in EMD and estimated cost from each tender itself: its portal's EMD and value fields, GeM's bid document, or its own text where it states the estimated cost. Nothing is estimated; a tender that states no value shows Not stated."
             >
               <Calculator className="h-4 w-4" />
               Extract costs

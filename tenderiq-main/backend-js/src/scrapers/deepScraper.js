@@ -259,28 +259,8 @@ async function cpppFetchDetail(tender) {
         });
 
         // If still no estimated cost, try to extract from any text on the page
-        if (!tender.estimatedCost) {
-            const pageText = $.text();
-            const textCost = parseIndianCurrency(pageText);
-            // Only use if it's a reasonably large number (likely a tender value)
-            if (textCost && textCost >= 100000) {
-                tender.estimatedCost = textCost;
-                console.log(`  [CPPP-Detail] ✅ Extracted from page text: ₹${textCost.toLocaleString('en-IN')}`);
-            }
-        }
-
-        // Estimate from EMD/fee if still no cost
-        if (!tender.estimatedCost) {
-            if (tender.emdAmount && tender.emdAmount > 0) {
-                tender.estimatedCost = tender.emdAmount * 50;
-                tender.estimatedCostMethod = 'emd_formula';
-                console.log(`  [CPPP-Detail] ℹ️ Estimated from EMD (×50): ₹${tender.estimatedCost.toLocaleString('en-IN')}`);
-            } else if (tender.tenderFee && tender.tenderFee > 0) {
-                tender.estimatedCost = tender.tenderFee * 500;
-                tender.estimatedCostMethod = 'fee_formula';
-                console.log(`  [CPPP-Detail] ℹ️ Estimated from Fee (×500): ₹${tender.estimatedCost.toLocaleString('en-IN')}`);
-            }
-        }
+        // No labelled tender value on the page → no estimated cost (5 Dec 2026: the old fallbacks — any
+        // large number on the page, EMD × 50, fee × 500 — were guesses and are removed)
 
     } catch (err) {
         console.log(`  [CPPP-Detail] ❌ Failed: ${tender.title.substring(0, 40)} — ${err.message}`);

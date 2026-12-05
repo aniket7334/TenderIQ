@@ -221,15 +221,20 @@ async function updateFromSource(tender, listing, detail = {}, { ownSource = fals
             changes.closing_date = { from: oldClose ? oldClose.toISOString() : null, to: newClose.toISOString(), ...(earlier ? { earlier: true } : {}) };
         }
     }
-    // Missing facts (any source); changed amounts (own source only)
+    // Missing facts (any source); changed amounts (own source only). Amounts are the portal's own
+    // labelled fields, and record where they came from (amounts.service.js).
+    const amountSource = { estimated_project_cost: 'estimated_cost_source', emd_amount: 'emd_source' };
+    const tag = (col) => {
+        if (amountSource[col]) { sets.push(`${amountSource[col]} = ?`); params.push(require('./amounts.service').sourceFor(sourceName)); }
+    };
     const fill = (col, value) => {
         if ((tender[col] === null || tender[col] === undefined || tender[col] === '' || Number(tender[col]) === 0 && typeof value === 'number') && value) {
-            sets.push(`${col} = ?`); params.push(value); changes[col] = value;
+            sets.push(`${col} = ?`); params.push(value); changes[col] = value; tag(col);
             return;
         }
         const now = Number(tender[col]), next = Number(value);
         if (ownSource && now > 0 && next > 0 && Math.abs(next - now) / now > 0.005) {
-            sets.push(`${col} = ?`); params.push(next); changes[col] = { from: now, to: next };
+            sets.push(`${col} = ?`); params.push(next); changes[col] = { from: now, to: next }; tag(col);
         }
     };
     fill('estimated_project_cost', listing.estimatedProjectCost || detail.estimatedProjectCost);

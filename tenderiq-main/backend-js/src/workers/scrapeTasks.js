@@ -13,39 +13,9 @@ const { filterTender } = require("../services/keyword.service");
 const { detectCategories } = require("../services/category.service");
 const crossSource = require("../services/crossSource.service");
 
-/**
- * Extract estimated cost from text using Indian currency patterns
- */
-function extractCostFromText(text) {
-    if (!text) return null;
-    // "X.XX Crore" or "X.XX Cr"
-    const croreMatch = text.match(/(?:rs\.?|inr|₹)?\s*([\d,.]+)\s*(?:crore|cr)\b/i);
-    if (croreMatch) { const n = parseFloat(croreMatch[1].replace(/,/g, '')); if (!isNaN(n) && n > 0) return n * 10000000; }
-    // "X.XX Lakh" or "X.XX Lac"
-    const lakhMatch = text.match(/(?:rs\.?|inr|₹)?\s*([\d,.]+)\s*(?:lakh|lac|lakhs)\b/i);
-    if (lakhMatch) { const n = parseFloat(lakhMatch[1].replace(/,/g, '')); if (!isNaN(n) && n > 0) return n * 100000; }
-    // "Rs. X,XX,XXX" or "INR X,XX,XXX" (Indian format, at least 5 digits)
-    const currMatch = text.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
-    if (currMatch) { const n = parseFloat(currMatch[1].replace(/,/g, '')); if (!isNaN(n) && n >= 10000) return n; }
-    // "Estimated Cost: XXXX"
-    const labelMatch = text.match(/(?:estimated\s*(?:cost|value)|tender\s*value|contract\s*value)[\s:]*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)/i);
-    if (labelMatch) { const n = parseFloat(labelMatch[1].replace(/,/g, '')); if (!isNaN(n) && n >= 1000) return n; }
-    return null;
-}
-
-/**
- * Estimate project cost using formula when direct cost is not available
- * Priority: 1. Direct cost  2. Text extraction  3. EMD × 50  4. Tender fee × 500
- */
-function estimateCost({ directCost, textCost, emdAmount, tenderFee }) {
-    if (directCost && directCost > 0) return directCost;
-    if (textCost && textCost > 0) return textCost;
-    // EMD is typically 1-3% of project cost → multiply by 50 (assumes ~2%)
-    if (emdAmount && emdAmount > 0) return emdAmount * 50;
-    // Tender fee is typically 0.1-0.2% of project cost → multiply by 500
-    if (tenderFee && tenderFee > 0) return tenderFee * 500;
-    return null;
-}
+// Estimated cost / EMD: only amounts the tender states (services/amounts.service.js, 5 Dec 2026).
+// The old guesses (EMD × 50, tender fee × 500, any "… lakh / crore" in the title) were removed.
+const amounts = require('../services/amounts.service');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -205,14 +175,22 @@ async function scrapeSource(sourceId, opts = {}) {
                     }
                 }
 
+                // Estimated cost: only what the tender states — its portal's field, or its own text when that
+                // text labels the amount as the estimated cost. Never a guess (no EMD × 50 / fee × 500).
+                const officialCost = listing.estimatedProjectCost || detail.estimatedProjectCost || null;
+                const textCost = officialCost ? null : amounts.costFromText([listing.title, listing.nameOfWork, detail.nameOfWork, detail.scopeOfWork].filter(Boolean).join(' '));
+                const cost = officialCost
+                    ? { amount: officialCost, source: amounts.sourceFor(source.adapter_type === 'gem' ? 'GeM' : source.name) }
+                    : textCost ? { amount: textCost, source: 'tender_text' } : { amount: null, source: null };
                 const tenderId = uuidv4();
                 await pool.execute(
                     `INSERT INTO tenders (
                         id, reference_no, title, name_of_work, client_name, issued_by,
                         location, state, estimated_project_cost, estimated_cost_currency,
                         emd_amount, tender_fee, issue_date, submission_end_date,
-                        scope_of_work, source_id, source_url, status, is_shortlisted, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+                        scope_of_work, source_id, source_url, status, is_shortlisted,
+                        estimated_cost_source, emd_source, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
                     [
                         tenderId,
                         listing.referenceNo || null,
@@ -222,12 +200,7 @@ async function scrapeSource(sourceId, opts = {}) {
                         detail.issuedBy || listing.issuedBy || null,
                         detail.location || listing.location || null,
                         detail.state || listing.state || null,
-                        estimateCost({
-                            directCost: listing.estimatedProjectCost || detail.estimatedProjectCost,
-                            textCost: extractCostFromText([listing.title, listing.nameOfWork, detail.nameOfWork, detail.scopeOfWork].filter(Boolean).join(' ')),
-                            emdAmount: detail.emdAmount || listing.emdAmount,
-                            tenderFee: detail.tenderFee || listing.tenderFee,
-                        }),
+                        cost.amount,
                         listing.estimatedCostCurrency || 'INR',
                         detail.emdAmount || listing.emdAmount || null,
                         detail.tenderFee || listing.tenderFee || null,
@@ -240,6 +213,8 @@ async function scrapeSource(sourceId, opts = {}) {
                         // keyword matches are shown by their priority badge (is_priority)
                         'new',
                         0,
+                        cost.source,
+                        (detail.emdAmount || listing.emdAmount) ? amounts.sourceFor(source.adapter_type === 'gem' ? 'GeM' : source.name) : null,
                     ]
                 );
 

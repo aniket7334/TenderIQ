@@ -46,6 +46,24 @@ import { formatCurrency, formatDate, getStatusColor, getStatusLabel } from '@/li
  * NIC portals (CPPP, eTenders, state portals) give tender links that work only in the visit
  * that opened them ("…DirectLink…session=T…"); for those, open the portal's search page instead.
  */
+// Where an EMD / estimated cost came from — amounts are only what the tender states (5 Dec 2026)
+const AMOUNT_SOURCE = {
+  gem_bid_document: 'from GeM’s bid document',
+  gem: 'from GeM’s bid listing',
+  portal: 'from the tender on its portal',
+  tender_text: 'stated in the tender text',
+  team: 'entered by your team',
+};
+function AmountWithSource({ amount, source, tender }) {
+  if (!amount) return <span className="text-gray-400">Not stated in the tender</span>;
+  return (
+    <span className="inline-flex flex-col">
+      <span>{formatCurrency(amount, tender?.currency || 'INR', tender?.country)}</span>
+      {AMOUNT_SOURCE[source] && <span className="text-[11px] font-normal text-gray-400">{AMOUNT_SOURCE[source]}</span>}
+    </span>
+  );
+}
+
 function stableSourceUrl(url) {
   if (!/DirectLink/i.test(url || '') || !/session=T/i.test(url || '')) return url;
   const m = String(url).match(/^(https?:\/\/[^/]+\/[^?]*?\/app)\b/i);
@@ -397,7 +415,7 @@ export default function TenderDetailPage() {
     // City, state, country — each once ("Mumbai, Maharashtra, India")
     { label: 'Location', value: [...new Map([tender.city, tender.state, tender.location, tender.country].filter(Boolean).map((v) => [String(v).trim().toLowerCase(), String(v).trim()])).values()].join(', ') || null, icon: MapPin },
     { label: 'Estimated Cost', value: '__EDITABLE_COST__', icon: IndianRupee },
-    { label: 'EMD Amount', value: tender.emd_amount ? formatCurrency(tender.emd_amount, tender.currency || 'INR', tender.country) : null },
+    { label: 'EMD Amount', value: <AmountWithSource amount={tender.emd_amount} source={tender.emd_source} tender={tender} /> },
     { label: 'Tender Fee', value: tender.tender_fee ? formatCurrency(tender.tender_fee, tender.currency || 'INR', tender.country) : null },
     { label: 'Currency', value: tender.currency },
     // A GeM reverse auction's dates are the auction's start and end (see lib/reverse-auction.js)
@@ -632,8 +650,8 @@ export default function TenderDetailPage() {
                             onClick={() => { setEditingCost(true); setCostInput(tender?.estimated_value?.toString() || ''); }}
                             className="cursor-pointer hover:text-blue-600 group inline-flex items-center gap-1"
                           >
-                            {tender?.estimated_value ? formatCurrency(tender.estimated_value, tender?.currency || 'INR', tender?.country) : <span className="text-gray-300">-</span>}
-                            <span className="text-xs text-gray-300 group-hover:text-blue-400">✎</span>
+                            <AmountWithSource amount={tender?.estimated_value} source={tender?.estimated_cost_source} tender={tender} />
+                            <span className="self-start text-xs text-gray-300 group-hover:text-blue-400" title="Type the value if you have it from the tender documents">✎</span>
                           </span>
                         )
                       ) : field.label === 'Source URL' && field.value && field.value !== '-' ? (

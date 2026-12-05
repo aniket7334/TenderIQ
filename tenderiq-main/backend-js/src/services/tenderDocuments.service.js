@@ -270,12 +270,16 @@ async function fetchGemDocuments(tender) {
         }
         const docDetails = { ...parsed.details, required_documents: parsed.required_documents, attachment_kinds: Object.fromEntries(parsed.attachments.map((a) => [a.url, a.kind])) };
         // Real values from the bid document replace earlier estimates
+        // (and record that they came from GeM's bid document — amounts.service.js)
+        const emdDoc = parsed.details.emd_amount ?? null, valueDoc = parsed.details.estimated_value ?? null;
         await conn.execute(
             `UPDATE tenders SET doc_details = ?, docs_fetched_at = NOW(),
                     emd_amount = COALESCE(?, emd_amount),
-                    estimated_project_cost = COALESCE(?, estimated_project_cost)
+                    emd_source = IF(? IS NULL, emd_source, 'gem_bid_document'),
+                    estimated_project_cost = COALESCE(?, estimated_project_cost),
+                    estimated_cost_source = IF(? IS NULL, estimated_cost_source, 'gem_bid_document')
               WHERE id = ?`,
-            [JSON.stringify(docDetails), parsed.details.emd_amount ?? null, parsed.details.estimated_value ?? null, tender.id]
+            [JSON.stringify(docDetails), emdDoc, emdDoc, valueDoc, valueDoc, tender.id]
         );
         await conn.commit();
     }
