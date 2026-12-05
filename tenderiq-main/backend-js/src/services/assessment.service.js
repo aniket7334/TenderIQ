@@ -187,6 +187,9 @@ async function savedRow(tenderId) {
 async function getAssessment(tenderId) {
     const src = await loadTender(tenderId);
     const auto = autoValues(src);
+    // Scope of work word for word from the tender's own PDF, when it has been read (scopeExtract.service.js)
+    const scopeSource = await require('./scopeExtract.service').cachedScope(tenderId).catch(() => null);
+    if (scopeSource && scopeSource.status === 'found' && scopeSource.text) auto.scope = scopeText(scopeSource);
     const row = await savedRow(tenderId);
     const saved = row && row.data_json ? JSON.parse(row.data_json) : {};
     const year = new Date().getFullYear();
@@ -208,6 +211,8 @@ async function getAssessment(tenderId) {
         sections: SECTIONS.map((s) => ({ key: s.key, title: s.title, fields: s.fields.map(([key, label, kind]) => ({ key, label, kind: kind || 'short', auto: auto[key] ?? null })) })),
         values,
         source: { name: src.t.source_name, reference_no: src.t.reference_no, title: src.t.title },
+        // Where section D came from: status found | scanned | not_found | no_pdf | unreachable (null = not read yet)
+        scope_source: scopeSource ? { ...scopeSource, text: undefined } : null,
     };
 }
 
@@ -321,4 +326,18 @@ async function assessmentDocx(tenderId) {
     return { buffer, fileName };
 }
 
-module.exports = { getAssessment, saveAssessment, listAssessments, assessmentDocx, ensureTable, SECTIONS };
+/** The scope field: the PDF's section, then where it came from (also printed in the Word / PDF). */
+function scopeText(x) {
+    return `${x.text}
+
+(Word for word from the tender's “${x.file_name}” PDF${x.truncated ? ' — the full scope continues in that file' : ''}.)`;
+}
+
+/** Read the tender's PDFs for the scope of work (force: read again), then return the sheet. */
+async function refreshScope(tenderId, { force = false } = {}) {
+    await loadTender(tenderId); // 404 if missing
+    await require('./scopeExtract.service').extractScope(tenderId, { force });
+    return getAssessment(tenderId);
+}
+
+module.exports = { refreshScope, getAssessment, saveAssessment, listAssessments, assessmentDocx, ensureTable, SECTIONS };

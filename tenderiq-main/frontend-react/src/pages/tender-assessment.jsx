@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import toast from 'react-hot-toast';
-import { ArrowLeft, CheckCircle2, ClipboardCheck, FileDown, FileText, Loader2, Printer, RotateCcw, Save, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardCheck, ExternalLink, FileDown, FileSearch, FileText, Loader2, Printer, RefreshCw, RotateCcw, Save, Sparkles } from 'lucide-react';
 import api from '@/lib/api';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 
@@ -57,11 +57,48 @@ export default function TenderAssessmentPage() {
 
   useEffect(() => { if (data) { setValues(data.values); setDirty(false); } }, [data]);
 
+  // Section D: the scope of work read word for word from the tender's own PDF (5 Dec 2026).
+  // Read once in the background when the sheet opens; it fills the field only when that still holds
+  // the automatic text (never over something typed).
+  const [scope, setScope] = useState({ source: undefined, auto: undefined, reading: false });
+  useEffect(() => { if (data) setScope((p) => ({ ...p, source: data.scope_source })); }, [data]);
+
   const autoOf = useMemo(() => {
     const m = {};
     for (const s of data?.sections || []) for (const f of s.fields) m[f.key] = f.auto;
+    if (scope.auto !== undefined) m.scope = scope.auto;
     return m;
-  }, [data]);
+  }, [data, scope.auto]);
+
+  const readScope = useCallback(async (force) => {
+    setScope((p) => ({ ...p, reading: true }));
+    try {
+      const { data: r } = await api.post(`/tenders/${id}/assessment/scope`, { force }, { timeout: 180000 });
+      const newAuto = r.sections.find((x) => x.key === 'scope')?.fields[0]?.auto ?? null;
+      setScope({ source: r.scope_source, auto: newAuto, reading: false });
+      if (r.scope_source?.status === 'found') {
+        setValues((prev) => {
+          const cur = String(prev.scope || '');
+          const oldAuto = String(autoOf.scope || '');
+          if (cur.trim() && cur !== oldAuto) return prev; // typed by someone: keep it (↺ offers the PDF text)
+          if (cur === newAuto) return prev;
+          if (data?.exists) setDirty(true);
+          return { ...prev, scope: newAuto };
+        });
+        if (force) toast.success('Scope of work read again from the tender PDF', { id: 'scope' });
+      } else if (force) {
+        toast('No readable scope section in the tender PDFs', { icon: 'ℹ️', id: 'scope' });
+      }
+    } catch (e) {
+      setScope((p) => ({ ...p, reading: false, source: p.source ?? { status: 'unreachable' } }));
+      if (force) toast.error(e?.response?.data?.detail || 'Could not read the tender documents', { id: 'scope' });
+    }
+  }, [id, autoOf.scope, data?.exists]);
+
+  // First visit: read the PDFs (cached on the server afterwards)
+  useEffect(() => {
+    if (data && data.scope_source === null && scope.source === null && !scope.reading) readScope(false);
+  }, [data, scope.source, scope.reading, readScope]);
 
   const counts = useMemo(() => {
     let filled = 0, total = 0;
@@ -170,8 +207,9 @@ export default function TenderAssessmentPage() {
             {s.fields.map((f) => {
               const v = values[f.key] ?? '';
               const empty = !String(v).trim();
-              const isAuto = !empty && f.auto != null && v === f.auto;
-              const changed = f.auto != null && v !== f.auto;
+              const auto = autoOf[f.key];
+              const isAuto = !empty && auto != null && v === auto;
+              const changed = auto != null && v !== auto;
               const big = f.kind === 'text';
               return (
                 <div key={f.key} className={clsx('grid gap-1.5 px-4 py-3', big ? '' : 'sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4')}>
@@ -180,7 +218,7 @@ export default function TenderAssessmentPage() {
                     <span className="flex shrink-0 items-center gap-1">
                       {isAuto && <span className="inline-flex items-center gap-0.5 rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-brand-600"><Sparkles className="h-3 w-3" /> Auto</span>}
                       {canEdit && changed && (
-                        <button type="button" onClick={() => set(f.key, f.auto)} title="Put back the value from the tender" className="rounded p-0.5 text-gray-400 hover:text-brand-600">
+                        <button type="button" onClick={() => set(f.key, auto)} title={f.key === 'scope' && scope.source?.status === 'found' ? 'Put back the scope from the tender PDF' : 'Put back the value from the tender'} className="rounded p-0.5 text-gray-400 hover:text-brand-600">
                           <RotateCcw className="h-3.5 w-3.5" />
                         </button>
                       )}
@@ -191,11 +229,13 @@ export default function TenderAssessmentPage() {
                       className={clsx('w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:text-gray-700',
                         empty ? 'border-amber-200 bg-amber-50/70 placeholder:italic placeholder:text-amber-600' : 'border-gray-200 bg-white focus:border-brand-400')} />
                   ) : (
-                    <textarea disabled={!canEdit} value={v} onChange={(e) => set(f.key, e.target.value)} rows={big ? 8 : 2}
+                    <textarea disabled={!canEdit} value={v} onChange={(e) => set(f.key, e.target.value)} rows={f.key === 'scope' ? 14 : big ? 8 : 2}
                       placeholder={big ? (f.key === 'scope' ? 'To be filled — detailed scope (manpower, shifts, equipment, site) from the buyer’s scope of work' : 'To be filled — turnover, years and value of similar work, other conditions from the tender') : 'To be filled'}
                       className={clsx('w-full rounded-lg border px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:text-gray-700',
                         empty ? 'border-amber-200 bg-amber-50/70 placeholder:italic placeholder:text-amber-600' : 'border-gray-200 bg-white focus:border-brand-400')} />
                   )}
+                  {f.key === 'scope' && <ScopeSourceNote scope={scope} canEdit={canEdit} onRead={() => readScope(true)}
+                    differs={scope.source?.status === 'found' && auto != null && v !== auto} onUse={() => set('scope', auto)} />}
                 </div>
               );
             })}
@@ -221,6 +261,60 @@ export default function TenderAssessmentPage() {
       ) : (
         <p className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600">You can view and download this sheet. Analysts, managers and admins can edit it.</p>
       )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Where section D came from                                          */
+/* ------------------------------------------------------------------ */
+
+function ScopeSourceNote({ scope, canEdit, onRead, differs, onUse }) {
+  const s = scope.source;
+  const again = canEdit && !scope.reading && s && s.status !== 'no_pdf' && (
+    <button type="button" onClick={onRead} className="inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700">
+      <RefreshCw className="h-3 w-3" /> Read again
+    </button>
+  );
+  const file = s?.file_url && (
+    <a href={s.file_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700">
+      Open the PDF <ExternalLink className="h-3 w-3" />
+    </a>
+  );
+  let tone = 'border-gray-200 bg-gray-50 text-gray-600', icon = <FileSearch className="h-3.5 w-3.5" />, text;
+  if (scope.reading || s === undefined || s === null) {
+    tone = 'border-brand-100 bg-brand-50/60 text-brand-700';
+    icon = <Loader2 className="h-3.5 w-3.5 animate-spin" />;
+    text = 'Reading the tender’s PDFs for the scope of work…';
+  } else if (s.status === 'found') {
+    tone = 'border-emerald-100 bg-emerald-50/60 text-emerald-800';
+    icon = <CheckCircle2 className="h-3.5 w-3.5" />;
+    text = <>Word for word from the tender’s <b>“{s.file_name}”</b> PDF{s.heading ? <> — section “{s.heading}”</> : null}{s.truncated ? '; the full scope continues in that file' : ''}.</>;
+  } else if (s.status === 'scanned') {
+    tone = 'border-amber-200 bg-amber-50/70 text-amber-800';
+    icon = <AlertTriangle className="h-3.5 w-3.5" />;
+    text = <>The tender’s <b>“{s.file_name}”</b> PDF is a scanned picture{s.pages ? ` (${s.pages} pages)` : ''}, so its text can’t be read. Open it and type the scope here.</>;
+  } else if (s.status === 'not_found') {
+    text = s.tried?.length
+      ? <>No “Scope of work” section found in the tender’s PDFs (checked: {s.tried.join(', ')}). Type it from the tender documents.</>
+      : <>This tender’s files don’t include a scope document{s.skipped?.length ? <> (only: {s.skipped.join(', ')})</> : null}. Type the scope from the tender documents.</>;
+  } else if (s.status === 'no_pdf') {
+    text = 'This tender has no PDF TenderIQ can read (CPPP, eTenders and NIC portals ask for a captcha; some portals publish no files). Type the scope from the tender documents.';
+  } else {
+    tone = 'border-amber-200 bg-amber-50/70 text-amber-800';
+    icon = <AlertTriangle className="h-3.5 w-3.5" />;
+    text = 'The tender’s portal could not be reached just now.';
+  }
+  return (
+    <div className={clsx('mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-xs', tone)}>
+      <span className="inline-flex items-start gap-1.5"><span className="mt-px shrink-0">{icon}</span><span>{text}</span></span>
+      {canEdit && differs && (
+        <button type="button" onClick={onUse} className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 font-semibold text-white hover:bg-emerald-700">
+          Use the PDF text
+        </button>
+      )}
+      {file}
+      {again}
     </div>
   );
 }

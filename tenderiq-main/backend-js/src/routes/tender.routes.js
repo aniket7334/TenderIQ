@@ -340,6 +340,18 @@ router.delete('/:tender_id/reminder', auth_1.authenticate, async (req, res) => {
 });
 // Tender Assessment Sheet (4 Dec 2026): read (everyone signed in), save (analyst, manager, admin), Word download
 const assessmentService = require('../services/assessment.service');
+// Read the tender's PDFs for the scope of work (section D), word for word; force=true reads them again
+router.post('/:tender_id/assessment/scope', auth_1.authenticate, async (req, res) => {
+    try {
+        res.json(await assessmentService.refreshScope(req.params.tender_id, { force: !!req.body?.force }));
+    }
+    catch (err) {
+        if (err instanceof errorHandler_1.AppError)
+            return res.status(err.statusCode).json({ detail: err.message });
+        console.error('[Scope] failed:', err.message);
+        res.status(502).json({ detail: `Couldn't read the tender's documents right now (${err.code || err.message}).` });
+    }
+});
 router.get('/:tender_id/assessment', auth_1.authenticate, async (req, res) => {
     try {
         res.json(await assessmentService.getAssessment(req.params.tender_id));
