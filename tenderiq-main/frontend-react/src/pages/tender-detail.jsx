@@ -15,7 +15,6 @@ import {
   X,
   Plus,
   Send,
-  Sparkles,
   ExternalLink,
   Calendar,
   MapPin,
@@ -98,11 +97,6 @@ export default function TenderDetailPage() {
   const [editingCost, setEditingCost] = useState(false);
   const [costInput, setCostInput] = useState('');
   const [newComment, setNewComment] = useState('');
-  const [fetchingDetails, setFetchingDetails] = useState(false);
-  const [fetchResult, setFetchResult] = useState(null);
-  const [generatingInfographic, setGeneratingInfographic] = useState(false);
-  const [infographicHtml, setInfographicHtml] = useState(null);
-  const [showInfographic, setShowInfographic] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
 
   const fetchTender = useCallback(async () => {
@@ -239,56 +233,6 @@ export default function TenderDetailPage() {
     a.download = `tender_${tender.reference_number || tender.id}.txt`;
     a.click();
     URL.revokeObjectURL(url);
-  };
-
-  const handleGenerateInfographic = async () => {
-    if (!tender) return;
-    try {
-      setGeneratingInfographic(true);
-      const res = await api.post(`/tenders/${id}/infographic`);
-      setInfographicHtml(res.data.html);
-      setShowInfographic(true);
-    } catch {
-      // handled by interceptor
-    } finally {
-      setGeneratingInfographic(false);
-    }
-  };
-
-  const handleDownloadInfographic = () => {
-    if (!infographicHtml) return;
-    const blob = new Blob([infographicHtml], { type: 'text/html' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `infographic_${tender?.reference_number || tender?.id || 'tender'}.html`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleFetchFromSource = async () => {
-    if (!tender) return;
-    try {
-      setFetchingDetails(true);
-      setFetchResult(null);
-      const res = await api.post(`/tenders/${id}/fetch-details`);
-      const data = res.data;
-      setTender(data.tender);
-      if (data.fields_updated > 0) {
-        const parts = [];
-        if (data.fetched.estimated_project_cost) parts.push(`Est. Cost: ₹${(data.fetched.estimated_project_cost / (data.fetched.estimated_project_cost >= 10000000 ? 10000000 : 100000)).toFixed(2)}${data.fetched.estimated_project_cost >= 10000000 ? ' Cr' : ' L'}`);
-        if (data.fetched.emd_amount) parts.push(`EMD: ₹${data.fetched.emd_amount.toLocaleString()}`);
-        if (data.fetched.tender_fee) parts.push(`Fee: ₹${data.fetched.tender_fee.toLocaleString()}`);
-        if (data.fetched.location) parts.push(`Location: ${data.fetched.location}`);
-        setFetchResult(`Updated ${data.fields_updated} fields: ${parts.join(', ')}`);
-      } else {
-        setFetchResult('No additional data found on the source page.');
-      }
-    } catch (err) {
-      setFetchResult(err instanceof Error ? err.message : 'Failed to fetch from source');
-    } finally {
-      setFetchingDetails(false);
-    }
   };
 
   const handleSaveCost = async () => {
@@ -559,30 +503,6 @@ export default function TenderDetailPage() {
             <Download className="h-4 w-4" />
             <span className="hidden sm:inline">Download</span>
           </Button>
-          {!isLive && canEdit && (
-          <>
-          <Button
-            onClick={handleFetchFromSource}
-            variant="outline"
-            size="sm"
-            loading={fetchingDetails}
-            disabled={fetchingDetails || !tender.source_url}
-          >
-            <RefreshCw className="h-4 w-4" />
-            <span className="hidden sm:inline">Fetch from Source</span>
-            <span className="sm:hidden">Fetch</span>
-          </Button>
-          <Button
-            onClick={handleGenerateInfographic}
-            variant="outline"
-            size="sm"
-            loading={generatingInfographic}
-          >
-            <Sparkles className="h-4 w-4" />
-            <span className="hidden sm:inline">Infographic</span>
-          </Button>
-          </>
-          )}
           {/* Live notices only: stored tenders link to the source in Overview (Source URL) and the Documents tab */}
           {isLive && tender.source_url && (
             <a
@@ -600,53 +520,6 @@ export default function TenderDetailPage() {
 
       {/* The portal gave more time (corrigendum / extension) */}
       {!isLive && <DeadlineExtendedBanner tender={tender} />}
-
-      {/* Infographic Modal */}
-      {showInfographic && infographicHtml && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
-          <div className="relative max-h-[95vh] w-full max-w-4xl overflow-auto rounded-2xl bg-white shadow-2xl">
-            <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-white px-4 py-3 sm:px-6">
-              <h3 className="text-base font-semibold text-gray-900 sm:text-lg">Tender Infographic</h3>
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={handleDownloadInfographic} variant="outline" size="sm">
-                  <Download className="h-4 w-4" />
-                  <span className="hidden sm:inline">Download HTML</span>
-                </Button>
-                <Button
-                  onClick={() => {
-                    const printWindow = window.open('', '_blank');
-                    if (printWindow) {
-                      printWindow.document.write(infographicHtml);
-                      printWindow.document.close();
-                      printWindow.print();
-                    }
-                  }}
-                  variant="outline"
-                  size="sm"
-                >
-                  <FileText className="h-4 w-4" />
-                  <span className="hidden sm:inline">Print</span>
-                </Button>
-                <button
-                  onClick={() => setShowInfographic(false)}
-                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-            <div className="p-4 sm:p-6">
-              <div dangerouslySetInnerHTML={{ __html: infographicHtml }} />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {fetchResult && (
-        <div className={`rounded-lg border px-4 py-2 text-sm ${fetchResult.startsWith('Updated') ? 'bg-green-50 border-green-200 text-green-700' : fetchResult.startsWith('No additional') ? 'bg-yellow-50 border-yellow-200 text-yellow-700' : 'bg-red-50 border-red-200 text-red-700'}`}>
-          {fetchResult}
-        </div>
-      )}
 
       {/* GeM reverse auction: what it is, so the short auction window isn't mistaken for a fake tender */}
       {auction && (

@@ -1027,6 +1027,8 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 
 151. **Tender page: header Source button removed** — saved tenders already link to the portal in Overview (Source URL / the source card) and in the Documents tab ("Get the documents on <portal>"), so the extra **Source** button in the header is gone. The Overview link now uses the same lasting address the header button used (`stableSourceUrl`: for CPPP / eTenders / NIC portals the portal's search page, because their tender links only work for one visit). Live notices (Europe / UK, no Documents tab) keep their **View notice** button.
 
+152. **Tender page: Infographic and Fetch from Source removed** — the header now has four buttons: **Assessment · Deadline alert · Shortlist · Download**. Removed from `tender-detail.jsx`: the **Infographic** button and its pop-up (generate, Download HTML, Print), and the **Fetch from Source** button with its result message (the scheduled scrapes and the GeM deadline watcher keep tenders up to date). The server routes `POST /tenders/:id/infographic` and `POST /tenders/:id/fetch-details` are still there, unused by the website.
+
 
 
 
