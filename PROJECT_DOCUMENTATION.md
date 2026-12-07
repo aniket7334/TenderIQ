@@ -1245,3 +1245,8 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
         - a full letterhead image is page width at most, never larger than the image itself, and at most 160 px high, always in proportion.
     - **Page preview and PDF view** (`letterhead-card.jsx`): the same rules. The small preview on the Assessment page uses a smaller company name.
     - Checked: Word file (Cochin T10 page 1), PDF view, and the letterhead card.
+172. **Sharper MEKA logo in the Word file:**
+    - **Why it looked blurry:** the uploaded logo is only 256 × 76 px. Word enlarges it when the page is shown at page width on a big screen.
+    - **The sharp copy:** made 4× larger (1024 × 304 px, 300 dpi) with high-quality smoothing, then edge-sharpened. Each edge pixel is pushed back to the logo's own flat colours — dark grey 36,34,35 and red 234,30,37, measured from the original — so the colours and shapes are unchanged and only the edges are cleaner. It is saved as the letterhead logo, "Logo + name", and printed at the same size (168 × 50 px). A copy is in `assessment-samples/MEKA_logo_sharp_1024x304.png` (not in git).
+    - **Faded look in Word:** Word shows a page header lighter on screen while the body is being edited. In print and PDF the header is full colour; checked in Word's own PDF output, where the company name is sharp, dark navy text.
+    - **Best result:** upload a high-resolution original of the logo (PNG at least 1000 px wide, or the designer's file) on the Assessment page, using **Change image**.
