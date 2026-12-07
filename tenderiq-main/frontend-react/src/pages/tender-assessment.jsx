@@ -262,7 +262,7 @@ export default function TenderAssessmentPage() {
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-semibold text-gray-600">In the Word / PDF:</span>
                       <div className="flex rounded-lg bg-gray-100 p-0.5 font-medium">
-                        {[['note', 'Like the note'], ['table', 'Short table'], ['full', 'Full text table']].map(([k, label]) => (
+                        {[['note', 'Like the note — full'], ['note_short', 'Like the note — short'], ['table', 'Short table'], ['full', 'Full text table']].map(([k, label]) => (
                           <button key={k} type="button" disabled={!canEdit} onClick={() => set('scope_layout', k)}
                             className={clsx('rounded-md px-2.5 py-1', (values.scope_layout || 'note') === k ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700')}>
                             {label}
@@ -270,7 +270,8 @@ export default function TenderAssessmentPage() {
                         ))}
                       </div>
                       <span className="text-gray-400">{{
-                        note: 'A1, A2 … sub-headings with their points, site conditions as a two-column table — the full text stays here',
+                        note: 'A1, A2 … sub-headings with every point, site conditions as a two-column table; each part on its own page',
+                        note_short: 'the same, with the first sentence and up to 6 points per part — the full text stays here',
                         table: 'Ref. | Item | Details table, first sentence and up to 3 points per row',
                         full: 'every word of the box goes into the table',
                       }[values.scope_layout || 'note']}</span>
@@ -437,8 +438,8 @@ function noteBlocks(text, { short = true, table = false } = {}) {
   for (const r of p.rows) { blocks.push({ h: p.kind === 'clauses' ? `${r.ref}. Clause ${r.title.replace(/^clause\s+/i, '')}` : `${r.ref}. ${r.title}` }); blocks.push(...body(r.lines)); }
   return blocks;
 }
-function NoteLayout({ text, Fallback, table }) {
-  const blocks = noteBlocks(text, { short: true, table });
+function NoteLayout({ text, Fallback, table, short }) {
+  const blocks = noteBlocks(text, { short, table });
   if (!blocks) return <Fallback text={text} />;
   return (
     <>
@@ -611,7 +612,8 @@ export function TenderAssessmentPrint() {
         .ta-print th.hd { background: #C5D9F0; font-weight: 700; }
         .ta-print td.fill, .ta-print .fillbox { background: #FFF7E6; color: #B45309; font-style: italic; }
         .ta-print .fillbox { padding: 6px 8px; }
-        .ta-print h2 { color: #1F3864; font-size: 14pt; font-weight: 700; border-bottom: 1.5px solid #1F3864; margin: 18px 0 6px; padding-bottom: 2px; break-after: avoid; }
+        .ta-print h2 { color: #1F3864; font-size: 14pt; font-weight: 700; border-bottom: 1.5px solid #1F3864; margin: 18px 0 6px; padding-bottom: 2px; break-after: avoid; break-before: page; }
+        @media screen { .ta-print h2 { margin-top: 36px; padding-top: 18px; border-top: 2px dashed #c8d0dc; } }
         .ta-print h3 { color: #1F3864; font-size: 11.5pt; font-weight: 700; margin: 10px 0 3px; break-after: avoid; }
         .ta-print p { margin: 0 0 5px; text-align: justify; }
         .ta-print ul { margin: 0 0 3px 20px; padding: 0; list-style: disc outside; }
@@ -645,7 +647,7 @@ export function TenderAssessmentPrint() {
       {data.sections.filter((s) => s.key !== 'title' && s.key !== 'facts').map((s) => {
         const texts = s.fields.filter((f) => f.kind === 'text');
         if (texts.length && texts.every((f) => f.optional && blank(v[f.key])) && s.fields.every((f) => f.kind === 'text' || blank(v[f.key]))) return null;
-        const short = v.scope_layout !== 'full';
+        const short = ['note_short', 'table'].includes(v.scope_layout);
         if (s.key === 'qualification' || s.key === 'commercial') {
           // Sorted sub-parts (B1 … B6 / C1 … C6) under their own headings; the full text only when none is filled
           const legacy = s.key;
@@ -671,8 +673,8 @@ export function TenderAssessmentPrint() {
             <h2>{s.title}</h2>
             {s.key === 'scope' && !blank(v.scope_source) && <p className="src">Source: {v.scope_source}.</p>}
             {texts.length ? texts.filter((f) => !(f.optional && blank(v[f.key]))).map((f) => {
-              const note = (v.scope_layout || 'note') === 'note';
-              if (f.key === 'scope') return note ? <NoteLayout key={f.key} text={v[f.key]} Fallback={Marked} /> : <ScopeTable key={f.key} text={v[f.key]} Fallback={Marked} short={short} />;
+              const note = ['note', 'note_short'].includes(v.scope_layout || 'note');
+              if (f.key === 'scope') return note ? <NoteLayout key={f.key} text={v[f.key]} Fallback={Marked} short={v.scope_layout === 'note_short'} /> : <ScopeTable key={f.key} text={v[f.key]} Fallback={Marked} short={short} />;
               if (f.key === 'site_conditions') {
                 // like A7 in the note: "A7. Site conditions", then Item | Details, the source line above it
                 const ls = String(v[f.key]).split('\n');
@@ -683,7 +685,7 @@ export function TenderAssessmentPrint() {
                   <React.Fragment key={f.key}>
                     <h3>{nA ? `A${nA + 1}. Site conditions` : 'Site conditions'}</h3>
                     {src && <p className="src">{src}</p>}
-                    {note ? <NoteLayout text={ls.join('\n')} Fallback={Marked} table /> : <ScopeTable text={ls.join('\n')} Fallback={Marked} short={short} />}
+                    {note ? <NoteLayout text={ls.join('\n')} Fallback={Marked} table short={v.scope_layout === 'note_short'} /> : <ScopeTable text={ls.join('\n')} Fallback={Marked} short={short} />}
                   </React.Fragment>
                 );
               }

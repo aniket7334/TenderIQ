@@ -1082,6 +1082,18 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
     - **Part A layout "Like the note" (the new default):** each sub-part is a navy sub-heading ("A1. Civil Works", "A2. Reference Level — Clause 3.2") with its text and its points as bullets, as in the note; a long one-sentence list ("Providing …, Installation of …, RCC work …") is split into points (commas outside brackets; not a quoted work title); short = first sentence and up to 6 points, then "… N more items in the tender's file". Titled lines "(i) Civil Works: …" become A1, A2. **Site conditions** print as "A3. Site conditions" with a two-column **Item | Details** table, like A7 in the note. The other two layouts stay: **Short table** (Ref. | Item | Details) and **Full text table**; sheets saved with the old "short" setting get the note layout. (`noteBlocks()` / `listItems()` in `scopeTable.js`, same in the print view.)
     - **Reader:** a clause line "3.1 Location" now starts its own item (`LIST_START` in `scopeExtract.service.js`), so the clause keeps its title ("Location", "Tide and Flood Levels").
     - Tested in Word: Cochin T10 gate office (3 pages) and German Hangar (3 pages).
+163. **One part per page, full view, Part D removed; more key facts from the tender's documents:**
+    - **Each Part on its own page**, like the note: page 1 is the title and key-facts table; Part A, Part B and Part C each start a new page (Word `pageBreakBefore` on the part heading; the print view `break-before: page`, shown on screen as a dashed line).
+    - **Full view is the default** (`scope_layout = 'note'`): every point of Part A and every clause of Part C is printed, as in the note. The switch under the scope box: **Like the note — full** · **Like the note — short** (first sentence, up to 6 points) · **Short table** · **Full text table**.
+    - **Part D "Our assessment" removed** from the sheet, the Word and the PDF — the company's note has no such part (values saved in it earlier are no longer shown).
+    - **Reader** (`tenderReader.service.js`), only what the tender's own documents state:
+        - **Tender fee** — "Cost of tender documents Rs.590/-", "Tender document fee" (new fact; used when the tender row has none).
+        - **Period of contract** — also "Delivery period" / "Period of delivery" (supply tenders).
+        - **Periods written "six (6) months"** are now recognised (offer validity of the DCI dredger tender).
+        - **Contacts** — a line "Contact : 0891-2871230, …" counts as a phone line.
+        - Values no longer start with a clause number ("11.1 The tender shall …") or a heading's tail ("and No-Dues Certificate: …").
+        - **GeM reverse auction:** the RA document has no EMD, value or opening date, so the **original bid document** (the same tender before the auction) is read with GeM's own layout (`reading.gem_original`); its EMD, bid opening, offer validity, ePBG and period fill the sheet; what the RA document states comes first.
+    - Checked on the 5 saved assessments: Cochin T10 16 of 16; DCI waterproofing — contacts, period, EMD, opening, fee Rs.590, 5% security; DCI electrical — delivery 30 days, validity 90 days, fee, 5% security; GeM RA 781679 — EMD ₹3,97,26,323, opening 16 Oct 2026, 180 days, ePBG 5% for 26 months. Left empty because the tender does not state them: estimated value of the DCI tenders and of the GeM RA (its document says "Estimated Bid Value indicated above" but prints no figure), period of the DCI dredger tender.
 
 
 

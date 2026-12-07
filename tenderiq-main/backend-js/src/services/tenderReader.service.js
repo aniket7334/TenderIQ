@@ -40,7 +40,7 @@ function ensureColumn() {
 const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const DATE = /\b\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{2,4}\b|\b\d{1,2}(?:st|nd|rd|th)?[\s-]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s,.-]+\d{4}\b/i;
 const TIME = /\b(?:at|@|upto|up to|after|till|by)?\s*\d{1,2}[:.]\d{2}\s*(?:hrs?\.?|hours|am|pm|a\.m\.|p\.m\.)?/i;
-const PERIOD = /\b\d+(?:\.\d+)?\s*(?:\([a-z -]+\)\s*)?(?:calendar\s+|working\s+)?(?:days?|months?|years?|weeks?)\b|\((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eighteen|twenty[- ]four|thirty[- ]six)\)\s*(?:months?|years?)/i;
+const PERIOD = /\b\d+(?:\.\d+)?\s*(?:\([a-z -]+\)\s*)?(?:calendar\s+|working\s+)?(?:days?|months?|years?|weeks?)\b|\((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eighteen|twenty[- ]four|thirty[- ]six)\)\s*(?:months?|years?)|\(\d{1,3}\)\s*(?:calendar\s+)?(?:days?|months?|years?)\b/i;
 const NIL = /^(?:nil|na|n\/a|not applicable|no pre-?bid|none)\b/i;
 const MONEY = /(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d+)?(?:\s*(?:lakhs?|lacs?|crores?|cr))?/i;
 
@@ -48,7 +48,8 @@ const MONEY = /(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d+)?(?:\s*(?:lakhs?|lacs?|crores?
 const FACTS = {
     contract_period: { kind: 'period', labels: [
         /time\s*(?:allowed\s*)?for\s*completion(?:\s*of\s*(?:the\s*)?work)?/i, /completion\s*period(?:\s*\/\s*duration)?/i,
-        /period\s*of\s*(?:completion|contract|work)(?:\s*\(days\))?/i, /contract\s*period/i, /duration\s*of\s*(?:the\s*)?(?:contract|work)/i] },
+        /period\s*of\s*(?:completion|contract|work)(?:\s*\(days\))?/i, /contract\s*period/i, /duration\s*of\s*(?:the\s*)?(?:contract|work)/i,
+        /delivery\s*period/i, /period\s*of\s*delivery/i] },
     prebid: { kind: 'dateOrNil', long: true, labels: [
         /(?:date\s*(?:&|and)?\s*(?:time\s*)?(?:of|for)\s*)?pre[\s-]*bid\s*(?:meeting|conference)(?:\s*date)?/i] },
     prebid_queries: { kind: 'date', labels: [
@@ -62,6 +63,7 @@ const FACTS = {
     performance_guarantee: { kind: 'percent', labels: [
         /performance\s*(?:bank\s*)?(?:guarantee|security)(?:\s*deposit)?(?:\s*\(\s*pbg\s*\))?/i] },
     emd: { kind: 'money', long: true, labels: [/earnest\s*money\s*deposit(?:\s*\(\s*emd\s*\))?/i] },
+    tender_fee: { kind: 'money', labels: [/cost\s*of\s*(?:the\s*)?tender\s*(?:documents?|forms?)/i, /tender\s*(?:document\s*)?fee/i, /cost\s*of\s*(?:the\s*)?bid\s*documents?/i] },
     estimated_value: { kind: 'money', labels: [/estimated\s*(?:amount|cost|value)(?:\s*put\s*to\s*tender)?(?:\s*of\s*(?:the\s*)?work)?/i, /tender\s*value/i] },
 };
 
@@ -94,7 +96,8 @@ function sentence(v, n) {
 function trimValue(kind, v, labelText, long) {
     v = clean(v).replace(/^[\s:.\-–=)|/\]]+/, '')
         .replace(/^(?:\/?\s*(?:security\s+deposit|bank\s+guarantee|guarantee|bid\s+security|\(emd\))\s*[:=/]*\s*)+/i, '')
-        .replace(/^(?:is|shall\s+be|will\s+be|of)\s+/i, '').replace(/^[\s:=]+/, '');
+        .replace(/^(?:is|shall\s+be|will\s+be|of)\s+/i, '').replace(/^[\s:=]+/, '')
+        .replace(/^\d{1,3}(?:\.\d{1,2})+\s+(?=[A-Z])/, ''); // no "11.1 " clause number in front
     if (/\(days\)/i.test(labelText) && /^\d+/.test(v)) return `${v.match(/^\d+/)[0]} days`;
     if (kind === 'period') return sentence(v, 140);
     if (kind === 'date' || (kind === 'dateOrNil' && DATE.test(v))) {
@@ -112,7 +115,7 @@ function trimValue(kind, v, labelText, long) {
     if (kind === 'percent') {
         // the sentence that states the percentage
         const parts = v.split(/(?<=[a-z0-9)%]\.)\s+(?=[A-Z0-9])/);
-        const s = (parts.find((x) => /\d+(?:\.\d+)?\s*%/.test(x)) || v).replace(/^\d{1,3}(?:\.\d{1,2})+\s+/, ''); // no "37.1 " clause number
+        const s = (parts.find((x) => /\d+(?:\.\d+)?\s*%/.test(x)) || v).replace(/^\d{1,3}(?:\.\d{1,2})+\s+/, '').replace(/^[a-z][^.:]{0,60}:\s*/, ''); // no "37.1 " clause number, no "and No-Dues Certificate:" heading tail
         const at = s.search(/\d+(?:\.\d+)?\s*%/);
         // a long sentence whose % comes late: the words around the % (… equal to 5% of the contract value …)
         if (at > 140) {
@@ -164,7 +167,7 @@ function readFact(lines, spec) {
 }
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
-const PHONE = /(?:phone|tel(?:ephone)?|mobile|mob|ph|fax|contact\s*no)\.?\s*(?:no\.?)?\s*[:.-]?\s*\+?[\d][\d\s,/-]{7,}/i;
+const PHONE = /(?:phone|tel(?:ephone)?|mobile|mob|ph|fax|contact(?:\s*no)?)\.?\s*(?:no\.?)?\s*[:.-]?\s*\+?[\d][\d\s,/-]{7,}/i;
 const DESIGNATION = /\b(?:engineer|officer|manager|director|superintendent|secretary|chairman|deputy|dy\.|chief|general|head|in[\s-]?charge|controller|commandant|capt\.|shri|smt\.|mr\.|ms\.)\b/i;
 
 /** Contact lines (name / designation · phone · e-mail), not the Integrity Pact monitors. */
@@ -547,10 +550,24 @@ async function readTender(tenderId, { force = false } = {}) {
         if (files.length || scanned.length) facts.document = [...files, ...scanned].map((f) => `${f.name}${f.pages ? ` — ${f.pages} page${f.pages === 1 ? '' : 's'}` : ''}`).join(' · ');
 
         const parts = files.length ? sectionsFrom(files) : {};
+        // GeM reverse auction: the RA document has no EMD / value / opening date — they are in the
+        // original bid document (the same tender, before the auction), read with GeM's own layout
+        let gemOriginal = null;
+        if (t.adapter_type === 'gem') {
+            const orig = docs.find((d) => /original bid document/i.test(d.file_name || '') && d.file_path);
+            if (orig) {
+                try {
+                    const { details } = await require('./tenderDocuments.service').parseGemBidPdf(await S.download(orig.file_path));
+                    delete details.pages;
+                    if (Object.keys(details).length) gemOriginal = details;
+                } catch (e) { console.log(`[Reader] ${t.reference_no}: original bid document: ${e.message}`); }
+            }
+        }
         const reading = {
             read_at: new Date().toISOString(),
             files: files.map((f) => ({ name: f.name, url: f.url, pages: f.pages })),
             scanned, unreachable, facts, fact_source: factSource, parts,
+            ...(gemOriginal ? { gem_original: gemOriginal } : {}),
         };
         // The scope note (status found / scanned / not_found / no_pdf) keeps working as before
         const scopeResult = { tried: candidates.map((d) => clean(d.file_name)), extracted_at: reading.read_at };

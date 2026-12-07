@@ -62,10 +62,7 @@ const SECTIONS = [
         ['comm_value_check', 'C6. Verification of the estimated value', 'text', true],
         ['commercial', 'Other commercial terms (printed only when C1–C6 are empty)', 'text', true],
     ] },
-    { key: 'decision', title: 'PART D — OUR ASSESSMENT', fields: [
-        ['eligible', 'Eligible to bid? (Yes / No)'], ['risks', 'Risks / remarks', 'long'], ['recommendation', 'Recommendation (Bid / No bid)'],
-        ['prepared_by', 'Prepared by'], ['reviewed_by', 'Reviewed by'],
-    ] },
+    // (Part D "Our assessment" was removed on 8 Dec 2026 — the company's note has no such part)
 ];
 const FIELD_KEYS = new Set([...SECTIONS.flatMap((s) => s.fields.map((f) => f[0])), 'company', 'sheet_no', 'prepared_on', 'scope_layout']);
 
@@ -238,6 +235,10 @@ async function savedRow(tenderId) {
 /** The sheet for a tender: auto values, saved values, and the merged values to show. */
 async function getAssessment(tenderId) {
     const src = await loadTender(tenderId);
+    // GeM reverse auction: EMD, value, opening date, validity, ePBG from the original bid document (the same
+    // tender before the auction — read by tenderReader.service.js); what the RA document states comes first
+    const early = await require('./tenderReader.service').cachedReading(tenderId).catch(() => null);
+    if (early && early.gem_original) src.d = { ...early.gem_original, ...src.d };
     const auto = autoValues(src);
     // Scope of work word for word from the tender's own PDF, when it has been read (scopeExtract.service.js)
     const scopeSource = await require('./scopeExtract.service').cachedScope(tenderId).catch(() => null);
@@ -262,9 +263,9 @@ async function getAssessment(tenderId) {
         company: saved.company ?? '',
         sheet_no: row ? row.sheet_no : null,
         prepared_on: saved.prepared_on ?? fmtDate(new Date()),
-        // Part A in the Word / PDF: 'short' (the default, like the note) or 'full'
+        // Part A in the Word / PDF: 'note' (the default — like the note, every point), 'note_short', 'table' (short Ref. | Item | Details), 'full' (full text table)
         // ('short' was the old name of the short table; sheets saved with it get the note layout, the new default)
-        scope_layout: ['table', 'full'].includes(saved.scope_layout) ? saved.scope_layout : 'note',
+        scope_layout: ['note_short', 'table', 'full'].includes(saved.scope_layout) ? saved.scope_layout : 'note',
     };
     // A field saved empty takes what the tender's documents say (read later than the sheet was saved);
     // anything the person typed stays as typed
@@ -463,13 +464,14 @@ async function assessmentDocx(tenderId) {
         }
         return out;
     }
-    const partHeading = (t) => new Paragraph({ spacing: { before: 320, after: 100 }, keepNext: true,
+    const isNote = ['note', 'note_short'].includes(v.scope_layout);
+    const partHeading = (t) => new Paragraph({ pageBreakBefore: true, spacing: { before: 0, after: 100 }, keepNext: true, // each Part on a new page, like the note
         border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: NAVY, space: 2 } },
         children: [new TextRun({ text: t, bold: true, color: NAVY, font: FONT, size: 28 })] });
 
     /* Part A like the note (the default layout): sub-headings, text and points; site conditions as Item | Details */
     function noteLayout(value, { table = false } = {}) {
-        const blocks = require('./scopeTable').noteBlocks(value, { short: true, table });
+        const blocks = require('./scopeTable').noteBlocks(value, { short: v.scope_layout === 'note_short', table });
         if (!blocks) return textBlock(value);
         const out = [];
         for (const b of blocks) {
@@ -490,7 +492,7 @@ async function assessmentDocx(tenderId) {
 
     /* Part A as a table (layouts "table" and "full", scopeTable.js): Ref. | Item | Details, or Sl. | Scope item */
     function scopeTable(value) {
-        const p = require('./scopeTable').parseScope(value, { short: v.scope_layout !== 'full' });
+        const p = require('./scopeTable').parseScope(value, { short: v.scope_layout === 'table' });
         if (!p) return textBlock(value);
         const out = [];
         const textPara = (l) => new Paragraph({ spacing: { after: 80 }, alignment: AlignmentType.JUSTIFIED, children: runs(l) });
@@ -550,7 +552,7 @@ async function assessmentDocx(tenderId) {
             const legacy = s.key === 'qualification' ? 'qualification' : 'commercial';
             const subs = s.fields.filter((f) => f.key !== legacy);
             const anySub = subs.some((f) => !empty(v[f.key]));
-            const short = v.scope_layout !== 'full';
+            const short = ['note_short', 'table'].includes(v.scope_layout);
             for (const f of anySub ? subs : s.fields.filter((x) => x.key === legacy || !x.optional)) {
                 if (f.optional && empty(v[f.key])) continue;
                 if (f.key !== legacy) children.push(subHeading(f.label.replace(/\s+—.*$/, '')));
@@ -568,10 +570,10 @@ async function assessmentDocx(tenderId) {
                     children.push(subHeading(nA ? `A${nA + 1}. Site conditions` : 'Site conditions'));
                     const ls = String(v[f.key]).split('\n');
                     if (/^Source:\s/.test(ls[0])) children.push(para(ls.shift(), { italics: true, color: GREY, size: 19 }));
-                    children.push(...(v.scope_layout === 'note' ? noteLayout(ls.join('\n'), { table: true }) : scopeTable(ls.join('\n'))));
+                    children.push(...(isNote ? noteLayout(ls.join('\n'), { table: true }) : scopeTable(ls.join('\n'))));
                     continue;
                 }
-                children.push(...(f.key === 'scope' && !empty(v[f.key]) ? (v.scope_layout === 'note' ? noteLayout(v[f.key]) : scopeTable(v[f.key])) : sourceFirst(v[f.key])));
+                children.push(...(f.key === 'scope' && !empty(v[f.key]) ? (isNote ? noteLayout(v[f.key]) : scopeTable(v[f.key])) : sourceFirst(v[f.key])));
             }
         } else {
             const fs = s.fields.filter((f) => !(f.optional && empty(v[f.key])));
@@ -617,6 +619,7 @@ function applyReading(auto, reading, src) {
     take('offer_validity', f.offer_validity);
     take('performance_guarantee', f.performance_guarantee);
     take('estimated_value', f.estimated_value);
+    take('tender_fee', f.tender_fee);
     // EMD: the documents' sentence when it says more than the amount (how / to whom it is paid)
     if (f.emd && (!auto.emd || (f.emd.length > 25 && /[a-z]{4,}/i.test(f.emd.replace(/rupees[^)]*\)/i, ''))))) auto.emd = f.emd;
     if (f.bid_type) auto.bid_type = [auto.bid_type, f.bid_type].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(' · ');
