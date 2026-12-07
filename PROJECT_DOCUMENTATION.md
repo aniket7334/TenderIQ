@@ -1134,6 +1134,11 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
         - key facts read from the tender;
         - no page numbers.
     - Cochin T10 is 6 pages; the reference file was rebuilt.
+168. **Old generated notes no longer shown:**
+    - The **Tender Notes** page lists only the saved **Assessment sheets**, with search and a Draft / Final filter.
+    - Removed: the table of notes made with the old Generate Note button (Tender Title · Template Used · Status · Created By · Created Date · Actions), its paging and its PDF / Word download buttons.
+    - Removed: the note page `/tender-notes/:id` (`tender-note-detail.jsx` and its route in `App.jsx`).
+    - Not deleted: the 3 old notes stay in the `tender_notes` table. The server's list / open / edit / export routes for them still exist but nothing on the website calls them.
 
 
 
