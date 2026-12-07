@@ -296,6 +296,8 @@ router.get('/:tender_id', auth_1.authenticate, async (req, res) => {
         const tenderId = req.params.tender_id;
         const tender = await tenderService.getTender(tenderId);
         res.json(tender);
+        // Read its documents in the background now, so the Assessment page opens ready (8 Dec 2026)
+        setImmediate(() => require('../services/tenderReader.service').readAhead(tenderId).catch(() => {}));
     }
     catch (err) {
         if (err instanceof errorHandler_1.AppError)
@@ -341,15 +343,32 @@ router.delete('/:tender_id/reminder', auth_1.authenticate, async (req, res) => {
 // Tender Assessment Sheet (4 Dec 2026): read (everyone signed in), save (analyst, manager, admin), Word download
 const assessmentService = require('../services/assessment.service');
 // Read the tender's PDFs for the scope of work (section D), word for word; force=true reads them again
+// Read the tender's documents: the sheet at once when the read is quick, otherwise 202 with the
+// reader's progress — the page then asks GET …/assessment/scope every few seconds (8 Dec 2026)
+const sendReading = (res, r) => {
+    if (r.done) return res.json(r.sheet);
+    if (r.status.state === 'failed') return res.status(502).json({ detail: `Couldn't read the tender's documents right now (${r.status.error || 'error'}).` });
+    return res.status(202).json({ reading: true, progress: r.status });
+};
 router.post('/:tender_id/assessment/scope', auth_1.authenticate, async (req, res) => {
     try {
-        res.json(await assessmentService.refreshScope(req.params.tender_id, { force: !!req.body?.force }));
+        sendReading(res, await assessmentService.startReading(req.params.tender_id, { force: !!req.body?.force }));
     }
     catch (err) {
         if (err instanceof errorHandler_1.AppError)
             return res.status(err.statusCode).json({ detail: err.message });
         console.error('[Scope] failed:', err.message);
         res.status(502).json({ detail: `Couldn't read the tender's documents right now (${err.code || err.message}).` });
+    }
+});
+router.get('/:tender_id/assessment/scope', auth_1.authenticate, async (req, res) => {
+    try {
+        sendReading(res, await assessmentService.readingStatus(req.params.tender_id));
+    }
+    catch (err) {
+        if (err instanceof errorHandler_1.AppError)
+            return res.status(err.statusCode).json({ detail: err.message });
+        res.status(500).json({ detail: 'Could not check the reading' });
     }
 });
 router.get('/:tender_id/assessment', auth_1.authenticate, async (req, res) => {

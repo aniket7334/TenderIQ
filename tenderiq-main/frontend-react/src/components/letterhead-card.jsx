@@ -91,7 +91,7 @@ export default function LetterheadCard({ canEdit, preparedOn, onPreparedOn }) {
         <div className="flex items-center gap-2">
           <Building2 className="h-4 w-4 text-brand-500" />
           <h2 className="text-sm font-semibold text-gray-900">Company letterhead</h2>
-          <span className="text-xs text-gray-500">— top of every page of the Word / PDF, for all tenders</span>
+          <span className="text-xs text-gray-500">— top of page 1 of the Word / PDF, for all tenders</span>
         </div>
         {canEdit && changed && (
           <button type="button" onClick={save} disabled={saving}

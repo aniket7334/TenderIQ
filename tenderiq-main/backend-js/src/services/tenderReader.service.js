@@ -19,6 +19,41 @@ const S = require('./scopeExtract.service');
 const MAX_FILES = 5;
 const MAX_PAGES = 300;
 const inFlight = new Map();
+// What the reader is doing for each tender, for the page ("Downloaded 2 of 5 files"); also the last failure
+const progress = new Map();
+const setProgress = (id, p) => progress.set(id, { ...(progress.get(id) || {}), state: 'reading', ...p, at: Date.now() });
+
+/** The reader's state for a tender: { state: 'reading' | 'failed' | 'idle', step, done, total, error } */
+function readStatus(tenderId) {
+    if (inFlight.has(tenderId)) return { state: 'reading', ...(progress.get(tenderId) || {}) };
+    const p = progress.get(tenderId);
+    if (p && p.state === 'failed' && Date.now() - p.at < 10 * 60 * 1000) return p;
+    return { state: 'idle' };
+}
+
+/*
+ * Reading ahead: when someone opens a tender, its documents are read in the background, one tender
+ * at a time (the server's memory), so the Assessment page has everything when it is opened.
+ */
+const queue = [];
+let queueBusy = false;
+async function readAhead(tenderId) {
+    if (!tenderId || inFlight.has(tenderId) || queue.includes(tenderId) || queue.length > 20) return;
+    try {
+        await ensureColumn();
+        const [[t]] = await pool.query('SELECT tender_reading IS NOT NULL AS has_reading FROM tenders WHERE id = ?', [tenderId]);
+        if (!t || t.has_reading) return;
+    } catch { return; }
+    queue.push(tenderId);
+    if (queueBusy) return;
+    queueBusy = true;
+    try {
+        while (queue.length) {
+            const id = queue.shift();
+            await readTender(id).catch((e) => console.log(`[Reader] read ahead ${id}: ${e.message}`));
+        }
+    } finally { queueBusy = false; }
+}
 
 let ready = null;
 function ensureColumn() {
@@ -564,16 +599,30 @@ async function readTender(tenderId, { force = false } = {}) {
         const files = [];
         const scanned = [];
         let unreachable = 0;
-        for (const d of candidates) {
-            const name = clean(d.file_name || 'Tender document').replace(/^Tender (?:document|notice) — /i, '').slice(0, 90) || 'Tender document';
+        // All files are downloaded at the same time (the slow part on the server is the network,
+        // especially GeM through the relay); each is then read one after the other (memory)
+        const nameOf = (d) => clean(d.file_name || 'Tender document').replace(/^Tender (?:document|notice) — /i, '').slice(0, 90) || 'Tender document';
+        setProgress(tenderId, { step: `Downloading ${candidates.length} file${candidates.length === 1 ? '' : 's'}`, done: 0, total: candidates.length });
+        let downloaded = 0;
+        const bufs = await Promise.allSettled(candidates.map((d) => S.download(d.file_path).then((b) => {
+            downloaded++;
+            setProgress(tenderId, { step: `Downloaded ${downloaded} of ${candidates.length} file${candidates.length === 1 ? '' : 's'}`, done: downloaded, total: candidates.length });
+            return b;
+        })));
+        for (let k = 0; k < candidates.length; k++) {
+            const d = candidates[k];
+            const name = nameOf(d);
+            if (bufs[k].status === 'rejected') { unreachable++; console.log(`[Reader] ${t.reference_no}: ${name}: ${bufs[k].reason && bufs[k].reason.message}`); continue; }
+            setProgress(tenderId, { step: `Reading “${name.slice(0, 50)}” (${k + 1} of ${candidates.length})`, done: k, total: candidates.length });
             try {
-                const buf = await S.download(d.file_path);
-                const pdf = await require('pdf-parse')(buf, { max: MAX_PAGES });
+                const pdf = await require('pdf-parse')(bufs[k].value, { max: MAX_PAGES });
+                bufs[k] = null; // free the file as soon as it is read
                 const text = pdf.text || '';
                 if (text.replace(/\s/g, '').length < 100 * Math.max(1, Math.min(pdf.numpages || 1, 3))) { scanned.push({ name, url: d.file_path, pages: pdf.numpages }); continue; }
                 files.push({ name, url: d.file_path, pages: pdf.numpages, text });
             } catch (e) { unreachable++; console.log(`[Reader] ${t.reference_no}: ${name}: ${e.message}`); }
         }
+        setProgress(tenderId, { step: 'Sorting the scope, key facts and criteria', done: candidates.length, total: candidates.length });
 
         // Running page headers / footers ("DREDGING CORPORATION OF INDIA LIMITED", "E-TENDER" on every page):
         // a short line, not a sentence, printed on 3 or more pages of the same file, is left out
@@ -645,7 +694,10 @@ async function readTender(tenderId, { force = false } = {}) {
         }
         console.log(`[Reader] ${t.reference_no}: ${files.length} file(s) read — facts: ${Object.keys(facts).join(', ') || 'none'}; parts: ${Object.keys(parts).join(', ') || 'none'}`);
         return reading;
-    })().finally(() => inFlight.delete(tenderId));
+    })().then((r) => { progress.delete(tenderId); return r; }, (e) => {
+        progress.set(tenderId, { state: 'failed', error: e.message, at: Date.now() });
+        throw e;
+    }).finally(() => inFlight.delete(tenderId));
     inFlight.set(tenderId, job);
     return job;
 }
@@ -656,4 +708,4 @@ async function cachedReading(tenderId) {
     try { return t && t.tender_reading ? JSON.parse(t.tender_reading) : null; } catch { return null; }
 }
 
-module.exports = { readTender, cachedReading, readFact, FACTS, shape, sectionsFrom, sortQualification, sentencesOf, ensureColumn };
+module.exports = { readTender, readStatus, readAhead, cachedReading, readFact, FACTS, shape, sectionsFrom, sortQualification, sentencesOf, ensureColumn };

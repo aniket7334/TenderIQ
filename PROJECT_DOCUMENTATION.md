@@ -1256,3 +1256,18 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
     - **The footer** on every page shows only the tender's name and the page number: the company name was taken out. The name is cut at a whole word with "…" only when longer than 80 characters (before, it was cut mid-word at 70: "…Mattancherr").
     - **PDF view:** the letterhead was already printed once, at the top.
     - Checked in Word's own output: Cochin T10, 6 pages.
+174. **Faster reading of the tender's documents (Assessment page), no more endless loading on the live site:**
+    - **Cause 1 — endless retry:** the page read the tender automatically when the sheet had no reading yet. If that request failed or was cut — the website (Vercel) → server (Render) link drops long requests — nothing was remembered, so the page started the same read again, and again. Now the page reads automatically **once per visit** (a `useRef` flag). A failed read shows a message and **Read again**; it is never restarted by itself.
+    - **Cause 2 — one long request:** the page waited for the whole read (up to 4 minutes) in one request. Now `POST /tenders/:id/assessment/scope` starts the read on the server and waits at most 8 seconds:
+        - if done, the sheet comes back as before;
+        - otherwise it answers **202** with the reader's progress, and the page asks `GET /tenders/:id/assessment/scope` every 3 seconds (at most 6 minutes);
+        - the page shows the step ("Downloaded 2 of 5 files", "Reading “Technical bid” (2 of 3)", "Sorting the scope, key facts and criteria") and can be used meanwhile.
+      (`startReading` / `readingStatus` in `assessment.service.js`; `readStatus` in `tenderReader.service.js`; a failed read is kept for 10 minutes.)
+    - **Faster reader:** a tender's files are now downloaded **at the same time** (before: one after the other — the slow part on the server, especially GeM files through the relay). Each file is then read one after the other, and freed as soon as it is read (memory on the server).
+    - **Read ahead:** when someone opens a tender's page, its documents are read in the background — one tender at a time, at most 20 waiting, only tenders not read yet (`readAhead`) — so the Assessment page opens ready.
+    - **Measured locally:**
+        - full read 0.5–2.6 s per tender (Cochin T10 2 files / 261 pages: 2.6 s; GeM agency 5 files: 2.3 s);
+        - opening a sheet 5–46 ms; Word file 30–280 ms;
+        - Mumbai Port EM-02/2026 (never read): page shows "Reading…", fields filled after 2.1 s with **one** read request;
+        - opening Deendayal HD-27/26's tender page read it in the background (its PDFs are scanned images: reported as such).
+    - The letterhead card now says "top of page 1 of the Word / PDF".

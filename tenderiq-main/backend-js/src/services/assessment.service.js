@@ -747,4 +747,30 @@ async function refreshScope(tenderId, { force = false } = {}) {
     return getAssessment(tenderId);
 }
 
-module.exports = { refreshScope, getAssessment, saveAssessment, listAssessments, assessmentDocx, ensureTable, SECTIONS };
+/**
+ * The page's "read the tender" (8 Dec 2026): the read runs on the server in the background. If it
+ * finishes within a few seconds the sheet comes back at once ({ done: true, sheet }); otherwise
+ * { done: false, status } and the page asks readingStatus() every few seconds — no request is
+ * held open for minutes (the website → server link cuts long requests, and the page used to
+ * start the same read again and again).
+ */
+async function startReading(tenderId, { force = false, waitMs = 8000 } = {}) {
+    await loadTender(tenderId); // 404 if missing
+    const R = require('./tenderReader.service');
+    const job = R.readTender(tenderId, { force });
+    job.catch(() => {}); // the failure is kept in readStatus()
+    const finished = await Promise.race([job.then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), waitMs))]);
+    if (!finished) return { done: false, status: R.readStatus(tenderId) };
+    const st = R.readStatus(tenderId);
+    if (st.state === 'failed') return { done: false, status: st };
+    return { done: true, sheet: await getAssessment(tenderId) };
+}
+
+/** Where the background read of a tender is: still reading, failed, or done (the sheet). */
+async function readingStatus(tenderId) {
+    const st = require('./tenderReader.service').readStatus(tenderId);
+    if (st.state === 'reading' || st.state === 'failed') return { done: false, status: st };
+    return { done: true, sheet: await getAssessment(tenderId) };
+}
+
+module.exports = { refreshScope, startReading, readingStatus, getAssessment, saveAssessment, listAssessments, assessmentDocx, ensureTable, SECTIONS };

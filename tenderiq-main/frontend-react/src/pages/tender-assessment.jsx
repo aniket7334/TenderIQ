@@ -74,12 +74,22 @@ export default function TenderAssessmentPage() {
   }, [data, scope.autos]);
 
   const readScope = useCallback(async (force) => {
-    setScope((p) => ({ ...p, reading: true }));
+    setScope((p) => ({ ...p, reading: true, progress: null }));
     try {
-      const { data: r } = await api.post(`/tenders/${id}/assessment/scope`, { force }, { timeout: 240000 });
+      // The server reads in the background: the sheet comes back at once when the read is quick,
+      // otherwise 202 + progress, and the page asks again every 3 seconds (at most 6 minutes)
+      let res = await api.post(`/tenders/${id}/assessment/scope`, { force }, { timeout: 60000 });
+      const until = Date.now() + 6 * 60 * 1000;
+      while (res.status === 202) {
+        setScope((p) => ({ ...p, progress: res.data?.progress || null }));
+        if (Date.now() > until) throw new Error('The tender documents are taking too long — try Read again later');
+        await new Promise((ok) => setTimeout(ok, 3000));
+        res = await api.get(`/tenders/${id}/assessment/scope`, { timeout: 30000 });
+      }
+      const r = res.data;
       const newAutos = {};
       for (const s of r.sections) for (const f of s.fields) newAutos[f.key] = f.auto;
-      setScope({ source: r.scope_source, autos: newAutos, reading: false, files: r.reading });
+      setScope({ source: r.scope_source, autos: newAutos, reading: false, files: r.reading, progress: null });
       let filled = 0;
       setValues((prev) => {
         const next = { ...prev };
@@ -98,15 +108,20 @@ export default function TenderAssessmentPage() {
       const nFiles = r.reading?.files?.length || 0;
       if (force) toast.success(nFiles ? `Read again: ${nFiles} tender file${nFiles === 1 ? '' : 's'}` : 'No readable tender files', { id: 'scope' });
     } catch (e) {
-      setScope((p) => ({ ...p, reading: false, source: p.source ?? { status: 'unreachable' } }));
-      if (force) toast.error(e?.response?.data?.detail || 'Could not read the tender documents', { id: 'scope' });
+      setScope((p) => ({ ...p, reading: false, progress: null, failed: true, source: p.source ?? { status: 'unreachable' } }));
+      toast.error(e?.response?.data?.detail || e?.message || 'Could not read the tender documents', { id: 'scope' });
     }
   }, [id, autoOf, data?.exists]);
 
-  // First visit: read the PDFs (cached on the server afterwards)
+  // First visit: read the PDFs once (cached on the server afterwards). Only once per visit — a
+  // failed read is not started again by itself (that was the endless "loading" on the live site);
+  // "Read again" is there for that.
+  const autoRead = React.useRef(false);
   useEffect(() => {
-    if (data && data.reading === null && scope.files === null && !scope.reading) readScope(false);
-  }, [data, scope.source, scope.reading, readScope]);
+    if (autoRead.current || !data || data.reading !== null || scope.files !== null || scope.reading) return;
+    autoRead.current = true;
+    readScope(false);
+  }, [data, scope.files, scope.reading, readScope]);
 
   const counts = useMemo(() => {
     let filled = 0, total = 0;
@@ -182,7 +197,10 @@ export default function TenderAssessmentPage() {
           {/* which of the tender's documents were read */}
           {scope.reading ? (
             <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-md bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading the tender’s documents — key facts, scope, qualification and payment terms…
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {scope.progress?.step
+                ? <>Reading the tender’s documents — {scope.progress.step}… <span className="font-normal text-brand-600">You can keep working; the fields fill in when it is done.</span></>
+                : 'Reading the tender’s documents — key facts, scope, qualification and payment terms…'}
             </p>
           ) : scope.files?.files?.length ? (
             <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-gray-500">
@@ -312,7 +330,7 @@ function ScopeSourceNote({ scope, canEdit, onRead, differs, onUse }) {
   if (scope.reading || s === undefined || s === null) {
     tone = 'border-brand-100 bg-brand-50/60 text-brand-700';
     icon = <Loader2 className="h-3.5 w-3.5 animate-spin" />;
-    text = 'Reading the tender’s PDFs for the scope of work…';
+    text = scope.progress?.step ? `Reading the tender’s PDFs — ${scope.progress.step}…` : 'Reading the tender’s PDFs for the scope of work…';
   } else if (s.status === 'found') {
     tone = 'border-emerald-100 bg-emerald-50/60 text-emerald-800';
     icon = <CheckCircle2 className="h-3.5 w-3.5" />;
