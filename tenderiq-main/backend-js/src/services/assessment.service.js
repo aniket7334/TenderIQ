@@ -31,7 +31,7 @@ const SECTIONS = [
     { key: 'facts', title: 'Key facts', fields: [
         ['ref_no', 'Tender Ref. No.'], ['authority', 'Authority', 'long'], ['contacts', 'Contacts', 'long'],
         ['estimated_value', 'Estimated Value', 'long'], ['contract_period', 'Period of contract', 'long'],
-        ['volume_norms', 'Annual volume norm', 'long'], ['emd', 'EMD', 'long'], ['bid_type', 'Bidding', 'long'],
+        ['volume_norms', 'Annual volume norm', 'long', true], ['emd', 'EMD', 'long'], ['bid_type', 'Bidding', 'long'],
         ['portal', 'Portals', 'long'], ['prebid_queries', 'Pre-bid queries', 'short', true], ['prebid', 'Pre-Bid Meeting', 'long', true],
         ['bid_submission', 'Bid submission', 'long'], ['bid_opening', 'Techno-Commercial Bid opening'], ['document', 'Document', 'long'],
         // more facts — printed only when filled
@@ -263,9 +263,13 @@ async function getAssessment(tenderId) {
         sheet_no: row ? row.sheet_no : null,
         prepared_on: saved.prepared_on ?? fmtDate(new Date()),
         // Part A in the Word / PDF: 'short' (the default, like the note) or 'full'
-        scope_layout: saved.scope_layout === 'full' ? 'full' : 'short',
+        // ('short' was the old name of the short table; sheets saved with it get the note layout, the new default)
+        scope_layout: ['table', 'full'].includes(saved.scope_layout) ? saved.scope_layout : 'note',
     };
-    for (const s of SECTIONS) for (const [k] of s.fields) values[k] = k in saved ? saved[k] : (auto[k] ?? '');
+    // A field saved empty takes what the tender's documents say (read later than the sheet was saved);
+    // anything the person typed stays as typed
+    const blank = (x) => x == null || !String(x).trim();
+    for (const s of SECTIONS) for (const [k] of s.fields) values[k] = k in saved && !blank(saved[k]) ? saved[k] : (auto[k] ?? '');
     return {
         tender_id: tenderId,
         exists: !!row,
@@ -463,7 +467,28 @@ async function assessmentDocx(tenderId) {
         border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: NAVY, space: 2 } },
         children: [new TextRun({ text: t, bold: true, color: NAVY, font: FONT, size: 28 })] });
 
-    /* Part A as a table, like the note (scopeTable.js): Ref. | Item | Details, or Sl. | Scope item */
+    /* Part A like the note (the default layout): sub-headings, text and points; site conditions as Item | Details */
+    function noteLayout(value, { table = false } = {}) {
+        const blocks = require('./scopeTable').noteBlocks(value, { short: true, table });
+        if (!blocks) return textBlock(value);
+        const out = [];
+        for (const b of blocks) {
+            if (b.h) out.push(new Paragraph({ spacing: { before: 180, after: 60 }, keepNext: true, children: runs(b.h, { bold: true, color: NAVY, size: 23 }) }));
+            else if (b.p) out.push(new Paragraph({ spacing: { after: 80 }, alignment: AlignmentType.JUSTIFIED, children: runs(b.p) }));
+            else if (b.b) out.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 40 }, children: runs(b.b) }));
+            else if (b.more) out.push(new Paragraph({ spacing: { after: 80 }, children: runs(b.more, { italics: true, color: LIGHTGREY, size: 19 }) }));
+            else if (b.table) {
+                out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: b.table.map(([k, d]) => new TableRow({ cantSplit: true, children: [
+                    cell([new Paragraph({ children: runs(k, { bold: true }) })], { width: { size: 30, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
+                    cell([new Paragraph({ children: runs(d || '—') })], { width: { size: 70, type: WidthType.PERCENTAGE } }),
+                ] })) }));
+                out.push(new Paragraph({ spacing: { after: 60 }, children: [] }));
+            }
+        }
+        return out;
+    }
+
+    /* Part A as a table (layouts "table" and "full", scopeTable.js): Ref. | Item | Details, or Sl. | Scope item */
     function scopeTable(value) {
         const p = require('./scopeTable').parseScope(value, { short: v.scope_layout !== 'full' });
         if (!p) return textBlock(value);
@@ -537,14 +562,16 @@ async function assessmentDocx(tenderId) {
             for (const f of texts) {
                 if (f.optional && empty(v[f.key])) continue;
                 if (f.key === 'site_conditions') {
-                    // like A7 in the note: Clause | Details (the source line above it)
-                    children.push(subHeading('Site conditions'));
+                    // like A7 in the note: "A7. Site conditions", then Item | Details (the source line above it)
+                    const sp = require('./scopeTable').parseScope(v.scope);
+                    const nA = sp && sp.rows ? sp.rows.filter((r) => /^A\d/.test(r.ref)).length : 0;
+                    children.push(subHeading(nA ? `A${nA + 1}. Site conditions` : 'Site conditions'));
                     const ls = String(v[f.key]).split('\n');
                     if (/^Source:\s/.test(ls[0])) children.push(para(ls.shift(), { italics: true, color: GREY, size: 19 }));
-                    children.push(...scopeTable(ls.join('\n')));
+                    children.push(...(v.scope_layout === 'note' ? noteLayout(ls.join('\n'), { table: true }) : scopeTable(ls.join('\n'))));
                     continue;
                 }
-                children.push(...(f.key === 'scope' && !empty(v[f.key]) ? scopeTable(v[f.key]) : sourceFirst(v[f.key])));
+                children.push(...(f.key === 'scope' && !empty(v[f.key]) ? (v.scope_layout === 'note' ? noteLayout(v[f.key]) : scopeTable(v[f.key])) : sourceFirst(v[f.key])));
             }
         } else {
             const fs = s.fields.filter((f) => !(f.optional && empty(v[f.key])));

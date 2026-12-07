@@ -112,7 +112,17 @@ function trimValue(kind, v, labelText, long) {
     if (kind === 'percent') {
         // the sentence that states the percentage
         const parts = v.split(/(?<=[a-z0-9)%]\.)\s+(?=[A-Z0-9])/);
-        return sentence(parts.find((x) => /\d+(?:\.\d+)?\s*%/.test(x)) || v, 170);
+        const s = (parts.find((x) => /\d+(?:\.\d+)?\s*%/.test(x)) || v).replace(/^\d{1,3}(?:\.\d{1,2})+\s+/, ''); // no "37.1 " clause number
+        const at = s.search(/\d+(?:\.\d+)?\s*%/);
+        // a long sentence whose % comes late: the words around the % (… equal to 5% of the contract value …)
+        if (at > 140) {
+            // from the words just before the % ("amount equivalent to 5% of the Contract price …")
+            const head = s.slice(0, at);
+            const from = Math.max(head.lastIndexOf(' for '), head.lastIndexOf(', '), head.lastIndexOf(' of '), at - 45);
+            const out = sentence(s.slice(s.indexOf(' ', from) + 1).replace(/^(?:for|of)\s+/i, ''), 120);
+            return `… ${out}${/[.…]$/.test(out) ? '' : ' …'}`;
+        }
+        return sentence(s, 170);
     }
     // (the amount in words — "(Rupees Forty five Thousand … only)" — is left out: the figure is there)
     if (kind === 'money') return long ? sentence(v.slice(v.search(MONEY)).replace(/\(\s*rupees[^)]*(?:\)|$)/i, '').replace(/\s{2,}/g, ' ').trim(), 240) : v.match(MONEY)[0];
@@ -181,9 +191,25 @@ function readContacts(lines) {
     for (const b of blocks) {
         const prev = clean(lines[b[0] - 1] || '');
         const head = DESIGNATION.test(prev) && prev.length < 90 && !EMAIL.test(prev) && !PHONE.test(prev) ? [prev] : [];
+        // A letterhead printed in two columns ("Phone : 0484-…      Chief Engineer's Office,"): the right
+        // column is the office / address — it goes first, the phone / fax / e-mail after it
+        const office = [];
+        const left = [];
+        for (let k = b[0]; k <= b[b.length - 1]; k++) {
+            const raw = String(lines[k] || '').replace(/\r/g, '');
+            if (!raw.trim()) continue;
+            // the wide gap between the two columns (not the "Fax   :" spacing inside the left one)
+            const cols = raw.trim().match(/^(.*\S)\s{6,}(\S.*)$/);
+            let [l, r] = cols ? [cols[1], cols[2]] : [raw, ''];
+            if (!r && PHONE.test(l)) { const m = clean(l).match(/^(.*?\d)\s+((?:[A-Z][\w’'.()-]*,?\s*){1,6})$/); if (m) [l, r] = [m[1], m[2]]; }
+            if (r && !EMAIL.test(r) && !PHONE.test(r) && /[A-Za-z]{3,}/.test(r)) office.push(clean(r).replace(/[,.]\s*$/, ''));
+            else if (r) l = `${l} ${r}`;
+            if (clean(l)) left.push(clean(l));
+        }
+        const officeLine = office.length ? [office.join(', ')] : [];
         // (a line whose e-mails are all already in the block adds nothing)
         const seenMail = new Set();
-        const parts = [...head, ...b.map((i) => clean(lines[i]).slice(0, 150))].filter((x, k, a) => a.indexOf(x) === k).filter((x) => {
+        const parts = [...head, ...officeLine, ...(office.length ? left : b.map((i) => clean(lines[i]))).map((x) => x.slice(0, 150))].filter((x, k, a) => a.indexOf(x) === k).filter((x) => {
             const mails = (x.match(new RegExp(EMAIL.source, 'g')) || []).map((m) => m.toLowerCase());
             const isNew = !mails.length || mails.some((m) => !seenMail.has(m)) || PHONE.test(x);
             mails.forEach((m) => seenMail.add(m));
@@ -218,7 +244,8 @@ function readBidding(text) {
     const stage = t.match(/single\s+stage\s*(?:-|–)?\s*(?:two|2)\s*(?:part|cover|packet|envelope|bid)s?|two\s*(?:part|cover|packet|envelope|bid)\s+(?:system|bidding|procedure)|single\s*(?:cover|bid|packet)\s+(?:system|bidding|tender)|two\s+packet\s+bid/i);
     if (stage) parts.push(clean(stage[0]).replace(/^./, (c) => c.toUpperCase()));
     const cons = t.match(/[^.]{0,80}\b(?:consortium|joint\s+venture|\bJV\b)[^.]{0,80}\b(?:not\s+(?:be\s+)?(?:permitted|allowed|eligible|accepted|considered)|permitted|allowed|eligible|accepted)\b/i);
-    if (cons) parts.push(/\bnot\b/i.test(cons[0]) ? 'Consortium / JV not permitted' : 'Consortium / JV permitted');
+    // "no Joint Venture / Consortium will be permitted", "single entity only" → not permitted
+    if (cons) parts.push(/\b(?:not|no|nor)\b|single\s+entity\s+only/i.test(cons[0]) ? 'Consortium / JV not permitted' : 'Consortium / JV permitted');
     return parts.length ? [...new Set(parts)].join(' · ') : null;
 }
 

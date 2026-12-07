@@ -41,7 +41,7 @@ function ensureColumn() {
 /* ------------------------------------------------------------------ */
 
 const HEADING = /^(?:(\d+(?:\.\d+)*)\s*[.)]?\s*)?(?:brief\s+)?scope\s+of\s+(?:the\s+)?(?:work|works|supply|services|contract|assignment)s?\b(.*)$/i;
-const LIST_START = /^(?:\(?\d+(?:\.\d+)*[.)]|\(?[ivxlc]+\)|\(?[a-z]\)|[•●▪\-–*])\s+/i;
+const LIST_START = /^(?:\(?\d+(?:\.\d+)*[.)]|\d{1,3}(?:\.\d{1,2})+(?=\s+[A-Z])|\(?[ivxlc]+\)|\(?[a-z]\)|[•●▪\-–*])\s+/i;
 
 /** Page numbers, running headers/footers and similar noise lines. */
 const isNoise = (s) => /^\d{1,4}$/.test(s) || /\bpage\s+\d+(\s+of\s+\d+)?\b/i.test(s) || /^-\s*\d+\s*-$/.test(s) || /^[-_=.·•\s]{4,}$/.test(s);

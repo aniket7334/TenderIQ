@@ -262,14 +262,18 @@ export default function TenderAssessmentPage() {
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-semibold text-gray-600">In the Word / PDF:</span>
                       <div className="flex rounded-lg bg-gray-100 p-0.5 font-medium">
-                        {[['short', 'Short table (like the note)'], ['full', 'Full text table']].map(([k, label]) => (
+                        {[['note', 'Like the note'], ['table', 'Short table'], ['full', 'Full text table']].map(([k, label]) => (
                           <button key={k} type="button" disabled={!canEdit} onClick={() => set('scope_layout', k)}
-                            className={clsx('rounded-md px-2.5 py-1', (values.scope_layout || 'short') === k ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700')}>
+                            className={clsx('rounded-md px-2.5 py-1', (values.scope_layout || 'note') === k ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700')}>
                             {label}
                           </button>
                         ))}
                       </div>
-                      <span className="text-gray-400">{(values.scope_layout || 'short') === 'short' ? 'first sentence of each item, up to 3 points per row — the full text stays here' : 'every word of the box goes into the table'}</span>
+                      <span className="text-gray-400">{{
+                        note: 'A1, A2 … sub-headings with their points, site conditions as a two-column table — the full text stays here',
+                        table: 'Ref. | Item | Details table, first sentence and up to 3 points per row',
+                        full: 'every word of the box goes into the table',
+                      }[values.scope_layout || 'note']}</span>
                     </div>
                   )}
                   {f.key === 'scope' && <ScopeSourceNote scope={scope} canEdit={canEdit} onRead={() => readScope(true)}
@@ -378,6 +382,80 @@ function firstSentence(t, n = 160) {
   if (out.length > n) out = `${out.slice(0, n).replace(/\s+\S*$/, '').replace(/[,;:(\s]+$/, '')} …`;
   return out;
 }
+const SCOPE_TITLED = /^\(?(?:[ivx]{1,4}|[a-h]|\d{1,2})[.)]\s+([A-Z][^:.;]{2,60}):\s+(.+)$/;
+// The same rules as backend-js/src/services/scopeTable.js (listItems, noteBlocks)
+function listItems(line) {
+  if (line.length < 250 || (line.match(/, /g) || []).length < 5 || /[“"]/.test(line)) return null; // (a quoted work title is one sentence)
+  if ((line.match(/[a-z)]\.\s+[A-Z]/g) || []).length > 1) return null;
+  const items = [];
+  let depth = 0; let cur = '';
+  for (const ch of line) {
+    if (ch === '(') depth++; else if (ch === ')') depth = Math.max(0, depth - 1);
+    if ((ch === ',' || ch === ';') && !depth) { items.push(cur); cur = ''; } else cur += ch;
+  }
+  items.push(cur);
+  const out = items.map((x) => x.trim().replace(/^(?:and|&)\s+/i, '').replace(/\.$/, '')).filter((x) => x.length > 2);
+  return out.length >= 5 ? out.map((x) => x.replace(/^./, (c) => c.toUpperCase())) : null;
+}
+function noteBlocks(text, { short = true, table = false } = {}) {
+  const p = parseScope(text, { short: false });
+  if (!p) return null;
+  const maxPts = 6;
+  const body = (ls) => {
+    const out = [];
+    let pts = 0; let more = 0; let firstText = true;
+    for (const l of ls) {
+      if (SCOPE_BULLET.test(l)) {
+        if (!short || pts < maxPts) { out.push({ b: short ? firstSentence(l.replace(SCOPE_BULLET, ''), 220) : l.replace(SCOPE_BULLET, '') }); pts++; } else more++;
+        continue;
+      }
+      const items = listItems(l);
+      if (items) { for (const it of items) { if (!short || pts < maxPts) { out.push({ b: it }); pts++; } else more++; } continue; }
+      if (!short) { out.push({ p: l }); continue; }
+      if (firstText) { out.push({ p: firstSentence(l, 320) }); firstText = false; } else more++;
+    }
+    if (more) out.push({ more: `… ${more} more item${more === 1 ? '' : 's'} in the tender's file` });
+    return out;
+  };
+  const blocks = [];
+  if (p.intro.length) blocks.push(...body(short ? p.intro.filter((l) => !SCOPE_BULLET.test(l)).slice(0, 1) : p.intro.filter((l) => !(p.kind === 'list' && SCOPE_BULLET.test(l)))));
+  if (p.kind === 'list') {
+    const its = short ? p.items.slice(0, 10) : p.items;
+    its.forEach((it) => blocks.push({ b: short ? firstSentence(it, 220) : it }));
+    if (short && p.items.length > its.length) blocks.push({ more: `… ${p.items.length - its.length} more item${p.items.length - its.length === 1 ? "" : "s"} in the tender's file` });
+    if (!short) p.after.forEach((l) => blocks.push({ p: l }));
+    return blocks;
+  }
+  if (table) {
+    blocks.push({ table: p.rows.map((r) => {
+      const title = r.title.replace(/\s+—\s+Clause\s+[\d.]+$/i, '');
+      const t = r.lines.filter((l) => !SCOPE_BULLET.test(l)).join(' ');
+      return [title, short ? firstSentence(t, 260) : t];
+    }) });
+    return blocks;
+  }
+  for (const r of p.rows) { blocks.push({ h: p.kind === 'clauses' ? `${r.ref}. Clause ${r.title.replace(/^clause\s+/i, '')}` : `${r.ref}. ${r.title}` }); blocks.push(...body(r.lines)); }
+  return blocks;
+}
+function NoteLayout({ text, Fallback, table }) {
+  const blocks = noteBlocks(text, { short: true, table });
+  if (!blocks) return <Fallback text={text} />;
+  return (
+    <>
+      {blocks.map((b, i) => {
+        if (b.h) return <h3 key={i}>{b.h}</h3>;
+        if (b.p) return <p key={i}>{b.p}</p>;
+        if (b.b) return <ul key={i}><li>{b.b}</li></ul>;
+        if (b.more) return <p key={i} className="src">{b.more}</p>;
+        return (
+          <table key={i} className="scope"><tbody>
+            {b.table.map(([k, d], ri) => <tr key={ri}><td className="lbl" style={{ width: '30%' }}>{k}</td><td>{d || '—'}</td></tr>)}
+          </tbody></table>
+        );
+      })}
+    </>
+  );
+}
 function shortenLines(lines, maxBullets = 3) {
   const text = lines.filter((l) => !SCOPE_BULLET.test(l));
   const bullets = lines.filter((l) => SCOPE_BULLET.test(l));
@@ -392,7 +470,11 @@ function parseScope(text, { short = false } = {}) {
   if (!lines.length || lines.some((l) => l.includes(' | '))) return null;
   const intro = [];
   const rows = [];
+  // two or more titled one-line items ("(i) Civil Works: Providing …") → sub-parts A1, A2 …
+  const titled = !lines.some((l) => SCOPE_SUB.test(l)) && lines.filter((l) => SCOPE_TITLED.test(l)).length >= 2;
   for (const l of lines) {
+    const t = titled && l.match(SCOPE_TITLED);
+    if (t) { rows.push({ ref: `A${rows.length + 1}`, title: t[1].trim(), lines: [t[2].trim()] }); continue; }
     const m = l.match(SCOPE_SUB);
     if (m && l.length <= 110) { rows.push({ ref: m[1], title: m[2].replace(/[:\s]+$/, ''), lines: [] }); continue; }
     if (rows.length) rows[rows.length - 1].lines.push(l); else intro.push(l);
@@ -589,16 +671,19 @@ export function TenderAssessmentPrint() {
             <h2>{s.title}</h2>
             {s.key === 'scope' && !blank(v.scope_source) && <p className="src">Source: {v.scope_source}.</p>}
             {texts.length ? texts.filter((f) => !(f.optional && blank(v[f.key]))).map((f) => {
-              if (f.key === 'scope') return <ScopeTable key={f.key} text={v[f.key]} Fallback={Marked} short={short} />;
+              const note = (v.scope_layout || 'note') === 'note';
+              if (f.key === 'scope') return note ? <NoteLayout key={f.key} text={v[f.key]} Fallback={Marked} /> : <ScopeTable key={f.key} text={v[f.key]} Fallback={Marked} short={short} />;
               if (f.key === 'site_conditions') {
-                // like A7 in the note: Clause | Details, the source line above it
+                // like A7 in the note: "A7. Site conditions", then Item | Details, the source line above it
                 const ls = String(v[f.key]).split('\n');
                 const src = /^Source:\s/.test(ls[0]) ? ls.shift() : null;
+                const sp = parseScope(v.scope);
+                const nA = sp && sp.rows ? sp.rows.filter((r) => /^A\d/.test(r.ref)).length : 0;
                 return (
                   <React.Fragment key={f.key}>
-                    <h3>Site conditions</h3>
+                    <h3>{nA ? `A${nA + 1}. Site conditions` : 'Site conditions'}</h3>
                     {src && <p className="src">{src}</p>}
-                    <ScopeTable text={ls.join('\n')} Fallback={Marked} short={short} />
+                    {note ? <NoteLayout text={ls.join('\n')} Fallback={Marked} table /> : <ScopeTable text={ls.join('\n')} Fallback={Marked} short={short} />}
                   </React.Fragment>
                 );
               }

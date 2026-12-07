@@ -41,12 +41,19 @@ function shortenLines(lines, maxBullets = 3) {
     return out;
 }
 
+// "(i) Civil Works: Providing …" — a titled item written on one line
+const TITLED = /^\(?(?:[ivx]{1,4}|[a-h]|\d{1,2})[.)]\s+([A-Z][^:.;]{2,60}):\s+(.+)$/;
+
 function parseScope(text, { short = false } = {}) {
     const lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
     if (!lines.length || lines.some((l) => l.includes(' | '))) return null;
     const intro = [];
     const rows = [];
+    // two or more titled one-line items → sub-parts A1, A2 … (title + its text)
+    const titled = !lines.some((l) => SUB.test(l)) && lines.filter((l) => TITLED.test(l)).length >= 2;
     for (const l of lines) {
+        const t = titled && l.match(TITLED);
+        if (t) { rows.push({ ref: `A${rows.length + 1}`, title: t[1].trim(), lines: [t[2].trim()] }); continue; }
         const m = l.match(SUB);
         if (m && l.length <= 110) { rows.push({ ref: m[1], title: m[2].replace(/[:\s]+$/, ''), lines: [] }); continue; }
         if (rows.length) rows[rows.length - 1].lines.push(l);
@@ -98,4 +105,73 @@ function shortenText(value, maxPoints = 4) {
     return out.join('\n');
 }
 
-module.exports = { parseScope, firstSentence, shortenText, BULLET };
+/** A long one-sentence list ("Providing …, Installation of …, RCC work …") → its items (commas outside brackets). */
+function listItems(line) {
+    if (line.length < 250 || (line.match(/, /g) || []).length < 5 || /[“"]/.test(line)) return null; // (a quoted work title is one sentence)
+    if ((line.match(/[a-z)]\.\s+[A-Z]/g) || []).length > 1) return null; // several sentences: not a list
+    const items = [];
+    let depth = 0, cur = '';
+    for (const ch of line) {
+        if (ch === '(') depth++; else if (ch === ')') depth = Math.max(0, depth - 1);
+        if ((ch === ',' || ch === ';') && !depth) { items.push(cur); cur = ''; } else cur += ch;
+    }
+    items.push(cur);
+    const out = items.map((x) => x.trim().replace(/^(?:and|&)\s+/i, '').replace(/\.$/, '')).filter((x) => x.length > 2);
+    return out.length >= 5 ? out.map((x) => x.replace(/^./, (c) => c.toUpperCase())) : null;
+}
+
+/**
+ * Part A laid out like the company's note (the default): each sub-part is a navy sub-heading
+ * ("A1. Civil works — Clause 2.1"), then its text and its points as bullets; one list stays an
+ * opening sentence + bullets. short: the first sentence of each text, at most 6 points, then
+ * "… N more items in the tender's file". Blocks: {h} sub-heading, {p} text, {b} bullet, {more}.
+ * table: sub-parts as a two-column "Item | Details" table instead (used for site conditions, like A7).
+ * Returns null when the text has no structure (it is then printed as written).
+ */
+function noteBlocks(text, { short = true, table = false } = {}) {
+    const p = parseScope(text, { short: false });
+    if (!p) return null;
+    const maxPts = 6;
+    const body = (ls) => {
+        const out = [];
+        let pts = 0, more = 0, firstText = true;
+        for (const l of ls) {
+            if (BULLET.test(l)) {
+                if (!short || pts < maxPts) { out.push({ b: short ? firstSentence(l.replace(BULLET, ''), 220) : l.replace(BULLET, '') }); pts++; } else more++;
+                continue;
+            }
+            const items = listItems(l);
+            if (items) {
+                for (const it of items) { if (!short || pts < maxPts) { out.push({ b: it }); pts++; } else more++; }
+                continue;
+            }
+            if (!short) { out.push({ p: l }); continue; }
+            if (firstText) { out.push({ p: firstSentence(l, 320) }); firstText = false; } else more++;
+        }
+        if (more) out.push({ more: `… ${more} more item${more === 1 ? '' : 's'} in the tender's file` });
+        return out;
+    };
+    const blocks = [];
+    if (p.intro.length) blocks.push(...body(short ? p.intro.filter((l) => !BULLET.test(l)).slice(0, 1) : p.intro.filter((l) => !(p.kind === 'list' && BULLET.test(l)))));
+    if (p.kind === 'list') {
+        const its = short ? p.items.slice(0, 10) : p.items;
+        its.forEach((it) => blocks.push({ b: short ? firstSentence(it, 220) : it }));
+        if (short && p.items.length > its.length) blocks.push({ more: `… ${p.items.length - its.length} more item${p.items.length - its.length === 1 ? "" : "s"} in the tender's file` });
+        if (!short) p.after.forEach((l) => blocks.push({ p: l }));
+        return blocks;
+    }
+    const heading = (r) => (p.kind === 'clauses' ? `${r.ref}. Clause ${r.title.replace(/^clause\s+/i, '')}` : `${r.ref}. ${r.title}`);
+    if (table) {
+        // like A7 "Site conditions" in the note: the item's own title | its first sentence(s)
+        blocks.push({ table: p.rows.map((r) => {
+            const title = r.title.replace(/\s+—\s+Clause\s+[\d.]+$/i, '');
+            const text = r.lines.filter((l) => !BULLET.test(l)).join(' ');
+            return [title, short ? firstSentence(text, 260) : text];
+        }) });
+        return blocks;
+    }
+    for (const r of p.rows) { blocks.push({ h: heading(r) }); blocks.push(...body(r.lines)); }
+    return blocks;
+}
+
+module.exports = { parseScope, noteBlocks, listItems, firstSentence, shortenText, BULLET };
