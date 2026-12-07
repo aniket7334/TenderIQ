@@ -1094,6 +1094,13 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
         - Values no longer start with a clause number ("11.1 The tender shall …") or a heading's tail ("and No-Dues Certificate: …").
         - **GeM reverse auction:** the RA document has no EMD, value or opening date, so the **original bid document** (the same tender before the auction) is read with GeM's own layout (`reading.gem_original`); its EMD, bid opening, offer validity, ePBG and period fill the sheet; what the RA document states comes first.
     - Checked on the 5 saved assessments: Cochin T10 16 of 16; DCI waterproofing — contacts, period, EMD, opening, fee Rs.590, 5% security; DCI electrical — delivery 30 days, validity 90 days, fee, 5% security; GeM RA 781679 — EMD ₹3,97,26,323, opening 16 Oct 2026, 180 days, ePBG 5% for 26 months. Left empty because the tender does not state them: estimated value of the DCI tenders and of the GeM RA (its document says "Estimated Bid Value indicated above" but prints no figure), period of the DCI dredger tender.
+164. **Assessment Word / PDF layout approved as final (8 Dec 2026).** The reference file is `assessment-samples/Tender_Assessment_T10-T-2122-2026-C.docx` (Cochin T10, 6 pages, kept out of git). Structure:
+    - Letterhead on every page; page 1 = title block + key-facts table.
+    - **Part A** on a new page: source line, A1, A2 … headings with every point, then "A{n}. Site conditions" as an Item | Details table.
+    - **Part B** on a new page: B1–B6 (only those the tender has), B2 as an Option | Requirement | Value table.
+    - **Part C** on a new page: C1–C6 (only those the tender has), C6 worked out from the tender's own figures; footer line with sheet no., date, status and source.
+    - No Part D. Default layout "Like the note — full".
+    - Checked: the app rebuilds this file identically, and the page's **Download as Word** gives the same file (same size, same document). Later changes to the structure start from this layout.
 
 
 
