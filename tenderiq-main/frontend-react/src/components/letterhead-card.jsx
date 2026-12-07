@@ -25,14 +25,15 @@ export function useLetterhead() {
 export function LetterheadPreview({ lh, compact }) {
   if (!lh) return null;
   if (lh.image && lh.mode === 'banner') {
-    return <img src={lh.image} alt="Company letterhead" className="block w-full max-h-40 object-contain" />;
+    // full width at most, never larger than the image itself, in proportion (same rule as the Word file)
+    return <img src={lh.image} alt="Company letterhead" className="mx-auto block h-auto max-h-40 max-w-full" />;
   }
   if (!lh.image && !lh.company) return null;
   return (
     <div className={clsx('flex items-center gap-4 border-b-[3px] border-[#1F3864]', compact ? 'pb-2' : 'pb-3')}>
-      {lh.image && <img src={lh.image} alt="Company logo" className={compact ? 'h-12 w-auto' : 'h-14 w-auto'} />}
+      {lh.image && <img src={lh.image} alt="Company logo" className={clsx('w-auto max-w-[230px] shrink-0 object-contain', compact ? 'h-11' : 'h-[50px]')} />}
       <div className="min-w-0">
-        {lh.company && <div className="text-lg font-bold uppercase tracking-wide text-[#1F3864]">{lh.company}</div>}
+        {lh.company && <div className={clsx('font-bold uppercase tracking-wide text-[#1F3864]', compact ? 'text-xs leading-snug' : 'text-lg')}>{lh.company}</div>}
         {lh.address && <div className="text-xs text-gray-600">{lh.address}</div>}
         {lh.contact && <div className="text-xs text-gray-600">{lh.contact}</div>}
       </div>

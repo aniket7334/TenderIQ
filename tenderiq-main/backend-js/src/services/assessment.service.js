@@ -72,6 +72,9 @@ const FIELD_KEYS = new Set([...SECTIONS.flatMap((s) => s.fields.map((f) => f[0])
 
 const inr = (n) => (n == null || n === '' || !Number.isFinite(Number(n)) ? null : `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`);
 const money = (n, cur) => (n == null || n === '' ? null : (!cur || cur === 'INR' ? inr(n) : `${cur} ${Number(n).toLocaleString('en-US')}`));
+/** A short fingerprint of a text (spaces ignored) — to tell "still the tender's own text" from "typed". */
+const fingerprint = (s) => require('crypto').createHash('sha1').update(String(s ?? '').replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
+
 const fmtDate = (d, withTime) => {
     if (!d) return null;
     const x = new Date(d);
@@ -121,6 +124,19 @@ async function loadTender(tenderId) {
 function autoValues({ t, d, docs }) {
     const isGem = t.adapter_type === 'gem';
     const isRA = /^GEM\/[^/]+\/R\//i.test(t.reference_no || '');
+    // Closing date extended after the bid document (GeM keeps Indian time in the row as it is):
+    // { now: the current closing date, was: what the bid document said }
+    const extended = (() => {
+        const m = String(d.bid_end || '').match(/^(\d{2})-(\d{2})-(\d{4})\s+(\d{1,2}):(\d{2})/);
+        if (!isGem || !m || !t.submission_end_date) return null;
+        const docEnd = Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]);
+        const rowEnd = new Date(t.submission_end_date).getTime();
+        if (!(rowEnd > docEnd + 60000)) return null;
+        const wall = new Date(rowEnd);
+        const day = wall.toLocaleDateString('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+        const time = wall.toLocaleTimeString('en-GB', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+        return { now: `${day}, ${time}`, was: gemDate(d.bid_end) };
+    })();
     const host = (() => { try { return new URL(t.source_url).hostname.replace(/^www\./, ''); } catch { return null; } })();
     const authority = isGem && (d.organisation || d.office)
         ? [orgCase([d.organisation, d.office].filter(Boolean).join(' — ')), orgCase([d.department, d.ministry].filter(Boolean).join(', '))].filter(Boolean).join('\n')
@@ -162,12 +178,16 @@ function autoValues({ t, d, docs }) {
         offer_validity: d.offer_validity ? String(d.offer_validity).replace(/\((Days?)\)/i, 'days').trim() : null,
         relaxations: d.mse_relaxation || d.startup_relaxation ? `MSE: ${d.mse_relaxation || '-'} / Startup: ${d.startup_relaxation || '-'}` : null,
         // GeM's bid document states the times itself (Indian time); prefer those
+        // …unless the closing date was extended after the bid document was published (corrigendum):
+        // then the tender's current closing date is shown, with the bid document's original date
         bid_submission: (() => {
             const from = gemDate(d.bid_start) || fmtDate(t.issue_date);
-            const to = gemDate(d.bid_end) || fmtDate(t.submission_end_date, true);
+            const to = extended ? `${extended.now} (extended — the bid document said ${extended.was})` : (gemDate(d.bid_end) || fmtDate(t.submission_end_date, true));
             return to ? (from ? `${from} to ${to}` : `Up to ${to}`) : null;
         })(),
-        bid_opening: gemDate(d.bid_opening) || fmtDate(t.opening_date, true),
+        bid_opening: extended
+            ? `After the extended closing date (${extended.now}) — the bid document's ${gemDate(d.bid_opening) || 'opening date'} no longer applies; check the new opening time on ${isGem ? 'GeM' : 'the portal'}`
+            : (gemDate(d.bid_opening) || fmtDate(t.opening_date, true)),
         prebid: fmtDate(t.clarification_date, true),
         prebid_queries: null,
         // Title block (the note's first lines)
@@ -269,7 +289,15 @@ async function getAssessment(tenderId) {
     // A field saved empty takes what the tender's documents say (read later than the sheet was saved);
     // anything the person typed stays as typed
     const blank = (x) => x == null || !String(x).trim();
-    for (const s of SECTIONS) for (const [k] of s.fields) values[k] = k in saved && !blank(saved[k]) ? saved[k] : (auto[k] ?? '');
+    // A field saved with the tender's own text (not typed) follows a newer reading of the tender
+    const fromTender = saved._auto_fp || {};
+    for (const s of SECTIONS) {
+        for (const [k] of s.fields) {
+            const keepSaved = k in saved && !blank(saved[k])
+                && !(fromTender[k] && fromTender[k] === fingerprint(saved[k]) && !blank(auto[k]) && fingerprint(auto[k]) !== fromTender[k]);
+            values[k] = keepSaved ? saved[k] : (auto[k] ?? '');
+        }
+    }
     // The tender PDF's page footers ("27 | P a g e", "Page 3 of 90") are never printed — also in sheets saved earlier
     const { PAGE_FOOTER } = require('./scopeExtract.service');
     const running = new Set(((reading && reading.running_lines) || []).map((x) => x.replace(/\s+/g, ' ').trim()));
@@ -308,6 +336,14 @@ async function saveAssessment(tenderId, body, user) {
         if (FIELD_KEYS.has(k) && k !== 'sheet_no') clean[k] = String(v ?? '').slice(0, 20000);
     }
     const status = ['draft', 'final'].includes(body?.status) ? body.status : undefined;
+    // Which fields still hold the tender's own text as read (not typed by a person): when the
+    // tender is read again later, those fields follow the new reading (getAssessment)
+    const current = await getAssessment(tenderId);
+    const autoNow = Object.fromEntries(current.sections.flatMap((s) => s.fields.map((f) => [f.key, f.auto])));
+    clean._auto_fp = {};
+    for (const [k, v] of Object.entries(clean)) {
+        if (k !== '_auto_fp' && v.trim() && autoNow[k] != null && fingerprint(v) === fingerprint(autoNow[k])) clean._auto_fp[k] = fingerprint(v);
+    }
     const row = await savedRow(tenderId);
     const now = new Date();
     if (!row) {
@@ -414,22 +450,28 @@ async function assessmentDocx(tenderId) {
     const img = lh.image ? Buffer.from(lh.image, 'base64') : null;
     const PAGE_W_PX = 660; // content width of A4 with these margins, at 96 dpi
     if (img && lh.mode === 'banner') {
-        const w = PAGE_W_PX, h = Math.round(PAGE_W_PX * lh.height / lh.width);
-        headerChildren.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({ type: lh.image_type, data: img, transformation: { width: w, height: Math.min(h, 160) } })] }));
+        // full width at most, never larger than the image itself, never taller than 160 px — in proportion
+        let w = Math.min(PAGE_W_PX, lh.width || PAGE_W_PX);
+        let h = Math.round(w * lh.height / lh.width);
+        if (h > 160) { h = 160; w = Math.round(h * lh.width / lh.height); }
+        headerChildren.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({ type: lh.image_type, data: img, transformation: { width: w, height: h } })] }));
     } else if (img || company) {
         const textLines = [
             company ? new Paragraph({ children: [new TextRun({ text: company.toUpperCase(), bold: true, color: NAVY, font: FONT, size: 28 })] }) : null,
             lh.address ? new Paragraph({ children: [new TextRun({ text: lh.address, color: GREY, font: FONT, size: 17 })] }) : null,
             lh.contact ? new Paragraph({ children: [new TextRun({ text: lh.contact, color: GREY, font: FONT, size: 17 })] }) : null,
         ].filter(Boolean);
-        const logoH = 56, logoW = img ? Math.round(logoH * lh.width / lh.height) : 0;
+        // the logo at 50 px high, in proportion (a wide wordmark is wider), at most 230 px wide; its column fits it
+        let logoH = 50, logoW = img ? Math.round(logoH * lh.width / lh.height) : 0;
+        if (logoW > 230) { logoW = 230; logoH = Math.round(logoW * lh.height / lh.width); }
+        const logoPct = img ? Math.min(40, Math.max(14, Math.ceil((logoW + 16) / PAGE_W_PX * 100))) : 0;
         headerChildren.push(new Table({
             width: { size: 100, type: WidthType.PERCENTAGE }, layout: TableLayoutType.FIXED,
             borders: { ...noBorders, insideHorizontal: none, insideVertical: none },
             rows: [new TableRow({ children: [
-                ...(img ? [new TableCell({ borders: noBorders, width: { size: 16, type: WidthType.PERCENTAGE }, verticalAlign: VerticalAlign.CENTER,
-                    children: [new Paragraph({ children: [new ImageRun({ type: lh.image_type, data: img, transformation: { width: Math.min(logoW, 150), height: Math.round(Math.min(logoW, 150) * lh.height / lh.width) } })] })] })] : []),
-                new TableCell({ borders: noBorders, width: { size: img ? 84 : 100, type: WidthType.PERCENTAGE }, verticalAlign: VerticalAlign.CENTER,
+                ...(img ? [new TableCell({ borders: noBorders, width: { size: logoPct, type: WidthType.PERCENTAGE }, verticalAlign: VerticalAlign.CENTER,
+                    children: [new Paragraph({ children: [new ImageRun({ type: lh.image_type, data: img, transformation: { width: logoW, height: logoH } })] })] })] : []),
+                new TableCell({ borders: noBorders, width: { size: img ? 100 - logoPct : 100, type: WidthType.PERCENTAGE }, verticalAlign: VerticalAlign.CENTER,
                     children: textLines.length ? textLines : [new Paragraph({})] }),
             ] })],
         }));

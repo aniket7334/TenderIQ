@@ -78,8 +78,9 @@ async function saveLetterhead(body, user) {
         const size = imageSize(buf, type);
         if (!size || !size.width || !size.height) throw new AppError('Could not read that image — please save it again as PNG or JPG', 400);
         Object.assign(next, { image: m[2], image_type: type, width: size.width, height: size.height });
-        // A wide image is a full letterhead banner; a squarish one is a logo (the user can change it)
-        if (body.mode === undefined) next.mode = size.width / size.height >= 3 ? 'banner' : 'logo';
+        // A large, wide image is a full letterhead banner; a logo — also a wide wordmark like "MEKA"
+        // (256 × 76) — sits beside the company name (the user can change it)
+        if (body.mode === undefined) next.mode = size.width / size.height >= 3 && size.width >= 900 ? 'banner' : 'logo';
     }
     next.updated_by = user?.full_name || user?.email || null;
     await pool.query(

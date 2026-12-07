@@ -1144,6 +1144,27 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
     - The file now sets Print Layout at **page width**: `<w:view w:val="print"/><w:zoom w:val="bestFit" w:percent="100"/>` in `word/settings.xml`, written by `openOnePageAtATime()` in `assessment.service.js` after `Packer.toBuffer`. This is the one file setting Word honours for this — at page width a page fills the window, so pages always come one under another.
     - Checked in Word: view = Print Layout, page fit = page width.
     - `jszip` (already used by `docx`) is now listed in `backend-js/package.json`.
+170. **Assessment text checked word for word against the tender (GeM/2026/B/8231229, DCI agency services):**
+    - **Numbered lists without a dot** ("1 Agency fee …", "7" on its own line, then "Conversion of vessel.") are read as list items, in order. Before, a lone "7" or "10" was thrown away as a page number and items 1–6 were joined into one paragraph. (`reflow` in `scopeExtract.service.js`: the next number of the list on a line of its own is an item, not a page number.)
+    - **Sub-items** "i) / ii)" right under a numbered item stay with it ("7 Conversion of vessel: i) From Coastal to Foreign trade; ii) From Foreign to Coastal trade"). Before, they became headings A3 / A4.
+    - **Table column headers** on their own lines ("Sl." "No." "Description (Name of Service)") are left out (`TABLE_HEADER`).
+    - An **item mark alone on its line** ("m)" then the text) starts a new point.
+    - A **sentence cut by a page break** ("… requirements as" + page header + "desired by …") is joined again.
+    - **Two-line ALL-CAPS page headers** ending in "NOS." are taken out too.
+    - **Pre-qualification table** — "(i) Average annual financial turnover … as mentioned below | a) Three / b) Two / c) One similar completed works … (in Rs. Lakhs)" with the row "1 Kolkata & Haldia 9.86 13.15 16.44 26.30" — is read in column order:
+        - B2 a) Rs. 13.15 Lakh · b) Rs. 16.44 Lakh · c) Rs. 26.30 Lakh;
+        - B3 turnover at least Rs. 9.86 Lakh.
+      Before, B2 / B3 were sentence pieces of the table header.
+    - **Contacts:**
+        - sentences that only mention an e-mail ("Any queries to be forwarded to … on or before …") are no longer taken as contacts;
+        - the name or office printed up to four lines above a phone / e-mail block is kept ("Shri. P. Srihari, Manger (IT)", "Project Office Haldia").
+    - **Extended closing date (GeM):** when the tender's closing date is later than the bid document's (a corrigendum), the sheet shows the current date with the original: "03 Nov 2026 to 10 Dec 2026, 3:00 PM (extended — the bid document said 23 Nov 2026, 3:00 PM)". The bid opening says the bid document's date no longer applies and to check GeM. GeM rows keep Indian time as it is (checked on 8 tenders).
+    - **Saved sheets follow a newer reading of the tender:**
+        - When a sheet is saved, every field that still holds the tender's own text is marked (`_auto_fp` in `data_json`). When the tender is read again, those fields show the new reading; anything typed stays.
+        - One-time: all 9 saved sheets were marked where the saved text was exactly the automatic text.
+        - On TA-2026-007, B2 and the full criteria text (an earlier automatic read with "Sl . N o ." in it) were also marked.
+    - Re-read of all saved tenders: only this tender's text changed (plus names added to the contacts of the DCI dredger and Cochin Hangar tenders). T10, Hangar, DCI electrical, the other GeM tenders: unchanged.
+    - Found, not changed (see step 171 for the logo): the same tender is also listed from DCI's own website (060f1975, sheet TA-2026-009 draft) — two entries for one tender. The "Location" row shows the buyer's state from GeM (Andhra Pradesh), while the work is at Haldia & Kolkata.
 
 
 
@@ -1215,3 +1236,12 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
 Considerations: live sources depend on each API's speed and rate limits (short memory cache), English titles for matching, and some portals may block foreign servers (the relay approach may be needed again).
 
 Other ideas: a visible "Priority" badge on tenders, a team-editable list of priority phrases, cleaning old mis-scraped rows (e.g. a row titled "Title and Ref.No./Tender ID").
+171. **New MEKA logo on the letterhead:**
+    - The MEKA wordmark (256 × 76 PNG, uploaded on the Assessment page) replaces the old "M" logo.
+    - **The problem:** the upload treated every image 3 times wider than tall as a full letterhead banner, so the small wordmark was stretched to 660 × 160 px in the Word file. That is about 2.5 times its size, and squashed.
+    - **The upload guess:** "Full letterhead image" is now chosen only for an image that is wide **and** at least 900 px across. A wordmark logo goes beside the company name. The saved letterhead was switched to **Logo + name**.
+    - **Word header** (`assessment.service.js`):
+        - the logo is 50 px high in its own proportions, at most 230 px wide, in a column sized to it (the MEKA wordmark: 168 × 50 px);
+        - a full letterhead image is page width at most, never larger than the image itself, and at most 160 px high, always in proportion.
+    - **Page preview and PDF view** (`letterhead-card.jsx`): the same rules. The small preview on the Assessment page uses a smaller company name.
+    - Checked: Word file (Cochin T10 page 1), PDF view, and the letterhead card.

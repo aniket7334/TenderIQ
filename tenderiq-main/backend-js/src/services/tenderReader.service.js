@@ -181,6 +181,11 @@ function readContacts(lines) {
         if (/independent\s+external\s+monitor|\bIEMs?\b|integrity\s+pact|central\s+vigilance/i.test(raw)) skipUntil = i + 14;
         if (i <= skipUntil || !raw) continue;
         if (!(EMAIL.test(raw) || PHONE.test(raw))) continue;
+        // a sentence that only mentions an address ("Any queries to be forwarded to x@y in writing on or before …"),
+        // not a contact line
+        const words = raw.replace(new RegExp(EMAIL.source, 'g'), ' ').split(/\s+/).filter((w) => /[a-z]{2,}/i.test(w));
+        if (!PHONE.test(raw) && words.length >= 5 && /\b(?:shall|should|will|may|forwarded|submitted|send|sent|writing|before|clarifications?|quer(?:y|ies)|any|the)\b/i.test(raw)
+            && !/^\s*(?:e-?mail|email\s*id|contact|name|officer)\b/i.test(raw)) continue;
         // not the e-procurement website's helpdesk / service providers
         if (/cvc\.gov|vigilance|help\s*desk|support|cppp|nic\.in|gem\.gov|@gem|@nic|nprocure|gnvfc|airtel|reliance|toll[\s-]*free|customer\s*care|e-?procurement\s+(?:cell|system)/i.test(raw)) continue;
         hits.push(i);
@@ -192,8 +197,15 @@ function readContacts(lines) {
     }
     const out = [];
     for (const b of blocks) {
-        const prev = clean(lines[b[0] - 1] || '');
-        const head = DESIGNATION.test(prev) && prev.length < 90 && !EMAIL.test(prev) && !PHONE.test(prev) ? [prev] : [];
+        // the name / office line just above the block (up to 4 lines up, past an address:
+        // "Shri. P. Srihari, Manger (IT)," / "Project Office Haldia")
+        let head = [];
+        for (let k = b[0] - 1; k >= Math.max(0, b[0] - 4); k--) {
+            const prev = clean(lines[k] || '');
+            if (!prev || EMAIL.test(prev) || PHONE.test(prev) || prev.length >= 90) break;
+            if (DESIGNATION.test(prev) || /\bmanger\b|\bproject\s+office\b|^(?:shri|smt|mr|ms|dr)\.?\s/i.test(prev)) { head = [prev.replace(/,\s*$/, '')]; break; }
+            if (/[.:]$/.test(prev) && prev.split(/\s+/).length > 6) break; // a sentence: no name above
+        }
         // A letterhead printed in two columns ("Phone : 0484-…      Chief Engineer's Office,"): the right
         // column is the office / address — it goes first, the phone / fax / e-mail after it
         const office = [];
@@ -323,6 +335,13 @@ function shape(text, letter, startAt = 1) {
         if (!lettersTop && (m = l.match(/^\(?(\d{1,2})[.)]\s+(.{3,100})$/)) && titleLike(m[2], 12)) { n++; out.push(`${letter}${n}. ${m[2]}`); continue; }
         if ((m = l.match(/^(\d{1,3}\.\d{1,2}(?:\.\d{1,2})?)\s+(.+)$/)) && m[2].length > 40) { n++; out.push(`${letter}${n}. Clause ${m[1]}`, m[2]); continue; }
         if ((m = l.match(/^(\d{1,3}\.\d{1,2})\s+(.{3,90})$/))) { n++; out.push(`${letter}${n}. ${m[2].replace(/[:\s]+$/, '')} — Clause ${m[1]}`); continue; }
+        // "i) From Coastal to Foreign trade" right under a numbered list item ("7 Conversion of vessel.") is part of that item
+        const prevOut = out.length ? out[out.length - 1] : '';
+        if ((m = l.match(/^\(?([ivx]{1,4})\)\s+(.+)$/i)) && /^\d{1,2}\s+\S/.test(prevOut)) {
+            const base = /\s[ivx]{1,4}\)\s/i.test(prevOut) ? `${prevOut};` : `${prevOut.replace(/[.:;]\s*$/, '')}:`;
+            out[out.length - 1] = `${base} ${m[1]}) ${m[2].replace(/[.;]\s*$/, '')}`;
+            continue;
+        }
         if (!lettersTop && (m = l.match(/^\(?([ivx]{1,4})\)\s+(.{3,100})$/i)) && titleLike(m[2], 10) && m[1].length <= 3) { n++; out.push(`${letter}${n}. ${m[2]}`); continue; }
         // "a) Experience" (a short title) → sub-heading, like "B1. Similar work experience" in the note
         if (!hasNumbered && (m = l.match(/^\(?([a-h])[.)]\s+(.{3,60})$/i)) && !/[.;,]$/.test(m[2]) && m[2].split(' ').length <= 6) { n++; out.push(`${letter}${n}. ${m[2]}`); continue; }
@@ -441,6 +460,33 @@ function sortQualification(qualText, allText, source) {
         const each = /each/i.test(m[0]) || n !== 'One';
         if (!rows.some((r) => r.n === n)) rows.push({ n, text: `${n} similar completed work${n === 'One' ? '' : 's'}${each && n !== 'One' ? ', each' : ''} costing not less than`, value: clean(m[2]).replace(/\s*\/-$/, '/-') + (/gst/i.test(m[0]) ? ` (${/exclud|exclusive/i.test(m[0]) ? 'excl.' : 'incl.'} GST)` : '') });
     }
+    // The same criteria printed as a table: column headers "(i) Average annual financial turnover … as
+    // mentioned below | a) Three similar completed works … b) Two … c) One … (in Rs. Lakhs)", then a row
+    // of figures ("1 Kolkata & Haldia 9.86 13.15 16.44 26.30"). The figures are taken in column order.
+    let tableTurnover = null;
+    if (!rows.length && /three\s+similar/i.test(flat) && /two\s+similar/i.test(flat) && /one\s+similar/i.test(flat) && /as\s+mentioned\s+below/i.test(flat)) {
+        const hasTurnCol = /average\s+annual\s+(?:financial\s+)?turn\s*-?\s*over[^.]{0,120}?as\s+mentioned\s+below/i.test(flat);
+        const unit = /\(\s*in\s+rs\.?\s*lakhs?\s*\)/i.test(flat) ? 'Lakh' : /\(\s*in\s+rs\.?\s*crores?\s*\)/i.test(flat) ? 'Crore' : null;
+        const headEnd = flat.search(/one\s+similar[^.]{0,160}?as\s+mentioned\s+below/i);
+        const after = headEnd >= 0 ? flat.slice(headEnd) : '';
+        const num = '(\\d{1,6}(?:\\.\\d{1,2})?)';
+        const rowRe = new RegExp(`(?:^|\\s)(?:\\d{1,2}\\s+)?([A-Z][A-Za-z&.,/() -]{2,60}?)\\s+${num}\\s+${num}\\s+${num}${hasTurnCol ? `\\s+${num}` : ''}(?=\\s|$)`);
+        const r = unit && after.match(rowRe);
+        if (r) {
+            const vals = r.slice(2, hasTurnCol ? 6 : 5);
+            const money = (x) => `Rs. ${x} ${unit}`;
+            const place = clean(r[1]).replace(/^\(in\s+rs\.?\s*\w+\)\s*/i, '');
+            const [t3, t2, t1] = hasTurnCol ? vals.slice(1) : vals;
+            rows.push({ n: 'Three', text: 'Three similar completed works, each costing not less than', value: money(t3) },
+                { n: 'Two', text: 'Two similar completed works, each costing not less than', value: money(t2) },
+                { n: 'One', text: 'One similar completed work costing not less than', value: money(t1) });
+            if (place && !/^\d/.test(place)) rows.forEach((x) => { x.value += ` (${place})`; });
+            if (hasTurnCol) {
+                const head = (flat.match(/average\s+annual\s+(?:financial\s+)?turn\s*-?\s*over[^.]{0,120}?should\s+be\s+at\s+least/i) || [])[0];
+                tableTurnover = `${head ? clean(head).replace(/^./, (c) => c.toUpperCase()) : 'Average annual financial turnover should be at least'} ${money(vals[0])}${place && !/^\d/.test(place) ? ` (${place})` : ''}.`;
+            }
+        }
+    }
     const order = { Three: 0, Two: 1, One: 2 };
     rows.sort((a, b) => order[a.n] - order[b.n]);
     const period = (flat.match(/(?:during|in|within)\s+(?:the\s+)?last\s+(?:\d+|seven|five|three|ten)\s*(?:\(\s*\w+\s*\))?\s*years?[^.;:]{0,140}/i) || [])[0];
@@ -448,7 +494,7 @@ function sortQualification(qualText, allText, source) {
     if (rows.length) {
         const lines = [];
         if (period) {
-            const p = clean(period).replace(/[,;:\s]+$/, '').replace(/,?\s*(?:at\s+least\s+)?(?:either|should\s+be\s+either|which\s+should\s+be\s+either|must\s+be\s+either)(?:\s+of\s+the\s+following)?\s*:?-?\s*$/i, '');
+            const p = clean(period).replace(/[,;:\s]+$/, '').replace(/,?\s*(?:at\s+least\s+)?(?:either|any|should\s+be\s+(?:either|any)|which\s+should\s+be\s+(?:either|any)|must\s+be\s+(?:either|any))(?:\s+of\s+the\s+following)?\s*:?-?\s*$/i, '');
             lines.push(`Successfully completed similar works ${p}, at least one of:`);
         }
         lines.push('Option | Requirement | Value');
@@ -466,7 +512,8 @@ function sortQualification(qualText, allText, source) {
             .split(/\s+(?:note\s*\d*\s*[:\-–]|explanatory\s+notes?)/i)[0].trim();
         return t.length > 380 ? `${t.slice(0, 380).replace(/\s+\S*$/, '')} …` : t;
     });
-    if (turn.length) out.turnover = turn.join('\n');
+    if (tableTurnover) out.turnover = tableTurnover;
+    else if (turn.length) out.turnover = turn.join('\n');
 
     // other conditions — requirement sentences only ("shall / must / should / not less than …")
     const REQ = /\b(?:shall|must|should|required|not\s+less\s+than|minimum|valid)\b/i;
@@ -536,7 +583,7 @@ async function readTender(tenderId, { force = false } = {}) {
             const count = new Map();
             for (const l of ls) { const k = clean(l); if (k) count.set(k, (count.get(k) || 0) + 1); }
             const pages = Math.max(3, Math.min(f.pages || 3, 6));
-            const running = new Set([...count].filter(([k, n]) => n >= pages && k.length <= 80 && /[A-Za-z]{3,}/.test(k) && !/[.;:,]$/.test(k)
+            const running = new Set([...count].filter(([k, n]) => n >= pages && k.length <= 80 && /[A-Za-z]{3,}/.test(k) && (!/[.;:,]$/.test(k) || k === k.toUpperCase()) // (an ALL-CAPS header line may end with "NOS.")
                 && !/^(?:\(?[a-z0-9]{1,3}[.)]|[•●▪\-*–])\s/i.test(k)).map(([k]) => k));
             running.forEach((k) => runningLines.add(k));
             if (running.size) f.text = ls.filter((l) => !running.has(clean(l))).join('\n');

@@ -48,16 +48,38 @@ const LIST_START = /^(?:\(?\d+(?:\.\d+)*[.)]|\d{1,3}(?:\.\d{1,2})+(?=\s+[A-Z])|\
 const PAGE_FOOTER = /^\s*(?:\d{1,4}\s*[|\-–:]?\s*)?p\s?a\s?g\s?e(?:\s*no\.?)?\s*[|\-–:]?\s*(?:\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?)?\s*$|^\s*[-–]\s*\d{1,4}\s*[-–]\s*$/i;
 const isNoise = (s) => /^\d{1,4}$/.test(s) || /\bpage\s+\d+(\s+of\s+\d+)?\b/i.test(s) || PAGE_FOOTER.test(s) || /^-\s*\d+\s*-$/.test(s) || /^[-_=.·•\s]{4,}$/.test(s);
 
+// A table's column headers printed on lines of their own
+const TABLE_HEADER = /^(?:s(?:l|r)?\.?\s*no\.?|sl\.?|no\.?|description(?:\s*\(name\s+of\s+(?:the\s+)?(?:services?|works?|items?)\))?|\(name\s+of\s+(?:the\s+)?(?:services?|works?|items?)\)|qty\.?|quantity|unit|uom)$/i;
+
 /** Hard-wrapped PDF lines back into paragraphs; list items and headings keep their own line. */
 function reflow(lines) {
     const out = [];
     let cur = '';
+    // the last item number of a list written "1 Agency fee …" / "7" (a number with no dot)
+    let lastNum = 0;
     const flush = () => { if (cur.trim()) out.push(cur.trim()); cur = ''; };
+    // blank lines after an unfinished sentence ("… requirements as" + page break + "desired by …")
+    let gap = false;
     for (const raw of lines) {
         const s = raw.replace(/[-_=]{4,}/g, ' ').replace(/\s+/g, ' ').trim();
-        if (!s) { flush(); out.push(''); continue; }
+        if (!s) { if (cur && !/[.:;?!)]$/.test(cur)) { gap = true; continue; } flush(); out.push(''); continue; }
+        if (gap && isNoise(s)) continue; // a page number inside the page break
+        if (gap) {
+            gap = false;
+            if (/^[a-z]/.test(s) && !isNoise(s) && !TABLE_HEADER.test(s)) { cur += ` ${s}`; continue; } // the sentence goes on
+            flush(); out.push('');
+        }
+        // a table's column headers on lines of their own ("Sl." "No." "Description (Name of Service)") are not text
+        if (TABLE_HEADER.test(s)) continue;
+        // "7" on its own line, then the item's text on the next line: the next item of the list (not a page number)
+        if (/^\d{1,2}$/.test(s) && Number(s) === lastNum + 1) { flush(); cur = s; lastNum = Number(s); continue; }
         if (isNoise(s)) continue;
-        const startsNew = LIST_START.test(s) || /^[A-Z][A-Z0-9 &/(),.-]{3,60}:?$/.test(s);
+        // an item mark alone on its line ("m)" then "In case agency services …"): a new item, its text follows
+        if (/^(?:\(?[a-z]\)|\(?[ivx]{1,4}\))$/i.test(s)) { flush(); cur = s; continue; }
+        const num = s.match(/^(\d{1,2})\s+(?=[A-Z(])/);
+        const numberedItem = num && (Number(num[1]) === lastNum + 1 || Number(num[1]) === 1);
+        if (numberedItem) lastNum = Number(num[1]);
+        const startsNew = numberedItem || LIST_START.test(s) || /^[A-Z][A-Z0-9 &/(),.-]{3,60}:?$/.test(s);
         // (very short pieces such as table headers "Sl." / "No." join the next line)
         // (a short item title such as "a) Experience" stays on its own line above its text)
         const shortItemTitle = LIST_START.test(cur) && cur.length < 45 && !/[.;,]$/.test(cur) && /^[A-Z]/.test(s);
