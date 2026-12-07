@@ -1139,6 +1139,11 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
     - Removed: the table of notes made with the old Generate Note button (Tender Title · Template Used · Status · Created By · Created Date · Actions), its paging and its PDF / Word download buttons.
     - Removed: the note page `/tender-notes/:id` (`tender-note-detail.jsx` and its route in `App.jsx`).
     - Not deleted: the 3 old notes stay in the `tender_notes` table. The server's list / open / edit / export routes for them still exist but nothing on the website calls them.
+169. **Assessment Word file opens one page at a time:**
+    - Word sometimes showed the pages side by side; that comes from Word's own "Multiple Pages" view and is not stored in the file.
+    - The file now sets Print Layout at **page width**: `<w:view w:val="print"/><w:zoom w:val="bestFit" w:percent="100"/>` in `word/settings.xml`, written by `openOnePageAtATime()` in `assessment.service.js` after `Packer.toBuffer`. This is the one file setting Word honours for this — at page width a page fills the window, so pages always come one under another.
+    - Checked in Word: view = Print Layout, page fit = page width.
+    - `jszip` (already used by `docx`) is now listed in `backend-js/package.json`.
 
 
 

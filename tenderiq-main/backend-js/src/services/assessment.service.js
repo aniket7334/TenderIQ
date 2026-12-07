@@ -369,6 +369,23 @@ async function listAssessments({ search = '', status = '' } = {}) {
  *   "Area | Reach | Target"        → table (first row is the header row)
  *   "NOTE …" / "! …"               → highlighted note
  */
+/**
+ * Word opens the file in Print Layout at 100% — one page under the other, like the company's note
+ * (whose settings.xml has <w:zoom w:percent="100"/>). Without a zoom setting Word may show the
+ * pages side by side.
+ */
+async function openOnePageAtATime(buffer) {
+    const JSZip = require('jszip');
+    const zip = await JSZip.loadAsync(buffer);
+    const file = zip.file('word/settings.xml');
+    if (!file) return buffer;
+    let xml = await file.async('string');
+    xml = xml.replace(/<w:view [^>]*\/>|<w:zoom [^>]*\/>/g, '')
+        .replace(/(<w:settings\b[^>]*>)/, '$1<w:view w:val="print"/><w:zoom w:val="bestFit" w:percent="100"/>');
+    zip.file('word/settings.xml', xml);
+    return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+}
+
 async function assessmentDocx(tenderId) {
     const {
         Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType,
@@ -584,7 +601,7 @@ async function assessmentDocx(tenderId) {
             children,
         }],
     });
-    const buffer = await Packer.toBuffer(doc);
+    const buffer = await openOnePageAtATime(await Packer.toBuffer(doc));
     const fileName = `Tender_Assessment_${String(a.source.reference_no || a.sheet_no).replace(/[^\w.-]+/g, '-').slice(0, 80)}.docx`;
     return { buffer, fileName };
 }
