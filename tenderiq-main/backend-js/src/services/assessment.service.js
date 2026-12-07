@@ -479,7 +479,8 @@ async function assessmentDocx(tenderId) {
     }
 
     /* ---------- title block ---------- */
-    const children = [];
+    // The letterhead (logo, company name, line) is printed once, at the top of page 1 — not on every page
+    const children = [...headerChildren];
     if (company && !img) {
         // (with a letterhead image the company is already at the top)
     }
@@ -629,15 +630,16 @@ async function assessmentDocx(tenderId) {
         `Sheet ${a.sheet_no}  ·  Prepared on ${v.prepared_on || ''}${a.status === 'final' ? '  ·  FINAL' : '  ·  Draft'}  ·  Source: ${a.source.name || ''}${a.source.reference_no ? ` (${a.source.reference_no})` : ''}. Check every value against the official tender documents before bidding.`,
         { color: LIGHTGREY, size: 16 }) }));
 
-    const shortName = String(v.name_of_work || a.source.title || '').replace(/\s+/g, ' ').slice(0, 70);
+    const fullName = String(v.name_of_work || a.source.title || '').replace(/\s+/g, ' ').trim();
+    // (cut at a whole word, with …)
+    const shortName = fullName.length > 80 ? `${fullName.slice(0, 80).replace(/\s+\S*$/, '')} …` : fullName;
     const doc = new Document({
         creator: company || 'TenderIQ', title: `Tender Assessment ${a.sheet_no}`,
         styles: { default: { document: { run: { font: FONT, size: SIZE } } } },
         sections: [{
             properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1000, right: 1000, bottom: 900, left: 1000, header: 500, footer: 500 } } },
-            headers: headerChildren.length ? { default: new Header({ children: headerChildren }) } : undefined,
             footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [
-                new TextRun({ text: `${company ? `${company}  |  ` : ''}${shortName}  |  Page `, color: LIGHTGREY, size: 16, font: FONT }),
+                new TextRun({ text: `${shortName}  |  Page `, color: LIGHTGREY, size: 16, font: FONT }),
                 new TextRun({ children: [PageNumber.CURRENT], color: LIGHTGREY, size: 16, font: FONT }),
             ] })] }) },
             children,

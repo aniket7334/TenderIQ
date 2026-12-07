@@ -1250,3 +1250,9 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
     - **The sharp copy:** made 4× larger (1024 × 304 px, 300 dpi) with high-quality smoothing, then edge-sharpened. Each edge pixel is pushed back to the logo's own flat colours — dark grey 36,34,35 and red 234,30,37, measured from the original — so the colours and shapes are unchanged and only the edges are cleaner. It is saved as the letterhead logo, "Logo + name", and printed at the same size (168 × 50 px). A copy is in `assessment-samples/MEKA_logo_sharp_1024x304.png` (not in git).
     - **Faded look in Word:** Word shows a page header lighter on screen while the body is being edited. In print and PDF the header is full colour; checked in Word's own PDF output, where the company name is sharp, dark navy text.
     - **Best result:** upload a high-resolution original of the logo (PNG at least 1000 px wide, or the designer's file) on the Assessment page, using **Change image**.
+173. **Letterhead on page 1 only:**
+    - **Word file:** the MEKA logo, the company name and the navy line are printed once, at the top of page 1, as page content. They are no longer a page header on every page, so Word does not show them faded either.
+    - **Pages 2 onwards** start straight with their part.
+    - **The footer** on every page shows only the tender's name and the page number: the company name was taken out. The name is cut at a whole word with "…" only when longer than 80 characters (before, it was cut mid-word at 70: "…Mattancherr").
+    - **PDF view:** the letterhead was already printed once, at the top.
+    - Checked in Word's own output: Cochin T10, 6 pages.
