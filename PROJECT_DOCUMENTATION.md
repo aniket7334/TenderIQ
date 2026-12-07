@@ -1110,6 +1110,11 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
     - **Table cells:** 4.5 pt top / bottom and 6 pt left / right padding, 1.1 line height (key facts, B2, site conditions).
     - **Print view:** line height 1.4–1.45, 9 px after paragraphs, cell padding 6 × 9 px, sub-headings 16 / 8 px.
     - Cochin T10 is still 6 pages; the reference file `assessment-samples/Tender_Assessment_T10-T-2122-2026-C.docx` was rebuilt with this spacing.
+166. **No page numbers or page headers from the tender's PDF in the assessment:**
+    - **Page footers** — "27 | P a g e", "Page | 32", "P a g e 32", "Page No. 5", "Page 3 of 90", "- 27 -" — are left out when the tender is read (`PAGE_FOOTER` in `scopeExtract.service.js`, part of `isNoise`). Real sentences that mention a page ("Pages 5 to 7 of the BOQ") stay.
+    - **Running page headers** — a short line (not a sentence, not a list item) printed on 3 or more pages of the same file, e.g. "DREDGING CORPORATION OF INDIA LIMITED" / "E-TENDER" — are left out too (`readTender`); the reader keeps the list in `reading.running_lines`.
+    - **Sheets saved before:** `getAssessment` takes both out of saved text as well, and joins a sentence the page break had cut in two ("… requirements as" + "desired by …").
+    - Seen on GeM/2026/B/8231229 (DCI agency services): "27 | P a g e" in Part A and "32 | P a g e" in C4 are gone; all 6 saved sheets checked — none left.
 
 
 

@@ -528,6 +528,20 @@ async function readTender(tenderId, { force = false } = {}) {
             } catch (e) { unreachable++; console.log(`[Reader] ${t.reference_no}: ${name}: ${e.message}`); }
         }
 
+        // Running page headers / footers ("DREDGING CORPORATION OF INDIA LIMITED", "E-TENDER" on every page):
+        // a short line, not a sentence, printed on 3 or more pages of the same file, is left out
+        const runningLines = new Set();
+        for (const f of files) {
+            const ls = f.text.replace(/\r/g, '').split('\n');
+            const count = new Map();
+            for (const l of ls) { const k = clean(l); if (k) count.set(k, (count.get(k) || 0) + 1); }
+            const pages = Math.max(3, Math.min(f.pages || 3, 6));
+            const running = new Set([...count].filter(([k, n]) => n >= pages && k.length <= 80 && /[A-Za-z]{3,}/.test(k) && !/[.;:,]$/.test(k)
+                && !/^(?:\(?[a-z0-9]{1,3}[.)]|[•●▪\-*–])\s/i.test(k)).map(([k]) => k));
+            running.forEach((k) => runningLines.add(k));
+            if (running.size) f.text = ls.filter((l) => !running.has(clean(l))).join('\n');
+        }
+
         // Facts: the first file (by rank) that states each one
         const facts = {};
         const factSource = {};
@@ -568,6 +582,8 @@ async function readTender(tenderId, { force = false } = {}) {
             files: files.map((f) => ({ name: f.name, url: f.url, pages: f.pages })),
             scanned, unreachable, facts, fact_source: factSource, parts,
             ...(gemOriginal ? { gem_original: gemOriginal } : {}),
+            // the page headers left out — also taken out of text saved in a sheet before (assessment.service.js)
+            ...(runningLines.size ? { running_lines: [...runningLines].slice(0, 30) } : {}),
         };
         // The scope note (status found / scanned / not_found / no_pdf) keeps working as before
         const scopeResult = { tried: candidates.map((d) => clean(d.file_name)), extracted_at: reading.read_at };

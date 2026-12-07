@@ -271,6 +271,18 @@ async function getAssessment(tenderId) {
     // anything the person typed stays as typed
     const blank = (x) => x == null || !String(x).trim();
     for (const s of SECTIONS) for (const [k] of s.fields) values[k] = k in saved && !blank(saved[k]) ? saved[k] : (auto[k] ?? '');
+    // The tender PDF's page footers ("27 | P a g e", "Page 3 of 90") are never printed — also in sheets saved earlier
+    const { PAGE_FOOTER } = require('./scopeExtract.service');
+    const running = new Set(((reading && reading.running_lines) || []).map((x) => x.replace(/\s+/g, ' ').trim()));
+    for (const k of Object.keys(values)) {
+        if (typeof values[k] === 'string' && values[k].includes('\n')) {
+            const ls = values[k].split('\n');
+            const kept = ls.filter((l) => !PAGE_FOOTER.test(l) && !running.has(l.replace(/\s+/g, ' ').trim()));
+            if (kept.length === ls.length) continue;
+            // a sentence the page break cut in two ("… requirements as" / "desired by …") is joined again
+            values[k] = kept.join('\n').replace(/\n{3,}/g, '\n\n').replace(/([a-z,])\n+(?=[a-z])/g, '$1 ');
+        }
+    }
     return {
         tender_id: tenderId,
         exists: !!row,

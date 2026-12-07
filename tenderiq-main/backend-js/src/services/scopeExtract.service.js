@@ -44,7 +44,9 @@ const HEADING = /^(?:(\d+(?:\.\d+)*)\s*[.)]?\s*)?(?:brief\s+)?scope\s+of\s+(?:th
 const LIST_START = /^(?:\(?\d+(?:\.\d+)*[.)]|\d{1,3}(?:\.\d{1,2})+(?=\s+[A-Z])|\(?[ivxlc]+\)|\(?[a-z]\)|[•●▪\-–*])\s+/i;
 
 /** Page numbers, running headers/footers and similar noise lines. */
-const isNoise = (s) => /^\d{1,4}$/.test(s) || /\bpage\s+\d+(\s+of\s+\d+)?\b/i.test(s) || /^-\s*\d+\s*-$/.test(s) || /^[-_=.·•\s]{4,}$/.test(s);
+// A PDF page footer on a line of its own: "27 | P a g e", "Page | 32", "P a g e 32", "Page No. 5", "Page 3 of 90", "- 27 -"
+const PAGE_FOOTER = /^\s*(?:\d{1,4}\s*[|\-–:]?\s*)?p\s?a\s?g\s?e(?:\s*no\.?)?\s*[|\-–:]?\s*(?:\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?)?\s*$|^\s*[-–]\s*\d{1,4}\s*[-–]\s*$/i;
+const isNoise = (s) => /^\d{1,4}$/.test(s) || /\bpage\s+\d+(\s+of\s+\d+)?\b/i.test(s) || PAGE_FOOTER.test(s) || /^-\s*\d+\s*-$/.test(s) || /^[-_=.·•\s]{4,}$/.test(s);
 
 /** Hard-wrapped PDF lines back into paragraphs; list items and headings keep their own line. */
 function reflow(lines) {
@@ -246,4 +248,4 @@ async function cachedScope(tenderId) {
     try { return t && t.scope_extract ? JSON.parse(t.scope_extract) : null; } catch { return null; }
 }
 
-module.exports = { extractScope, cachedScope, findScopeSection, findSection, reflow, isNoise, download, readPdf, rank, isPdf, SKIP, ensureColumn, save };
+module.exports = { PAGE_FOOTER, extractScope, cachedScope, findScopeSection, findSection, reflow, isNoise, download, readPdf, rank, isPdf, SKIP, ensureColumn, save };
