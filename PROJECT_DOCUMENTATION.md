@@ -1271,3 +1271,21 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
         - Mumbai Port EM-02/2026 (never read): page shows "Reading…", fields filled after 2.1 s with **one** read request;
         - opening Deendayal HD-27/26's tender page read it in the background (its PDFs are scanned images: reported as such).
     - The letterhead card now says "top of page 1 of the Word / PDF".
+175. **Assessment opens fast on the live server — quick read first, full read in the background, tenders read before anyone asks:**
+    - **Why it was still slow live:** the live server (Render) has a small share of a processor and reads PDFs many times slower than a desktop. Reading a tender only when someone opened its Assessment meant waiting for the whole read (every file, up to 300 pages each). The new reading route was confirmed live (it answers 401 to strangers, not 404).
+    - **Quick read first** (`readTender(id, { quick: true })`): only the **first 40 pages of the 3 most useful files**. It is saved at once with `partial: true` and the page fills from it. Checked on 7 tenders, it finds almost everything: all of it for the GeM and DCI tenders; for Cochin T10 the scope, B1–B3 and the LD clause, with the site conditions and 2 commercial clauses coming from the full read.
+    - **Full read right after, in the background** (5 files, 300 pages): it replaces the quick reading. The page asks quietly every 6 seconds (at most 5 minutes) and adds what it found — "The rest of the tender's documents was read". Meanwhile the documents line says "first pages — the rest is being read in the background"; no spinner over the sheet.
+    - **Read before anyone asks** (`warmUp`, every 10 minutes and 90 seconds after a start): **5 open tenders** with PDF files and no full reading yet, one at a time — starred first, then tenders with an assessment sheet, priority tenders, closing soonest. Locally, 3 tenders took 5.8 s.
+    - **Status:**
+        - the server says "finishing" while the full read runs, and the page gets the quick result;
+        - if a full read was already started (by read-ahead) and nothing is saved yet, the page waits for it;
+        - "partial" is tested as "the flag exists" (MySQL compares JSON true with false as equal).
+    - **Measured locally**, reading cleared each time:
+
+      | Tender | Quick answer | Full read in the background |
+      |---|---|---|
+      | Cochin T10 | 1.1 s (scope found) | 3.3 s (+ site conditions, 2 more commercial clauses) |
+      | GeM agency | 3.1 s | 5.6 s |
+      | Mumbai EM-02 | 2.3 s | 5.4 s |
+
+      The Assessment page of a cleared tender filled in 2.5 s.

@@ -102,6 +102,14 @@ function startScheduler() {
             .catch((err) => console.error('[Scheduler] Nightly deep read failed:', err.message));
     });
 
+    // Read open tenders' documents before anyone opens their Assessment (8 Dec 2026): 5 tenders every
+    // 10 minutes, one at a time — starred, assessed and priority tenders first (tenderReader.service.js)
+    const reader = require('../services/tenderReader.service');
+    cron.schedule('*/10 * * * *', () => {
+        reader.warmUp({ limit: 5 }).catch((err) => console.error('[Reader] warm-up failed:', err.message));
+    });
+    setTimeout(() => reader.warmUp({ limit: 5 }).catch(() => {}), 90 * 1000);
+
     // Personal deadline alerts: Alerts-page entry when a tender enters its window and on its last day
     const reminders = require('../services/reminder.service');
     reminders.ensureTable().catch((e) => console.error('[Reminders] setup failed:', e.message));

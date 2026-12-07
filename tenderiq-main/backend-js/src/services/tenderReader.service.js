@@ -25,7 +25,9 @@ const setProgress = (id, p) => progress.set(id, { ...(progress.get(id) || {}), s
 
 /** The reader's state for a tender: { state: 'reading' | 'failed' | 'idle', step, done, total, error } */
 function readStatus(tenderId) {
-    if (inFlight.has(tenderId)) return { state: 'reading', ...(progress.get(tenderId) || {}) };
+    if (inFlight.has(`${tenderId}#quick`)) return { state: 'reading', ...(progress.get(tenderId) || {}) };
+    // the full read in the background: the page already has the quick reading — "finishing"
+    if (inFlight.has(tenderId)) return { state: 'finishing', ...(progress.get(tenderId) || {}) };
     const p = progress.get(tenderId);
     if (p && p.state === 'failed' && Date.now() - p.at < 10 * 60 * 1000) return p;
     return { state: 'idle' };
@@ -38,11 +40,11 @@ function readStatus(tenderId) {
 const queue = [];
 let queueBusy = false;
 async function readAhead(tenderId) {
-    if (!tenderId || inFlight.has(tenderId) || queue.includes(tenderId) || queue.length > 20) return;
+    if (!tenderId || inFlight.has(tenderId) || queue.includes(tenderId) || queue.length > 40) return;
     try {
         await ensureColumn();
-        const [[t]] = await pool.query('SELECT tender_reading IS NOT NULL AS has_reading FROM tenders WHERE id = ?', [tenderId]);
-        if (!t || t.has_reading) return;
+        const [[t]] = await pool.query("SELECT tender_reading IS NOT NULL AND JSON_EXTRACT(tender_reading, '$.partial') IS NULL AS has_full FROM tenders WHERE id = ?", [tenderId]);
+        if (!t || t.has_full) return;
     } catch { return; }
     queue.push(tenderId);
     if (queueBusy) return;
@@ -53,6 +55,27 @@ async function readAhead(tenderId) {
             await readTender(id).catch((e) => console.log(`[Reader] read ahead ${id}: ${e.message}`));
         }
     } finally { queueBusy = false; }
+}
+
+/**
+ * Reading before anyone asks (every 10 minutes): open tenders with PDF files that have no full
+ * reading yet — starred first, then those with an assessment sheet, priority tenders, and the ones
+ * closing soonest. A few per run, one at a time, so the small server is never overloaded.
+ */
+async function warmUp({ limit = 3 } = {}) {
+    if (queueBusy || queue.length) return 0;
+    await ensureColumn();
+    const [rows] = await pool.query(
+        `SELECT t.id FROM tenders t
+          WHERE t.submission_end_date > NOW()
+            AND (t.tender_reading IS NULL OR JSON_EXTRACT(t.tender_reading, '$.partial') IS NOT NULL)
+            AND EXISTS (SELECT 1 FROM tender_documents d WHERE d.tender_id = t.id AND (d.file_path LIKE '%.pdf%' OR d.file_type LIKE '%pdf%' OR d.file_path LIKE '%upload_nas%'))
+          ORDER BY t.is_shortlisted DESC,
+                   EXISTS (SELECT 1 FROM tender_assessments a WHERE a.tender_id = t.id) DESC,
+                   t.is_priority DESC, t.submission_end_date ASC
+          LIMIT ?`, [limit]);
+    for (const r of rows) readAhead(r.id).catch(() => {});
+    return rows.length;
 }
 
 let ready = null;
@@ -581,21 +604,30 @@ function readingRank(d) {
     return 20;
 }
 
-async function readTender(tenderId, { force = false } = {}) {
+/**
+ * Read a tender's documents. quick: only the first 40 pages of the 3 most useful files — seconds even on
+ * the small server; saved with partial: true and followed by the full read in the background
+ * (readAhead). The full read: up to 5 files, 300 pages each.
+ */
+async function readTender(tenderId, { force = false, quick = false } = {}) {
     await ensureColumn();
     const [[t]] = await pool.query(
         `SELECT t.id, t.reference_no, t.tender_reading, t.docs_fetched_at, s.adapter_type
            FROM tenders t LEFT JOIN tender_sources s ON s.id = t.source_id WHERE t.id = ?`, [tenderId]);
     if (!t) return null;
-    if (!force && t.tender_reading) { try { return JSON.parse(t.tender_reading); } catch { /* read again */ } }
-    if (inFlight.has(tenderId)) return inFlight.get(tenderId);
+    if (!force && t.tender_reading) {
+        try { const r = JSON.parse(t.tender_reading); if (quick || !r.partial) return r; } catch { /* read again */ }
+    }
+    const key = quick ? `${tenderId}#quick` : tenderId;
+    if (inFlight.has(key)) return inFlight.get(key);
+    if (quick && inFlight.has(tenderId)) return inFlight.get(tenderId); // the full read is already on
     const job = (async () => {
         if (t.adapter_type === 'gem' && !t.docs_fetched_at) {
             await require('./tenderDocuments.service').getDocumentsBundle(tenderId).catch(() => {});
         }
         const [docs] = await pool.query('SELECT file_name, file_path, file_type FROM tender_documents WHERE tender_id = ?', [tenderId]);
         const candidates = docs.filter((d) => d.file_path && S.isPdf(d) && !S.SKIP.test(d.file_name || ''))
-            .sort((a, b) => readingRank(b) - readingRank(a)).slice(0, MAX_FILES);
+            .sort((a, b) => readingRank(b) - readingRank(a)).slice(0, quick ? 3 : MAX_FILES);
         const files = [];
         const scanned = [];
         let unreachable = 0;
@@ -615,7 +647,7 @@ async function readTender(tenderId, { force = false } = {}) {
             if (bufs[k].status === 'rejected') { unreachable++; console.log(`[Reader] ${t.reference_no}: ${name}: ${bufs[k].reason && bufs[k].reason.message}`); continue; }
             setProgress(tenderId, { step: `Reading “${name.slice(0, 50)}” (${k + 1} of ${candidates.length})`, done: k, total: candidates.length });
             try {
-                const pdf = await require('pdf-parse')(bufs[k].value, { max: MAX_PAGES });
+                const pdf = await require('pdf-parse')(bufs[k].value, { max: quick ? 40 : MAX_PAGES });
                 bufs[k] = null; // free the file as soon as it is read
                 const text = pdf.text || '';
                 if (text.replace(/\s/g, '').length < 100 * Math.max(1, Math.min(pdf.numpages || 1, 3))) { scanned.push({ name, url: d.file_path, pages: pdf.numpages }); continue; }
@@ -675,6 +707,7 @@ async function readTender(tenderId, { force = false } = {}) {
         }
         const reading = {
             read_at: new Date().toISOString(),
+            ...(quick ? { partial: true } : {}),
             files: files.map((f) => ({ name: f.name, url: f.url, pages: f.pages })),
             scanned, unreachable, facts, fact_source: factSource, parts,
             ...(gemOriginal ? { gem_original: gemOriginal } : {}),
@@ -697,8 +730,8 @@ async function readTender(tenderId, { force = false } = {}) {
     })().then((r) => { progress.delete(tenderId); return r; }, (e) => {
         progress.set(tenderId, { state: 'failed', error: e.message, at: Date.now() });
         throw e;
-    }).finally(() => inFlight.delete(tenderId));
-    inFlight.set(tenderId, job);
+    }).finally(() => inFlight.delete(key));
+    inFlight.set(key, job);
     return job;
 }
 
@@ -708,4 +741,4 @@ async function cachedReading(tenderId) {
     try { return t && t.tender_reading ? JSON.parse(t.tender_reading) : null; } catch { return null; }
 }
 
-module.exports = { readTender, readStatus, readAhead, cachedReading, readFact, FACTS, shape, sectionsFrom, sortQualification, sentencesOf, ensureColumn };
+module.exports = { readTender, readStatus, readAhead, warmUp, cachedReading, readFact, FACTS, shape, sectionsFrom, sortQualification, sentencesOf, ensureColumn };

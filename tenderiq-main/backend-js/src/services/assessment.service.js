@@ -757,7 +757,10 @@ async function refreshScope(tenderId, { force = false } = {}) {
 async function startReading(tenderId, { force = false, waitMs = 8000 } = {}) {
     await loadTender(tenderId); // 404 if missing
     const R = require('./tenderReader.service');
-    const job = R.readTender(tenderId, { force });
+    // A quick read first (the first pages of the most useful files — seconds), then the full read in
+    // the background; the page shows the quick result and takes the full one when it is there
+    const job = R.readTender(tenderId, { force, quick: true });
+    job.then(() => R.readAhead(tenderId), () => {}).catch(() => {});
     job.catch(() => {}); // the failure is kept in readStatus()
     const finished = await Promise.race([job.then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), waitMs))]);
     if (!finished) return { done: false, status: R.readStatus(tenderId) };
@@ -768,8 +771,11 @@ async function startReading(tenderId, { force = false, waitMs = 8000 } = {}) {
 
 /** Where the background read of a tender is: still reading, failed, or done (the sheet). */
 async function readingStatus(tenderId) {
-    const st = require('./tenderReader.service').readStatus(tenderId);
+    const R = require('./tenderReader.service');
+    const st = R.readStatus(tenderId);
     if (st.state === 'reading' || st.state === 'failed') return { done: false, status: st };
+    // the full read is on but nothing has been saved yet (it was started before the page asked): wait for it
+    if (st.state === 'finishing' && !(await R.cachedReading(tenderId))) return { done: false, status: { ...st, state: 'reading' } };
     return { done: true, sheet: await getAssessment(tenderId) };
 }
 

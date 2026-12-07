@@ -86,32 +86,63 @@ export default function TenderAssessmentPage() {
         await new Promise((ok) => setTimeout(ok, 3000));
         res = await api.get(`/tenders/${id}/assessment/scope`, { timeout: 30000 });
       }
-      const r = res.data;
-      const newAutos = {};
-      for (const s of r.sections) for (const f of s.fields) newAutos[f.key] = f.auto;
-      setScope({ source: r.scope_source, autos: newAutos, reading: false, files: r.reading, progress: null });
-      let filled = 0;
-      setValues((prev) => {
-        const next = { ...prev };
-        for (const [k, nv] of Object.entries(newAutos)) {
-          if (nv == null) continue;
-          const cur = String(prev[k] ?? '');
-          const oldAuto = String(autoOf[k] ?? '');
-          if (cur.trim() && cur !== oldAuto) continue; // typed by someone: keep it (↺ offers the tender's text)
-          if (cur === nv) continue;
-          next[k] = nv;
-          filled++;
-        }
-        if (filled && data?.exists) setDirty(true);
-        return filled ? next : prev;
-      });
-      const nFiles = r.reading?.files?.length || 0;
+      applyReading(res.data);
+      const nFiles = res.data.reading?.files?.length || 0;
       if (force) toast.success(nFiles ? `Read again: ${nFiles} tender file${nFiles === 1 ? '' : 's'}` : 'No readable tender files', { id: 'scope' });
     } catch (e) {
       setScope((p) => ({ ...p, reading: false, progress: null, failed: true, source: p.source ?? { status: 'unreachable' } }));
       toast.error(e?.response?.data?.detail || e?.message || 'Could not read the tender documents', { id: 'scope' });
     }
-  }, [id, autoOf, data?.exists]);
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // What the server read (quick or full): fields still holding the automatic text (or empty) take the
+  // new text; anything typed stays. lastAutos = the automatic values the page knows of so far.
+  const lastAutos = React.useRef(null);
+  if (data && !lastAutos.current) lastAutos.current = Object.fromEntries((data.sections || []).flatMap((s) => s.fields.map((f) => [f.key, f.auto])));
+  function applyReading(r) {
+    const newAutos = {};
+    for (const s of r.sections) for (const f of s.fields) newAutos[f.key] = f.auto;
+    const oldAutos = lastAutos.current || {};
+    lastAutos.current = newAutos;
+    setScope((p) => ({ ...p, source: r.scope_source, autos: newAutos, reading: false, files: r.reading, progress: null }));
+    setValues((prev) => {
+      const next = { ...prev };
+      let filled = 0;
+      for (const [k, nv] of Object.entries(newAutos)) {
+        if (nv == null) continue;
+        const cur = String(prev[k] ?? '');
+        if (cur.trim() && cur !== String(oldAutos[k] ?? '')) continue; // typed by someone: keep it (↺ offers the tender's text)
+        if (cur === nv) continue;
+        next[k] = nv;
+        filled++;
+      }
+      if (filled && data?.exists) setDirty(true);
+      return filled ? next : prev;
+    });
+  }
+
+  // After the quick read (reading.partial), the full read runs on the server: ask quietly every
+  // 6 seconds (at most 5 minutes) and add what it found — no spinner, the page stays usable.
+  const partial = !!(scope.files && scope.files.partial);
+  useEffect(() => {
+    if (!partial) return undefined;
+    let stop = false;
+    const until = Date.now() + 5 * 60 * 1000;
+    (async () => {
+      while (!stop && Date.now() < until) {
+        await new Promise((ok) => setTimeout(ok, 6000));
+        if (stop) return;
+        try {
+          const res = await api.get(`/tenders/${id}/assessment/scope`, { timeout: 30000 });
+          if (res.status === 200 && !res.data.reading?.partial) {
+            if (!stop) { applyReading(res.data); toast.success('The rest of the tender’s documents was read', { id: 'scope-full' }); }
+            return;
+          }
+        } catch { return; }
+      }
+    })();
+    return () => { stop = true; };
+  }, [partial, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // First visit: read the PDFs once (cached on the server afterwards). Only once per visit — a
   // failed read is not started again by itself (that was the endless "loading" on the live site);
@@ -210,7 +241,8 @@ export default function TenderAssessmentPage() {
                   {f.name}{f.pages ? ` · ${f.pages} p` : ''}
                 </a>
               ))}
-              {canEdit && <button type="button" onClick={() => readScope(true)} className="ml-1 inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700"><RefreshCw className="h-3 w-3" /> Read again</button>}
+              {scope.files.partial && <span className="inline-flex items-center gap-1 text-brand-600"><Loader2 className="h-3 w-3 animate-spin" /> first pages — the rest is being read in the background</span>}
+              {canEdit && !scope.files.partial && <button type="button" onClick={() => readScope(true)} className="ml-1 inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700"><RefreshCw className="h-3 w-3" /> Read again</button>}
             </p>
           ) : null}
         </div>
