@@ -1101,6 +1101,15 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
     - **Part C** on a new page: C1–C6 (only those the tender has), C6 worked out from the tender's own figures; footer line with sheet no., date, status and source.
     - No Part D. Default layout "Like the note — full".
     - Checked: the app rebuilds this file identically, and the page's **Download as Word** gives the same file (same size, same document). Later changes to the structure start from this layout.
+165. **Assessment Word / PDF: more open spacing** (same layout, only the gaps), measured from the company's note:
+    - **Text paragraphs:** 1.17 line height, 6.5 pt after (was single, 4 pt).
+    - **Points:** 1.1 line height, 3.5 pt after (was 2 pt).
+    - **Sub-headings (A1, B2, C1 …):** 12 pt above, 6 pt below (was 9–10 / 3 pt).
+    - **Part headings:** 8 pt below.
+    - **Source lines:** 5 pt after.
+    - **Table cells:** 4.5 pt top / bottom and 6 pt left / right padding, 1.1 line height (key facts, B2, site conditions).
+    - **Print view:** line height 1.4–1.45, 9 px after paragraphs, cell padding 6 × 9 px, sub-headings 16 / 8 px.
+    - Cochin T10 is still 6 pages; the reference file `assessment-samples/Tender_Assessment_T10-T-2122-2026-C.docx` was rebuilt with this spacing.
 
 
 

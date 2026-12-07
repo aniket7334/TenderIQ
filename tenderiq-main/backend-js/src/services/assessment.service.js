@@ -378,8 +378,8 @@ async function assessmentDocx(tenderId) {
     const company = lh.company || v.company || '';
 
     const runs = (text, o = {}) => String(text).split('\n').map((ln, i) => new TextRun({ text: ln, break: i ? 1 : 0, font: FONT, size: SIZE, ...o }));
-    const para = (text, o = {}, p = {}) => new Paragraph({ spacing: { after: 60 }, ...p, children: runs(text, o) });
-    const cell = (children, o = {}) => new TableCell({ borders: allBorders, margins: { top: 60, bottom: 60, left: 100, right: 100 }, verticalAlign: VerticalAlign.CENTER, ...o, children });
+    const para = (text, o = {}, p = {}) => new Paragraph({ spacing: { after: 100, line: 264 }, ...p, children: runs(text, o) });
+    const cell = (children, o = {}) => new TableCell({ borders: allBorders, margins: { top: 90, bottom: 90, left: 120, right: 120 }, verticalAlign: VerticalAlign.CENTER, ...o, children });
 
     /* ---------- letterhead (page header) ---------- */
     const headerChildren = [];
@@ -423,8 +423,8 @@ async function assessmentDocx(tenderId) {
 
     /* ---------- key facts ---------- */
     const factRow = (label, value) => new TableRow({ cantSplit: true, children: [
-        cell([new Paragraph({ children: runs(label, { bold: true }) })], { width: { size: 27, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
-        cell([new Paragraph({ children: empty(value) ? runs('To be filled', { italics: true, color: FILL_TX }) : runs(value) })],
+        cell([new Paragraph({ spacing: { line: 264 }, children: runs(label, { bold: true }) })], { width: { size: 27, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
+        cell([new Paragraph({ spacing: { line: 264 }, children: empty(value) ? runs('To be filled', { italics: true, color: FILL_TX }) : runs(value) })],
             { width: { size: 73, type: WidthType.PERCENTAGE }, ...(empty(value) ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: FILL_BG } } : {}) }),
     ] });
     const factsSection = a.sections.find((s) => s.key === 'facts');
@@ -450,22 +450,22 @@ async function assessmentDocx(tenderId) {
                 out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: rows.map((r, ri) => new TableRow({ tableHeader: ri === 0, cantSplit: true, children:
                     Array.from({ length: cols }, (_, ci) => cell([new Paragraph({ children: runs(r[ci] || '', ri === 0 ? { bold: true } : {}) })],
                         ri === 0 ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: HEAD } } : {})) })) }));
-                out.push(new Paragraph({ spacing: { after: 60 }, children: [] }));
+                out.push(new Paragraph({ spacing: { after: 120 }, children: [] }));
             } else if (SUB.test(ln) && ln.trim().length <= 110) {
-                out.push(new Paragraph({ spacing: { before: 180, after: 60 }, keepNext: true, children: runs(ln.trim(), { bold: true, color: NAVY, size: 23 }) }));
+                out.push(new Paragraph({ spacing: { before: 240, after: 120 }, keepNext: true, children: runs(ln.trim(), { bold: true, color: NAVY, size: 23 }) }));
             } else if (BULLET.test(ln)) {
-                out.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 40 }, children: runs(ln.replace(BULLET, '')) }));
+                out.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 70, line: 264 }, children: runs(ln.replace(BULLET, '')) }));
             } else if (NOTE.test(ln)) {
                 out.push(new Paragraph({ spacing: { before: 80, after: 80 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: NOTE_BG },
                     border: { left: { style: BorderStyle.SINGLE, size: 18, color: NOTE_TX, space: 6 } }, children: runs(ln.replace(/^\s*!\s/, ''), { color: NOTE_TX }) }));
             } else {
-                out.push(new Paragraph({ spacing: { after: 80 }, alignment: AlignmentType.JUSTIFIED, children: runs(ln.trim()) }));
+                out.push(new Paragraph({ spacing: { after: 130, line: 280 }, alignment: AlignmentType.JUSTIFIED, children: runs(ln.trim()) }));
             }
         }
         return out;
     }
     const isNote = ['note', 'note_short'].includes(v.scope_layout);
-    const partHeading = (t) => new Paragraph({ pageBreakBefore: true, spacing: { before: 0, after: 100 }, keepNext: true, // each Part on a new page, like the note
+    const partHeading = (t) => new Paragraph({ pageBreakBefore: true, spacing: { before: 0, after: 160 }, keepNext: true, // each Part on a new page, like the note
         border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: NAVY, space: 2 } },
         children: [new TextRun({ text: t, bold: true, color: NAVY, font: FONT, size: 28 })] });
 
@@ -475,16 +475,16 @@ async function assessmentDocx(tenderId) {
         if (!blocks) return textBlock(value);
         const out = [];
         for (const b of blocks) {
-            if (b.h) out.push(new Paragraph({ spacing: { before: 180, after: 60 }, keepNext: true, children: runs(b.h, { bold: true, color: NAVY, size: 23 }) }));
-            else if (b.p) out.push(new Paragraph({ spacing: { after: 80 }, alignment: AlignmentType.JUSTIFIED, children: runs(b.p) }));
-            else if (b.b) out.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 40 }, children: runs(b.b) }));
-            else if (b.more) out.push(new Paragraph({ spacing: { after: 80 }, children: runs(b.more, { italics: true, color: LIGHTGREY, size: 19 }) }));
+            if (b.h) out.push(new Paragraph({ spacing: { before: 240, after: 120 }, keepNext: true, children: runs(b.h, { bold: true, color: NAVY, size: 23 }) }));
+            else if (b.p) out.push(new Paragraph({ spacing: { after: 130, line: 280 }, alignment: AlignmentType.JUSTIFIED, children: runs(b.p) }));
+            else if (b.b) out.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 70, line: 264 }, children: runs(b.b) }));
+            else if (b.more) out.push(new Paragraph({ spacing: { before: 40, after: 120 }, children: runs(b.more, { italics: true, color: LIGHTGREY, size: 19 }) }));
             else if (b.table) {
                 out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: b.table.map(([k, d]) => new TableRow({ cantSplit: true, children: [
                     cell([new Paragraph({ children: runs(k, { bold: true }) })], { width: { size: 30, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
                     cell([new Paragraph({ children: runs(d || '—') })], { width: { size: 70, type: WidthType.PERCENTAGE } }),
                 ] })) }));
-                out.push(new Paragraph({ spacing: { after: 60 }, children: [] }));
+                out.push(new Paragraph({ spacing: { after: 120 }, children: [] }));
             }
         }
         return out;
@@ -495,12 +495,12 @@ async function assessmentDocx(tenderId) {
         const p = require('./scopeTable').parseScope(value, { short: v.scope_layout === 'table' });
         if (!p) return textBlock(value);
         const out = [];
-        const textPara = (l) => new Paragraph({ spacing: { after: 80 }, alignment: AlignmentType.JUSTIFIED, children: runs(l) });
+        const textPara = (l) => new Paragraph({ spacing: { after: 130, line: 280 }, alignment: AlignmentType.JUSTIFIED, children: runs(l) });
         const cellLines = (ls) => (ls.length ? ls : ['—']).map((l) => (/^\s*[•●▪\-*–]\s+/.test(l)
-            ? new Paragraph({ bullet: { level: 0 }, spacing: { after: 30 }, children: runs(l.replace(/^\s*[•●▪\-*–]\s+/, '')) })
+            ? new Paragraph({ bullet: { level: 0 }, spacing: { after: 50, line: 264 }, children: runs(l.replace(/^\s*[•●▪\-*–]\s+/, '')) })
             : /^… \d+ more item/.test(l)
-                ? new Paragraph({ spacing: { after: 40 }, children: runs(l, { italics: true, color: LIGHTGREY, size: 19 }) })
-                : new Paragraph({ spacing: { after: 40 }, children: runs(l) })));
+                ? new Paragraph({ spacing: { after: 50 }, children: runs(l, { italics: true, color: LIGHTGREY, size: 19 }) })
+                : new Paragraph({ spacing: { after: 50, line: 264 }, children: runs(l) })));
         const headCell = (t, w) => cell([new Paragraph({ children: runs(t, { bold: true }) })], { width: { size: w, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: HEAD } });
         p.intro.forEach((l) => out.push(textPara(l)));
         if (p.kind === 'parts' || p.kind === 'clauses') {
@@ -523,12 +523,12 @@ async function assessmentDocx(tenderId) {
             ] }));
             p.after.forEach((l) => out.push(textPara(l)));
         }
-        out.push(new Paragraph({ spacing: { after: 60 }, children: [] }));
+        out.push(new Paragraph({ spacing: { after: 120 }, children: [] }));
         return out;
     }
 
     // A field's own sub-heading ("B2. Similar work experience"), like the note
-    const subHeading = (t) => new Paragraph({ spacing: { before: 200, after: 60 }, keepNext: true, children: runs(t, { bold: true, color: NAVY, size: 23 }) });
+    const subHeading = (t) => new Paragraph({ spacing: { before: 240, after: 120 }, keepNext: true, children: runs(t, { bold: true, color: NAVY, size: 23 }) });
     // A source line written by the reader ("Source: NIT, “2. Minimum Eligibility Criteria”.") is printed small and grey
     const sourceFirst = (value) => {
         // every "Source:" line (a field can hold two clauses, each with its own source)

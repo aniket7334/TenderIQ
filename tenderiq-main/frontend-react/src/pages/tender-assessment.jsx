@@ -597,7 +597,7 @@ export function TenderAssessmentPrint() {
       <style>{`
         @page { size: A4; margin: 16mm 17mm 15mm; }
         body { background: #fff !important; }
-        .ta-print { font-family: Calibri, Carlito, 'Segoe UI', Arial, sans-serif; color: #000; font-size: 10.5pt; max-width: 760px; margin: 0 auto; padding: 24px; }
+        .ta-print { font-family: Calibri, Carlito, 'Segoe UI', Arial, sans-serif; color: #000; font-size: 10.5pt; line-height: 1.4; max-width: 760px; margin: 0 auto; padding: 24px; }
         .ta-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         @media print { .ta-print { padding: 0; } .ta-noprint { display: none !important; } }
         .ta-print .lh { margin-bottom: 14px; }
@@ -607,23 +607,23 @@ export function TenderAssessmentPrint() {
         .ta-print .auth { text-align: center; font-weight: 700; font-size: 12pt; margin: 0; }
         .ta-print .summary { text-align: center; color: #404040; margin: 2px 0 12px; }
         .ta-print table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
-        .ta-print th, .ta-print td { border: 1px solid #000; padding: 4px 7px; vertical-align: top; text-align: left; }
+        .ta-print th, .ta-print td { border: 1px solid #000; padding: 6px 9px; vertical-align: top; text-align: left; }
         .ta-print table.facts th { width: 27%; background: #EEF1F7; font-weight: 700; }
         .ta-print th.hd { background: #C5D9F0; font-weight: 700; }
         .ta-print td.fill, .ta-print .fillbox { background: #FFF7E6; color: #B45309; font-style: italic; }
         .ta-print .fillbox { padding: 6px 8px; }
         .ta-print h2 { color: #1F3864; font-size: 14pt; font-weight: 700; border-bottom: 1.5px solid #1F3864; margin: 18px 0 6px; padding-bottom: 2px; break-after: avoid; break-before: page; }
         @media screen { .ta-print h2 { margin-top: 36px; padding-top: 18px; border-top: 2px dashed #c8d0dc; } }
-        .ta-print h3 { color: #1F3864; font-size: 11.5pt; font-weight: 700; margin: 10px 0 3px; break-after: avoid; }
-        .ta-print p { margin: 0 0 5px; text-align: justify; }
-        .ta-print ul { margin: 0 0 3px 20px; padding: 0; list-style: disc outside; }
-        .ta-print ul li { display: list-item; }
+        .ta-print h3 { color: #1F3864; font-size: 11.5pt; font-weight: 700; margin: 16px 0 8px; break-after: avoid; }
+        .ta-print p { margin: 0 0 9px; line-height: 1.45; text-align: justify; }
+        .ta-print ul { margin: 0 0 5px 22px; padding: 0; list-style: disc outside; }
+        .ta-print ul li { display: list-item; line-height: 1.35; }
         .ta-print .src { color: #404040; font-style: italic; font-size: 9.5pt; }
         .ta-print .note { background: #FDECEA; color: #8B1A10; border-left: 4px solid #8B1A10; padding: 5px 8px; margin: 5px 0; }
         .ta-print table.scope td.lbl { background: #EEF1F7; font-weight: 700; }
         .ta-print table.scope td.num { background: #EEF1F7; font-weight: 700; text-align: center; width: 7%; }
-        .ta-print table.scope td ul { margin: 2px 0 2px 16px; }
-        .ta-print table.scope td p { margin: 0 0 3px; text-align: left; }
+        .ta-print table.scope td ul { margin: 3px 0 4px 18px; }
+        .ta-print table.scope td p { margin: 0 0 5px; text-align: left; }
         .ta-print table.scope td p.more { color: #808080; font-style: italic; font-size: 9.5pt; }
         .ta-print .foot { margin-top: 16px; font-size: 8pt; color: #808080; }
       `}</style>
