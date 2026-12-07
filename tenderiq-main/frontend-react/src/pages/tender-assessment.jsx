@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardCheck, ExternalLink, FileDown, FileSearch, FileText, Loader2, Printer, RefreshCw, RotateCcw, Save, Sparkles } from 'lucide-react';
 import api from '@/lib/api';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
+import LetterheadCard, { LetterheadPreview, useLetterhead } from '@/components/letterhead-card';
 
 /*
  * Tender Assessment Sheet (4 Dec 2026): /tenders/:id/assessment
@@ -60,49 +61,56 @@ export default function TenderAssessmentPage() {
   // Section D: the scope of work read word for word from the tender's own PDF (5 Dec 2026).
   // Read once in the background when the sheet opens; it fills the field only when that still holds
   // the automatic text (never over something typed).
-  const [scope, setScope] = useState({ source: undefined, auto: undefined, reading: false });
-  useEffect(() => { if (data) setScope((p) => ({ ...p, source: data.scope_source })); }, [data]);
+  // 7 Dec 2026: the whole tender is read (tenderReader.service.js) — key facts and Parts A / B / C —
+  // and every field still holding its automatic value (or empty) takes what the documents state.
+  const [scope, setScope] = useState({ source: undefined, autos: undefined, reading: false, files: undefined });
+  useEffect(() => { if (data) setScope((p) => ({ ...p, source: data.scope_source, files: data.reading })); }, [data]);
 
   const autoOf = useMemo(() => {
     const m = {};
     for (const s of data?.sections || []) for (const f of s.fields) m[f.key] = f.auto;
-    if (scope.auto !== undefined) m.scope = scope.auto;
+    if (scope.autos) Object.assign(m, scope.autos);
     return m;
-  }, [data, scope.auto]);
+  }, [data, scope.autos]);
 
   const readScope = useCallback(async (force) => {
     setScope((p) => ({ ...p, reading: true }));
     try {
-      const { data: r } = await api.post(`/tenders/${id}/assessment/scope`, { force }, { timeout: 180000 });
-      const newAuto = r.sections.find((x) => x.key === 'scope')?.fields[0]?.auto ?? null;
-      setScope({ source: r.scope_source, auto: newAuto, reading: false });
-      if (r.scope_source?.status === 'found') {
-        setValues((prev) => {
-          const cur = String(prev.scope || '');
-          const oldAuto = String(autoOf.scope || '');
-          if (cur.trim() && cur !== oldAuto) return prev; // typed by someone: keep it (↺ offers the PDF text)
-          if (cur === newAuto) return prev;
-          if (data?.exists) setDirty(true);
-          return { ...prev, scope: newAuto };
-        });
-        if (force) toast.success('Scope of work read again from the tender PDF', { id: 'scope' });
-      } else if (force) {
-        toast('No readable scope section in the tender PDFs', { icon: 'ℹ️', id: 'scope' });
-      }
+      const { data: r } = await api.post(`/tenders/${id}/assessment/scope`, { force }, { timeout: 240000 });
+      const newAutos = {};
+      for (const s of r.sections) for (const f of s.fields) newAutos[f.key] = f.auto;
+      setScope({ source: r.scope_source, autos: newAutos, reading: false, files: r.reading });
+      let filled = 0;
+      setValues((prev) => {
+        const next = { ...prev };
+        for (const [k, nv] of Object.entries(newAutos)) {
+          if (nv == null) continue;
+          const cur = String(prev[k] ?? '');
+          const oldAuto = String(autoOf[k] ?? '');
+          if (cur.trim() && cur !== oldAuto) continue; // typed by someone: keep it (↺ offers the tender's text)
+          if (cur === nv) continue;
+          next[k] = nv;
+          filled++;
+        }
+        if (filled && data?.exists) setDirty(true);
+        return filled ? next : prev;
+      });
+      const nFiles = r.reading?.files?.length || 0;
+      if (force) toast.success(nFiles ? `Read again: ${nFiles} tender file${nFiles === 1 ? '' : 's'}` : 'No readable tender files', { id: 'scope' });
     } catch (e) {
       setScope((p) => ({ ...p, reading: false, source: p.source ?? { status: 'unreachable' } }));
       if (force) toast.error(e?.response?.data?.detail || 'Could not read the tender documents', { id: 'scope' });
     }
-  }, [id, autoOf.scope, data?.exists]);
+  }, [id, autoOf, data?.exists]);
 
   // First visit: read the PDFs (cached on the server afterwards)
   useEffect(() => {
-    if (data && data.scope_source === null && scope.source === null && !scope.reading) readScope(false);
+    if (data && data.reading === null && scope.files === null && !scope.reading) readScope(false);
   }, [data, scope.source, scope.reading, readScope]);
 
   const counts = useMemo(() => {
     let filled = 0, total = 0;
-    for (const s of data?.sections || []) for (const f of s.fields) { total += 1; if (String(values[f.key] || '').trim()) filled += 1; }
+    for (const s of data?.sections || []) for (const f of s.fields) { if (f.optional) continue; total += 1; if (String(values[f.key] || '').trim()) filled += 1; }
     return { filled, total };
   }, [data, values]);
 
@@ -171,6 +179,22 @@ export default function TenderAssessmentPage() {
             <span className="font-semibold text-gray-700">{counts.filled} of {counts.total}</span> fields filled ·
             <span className="ml-1 inline-flex items-center gap-1"><Sparkles className="h-3 w-3 text-brand-500" /> Auto = filled from the tender</span>
           </p>
+          {/* which of the tender's documents were read */}
+          {scope.reading ? (
+            <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-md bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading the tender’s documents — key facts, scope, qualification and payment terms…
+            </p>
+          ) : scope.files?.files?.length ? (
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-gray-500">
+              <FileSearch className="h-3.5 w-3.5 text-emerald-600" /> Read from the tender’s documents:
+              {scope.files.files.map((f) => (
+                <a key={f.url} href={f.url} target="_blank" rel="noopener noreferrer" className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800 hover:underline">
+                  {f.name}{f.pages ? ` · ${f.pages} p` : ''}
+                </a>
+              ))}
+              {canEdit && <button type="button" onClick={() => readScope(true)} className="ml-1 inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700"><RefreshCw className="h-3 w-3" /> Read again</button>}
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-2 sm:justify-end">
           <button type="button" onClick={() => downloadWord(id)} disabled={dirty} title={dirty ? 'Save first, then download' : 'Download as Word (.docx)'}
@@ -184,21 +208,8 @@ export default function TenderAssessmentPage() {
         </div>
       </div>
 
-      {/* company name (top of the Word / PDF) */}
-      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-gray-600">Company name (top of the Word / PDF)</span>
-            <input disabled={!canEdit} value={values.company || ''} onChange={(e) => set('company', e.target.value)} placeholder="Your company name"
-              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-gray-50" />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-gray-600">Prepared on</span>
-            <input disabled={!canEdit} value={values.prepared_on || ''} onChange={(e) => set('prepared_on', e.target.value)}
-              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-gray-50" />
-          </label>
-        </div>
-      </div>
+      {/* company letterhead (logo / letterhead image + name) — top of every Word / PDF page */}
+      <LetterheadCard canEdit={canEdit} preparedOn={values.prepared_on} onPreparedOn={(x) => set('prepared_on', x)} />
 
       {data.sections.map((s) => (
         <section key={s.key} className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -207,6 +218,7 @@ export default function TenderAssessmentPage() {
             {s.fields.map((f) => {
               const v = values[f.key] ?? '';
               const empty = !String(v).trim();
+              const amber = empty && !f.optional;
               const auto = autoOf[f.key];
               const isAuto = !empty && auto != null && v === auto;
               const changed = auto != null && v !== auto;
@@ -225,14 +237,40 @@ export default function TenderAssessmentPage() {
                     </span>
                   </div>
                   {f.kind === 'short' ? (
-                    <input disabled={!canEdit} value={v} onChange={(e) => set(f.key, e.target.value)} placeholder="To be filled"
+                    <input disabled={!canEdit} value={v} onChange={(e) => set(f.key, e.target.value)} placeholder={f.optional ? 'Optional — left out of the Word / PDF when empty' : 'To be filled'}
                       className={clsx('w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:text-gray-700',
-                        empty ? 'border-amber-200 bg-amber-50/70 placeholder:italic placeholder:text-amber-600' : 'border-gray-200 bg-white focus:border-brand-400')} />
+                        amber ? 'border-amber-200 bg-amber-50/70 placeholder:italic placeholder:text-amber-600' : 'border-gray-200 bg-white placeholder:text-gray-400 focus:border-brand-400')} />
                   ) : (
-                    <textarea disabled={!canEdit} value={v} onChange={(e) => set(f.key, e.target.value)} rows={f.key === 'scope' ? 14 : big ? 8 : 2}
-                      placeholder={big ? (f.key === 'scope' ? 'To be filled — detailed scope (manpower, shifts, equipment, site) from the buyer’s scope of work' : 'To be filled — turnover, years and value of similar work, other conditions from the tender') : 'To be filled'}
+                    <textarea disabled={!canEdit} value={v} onChange={(e) => set(f.key, e.target.value)} rows={f.key === 'scope' ? 14 : big ? 9 : 2}
+                      placeholder={big ? ({
+                        scope: 'To be filled — detailed scope (work, site, equipment, disposal, monitoring) from the tender’s scope of work',
+                        qualification: 'To be filled — similar work, turnover, consortium, equipment / specification, other conditions',
+                        commercial: 'Optional — payment terms, incentive / disincentive, compensation, price variation',
+                      }[f.key] || 'To be filled') : (f.optional ? 'Optional' : 'To be filled')}
                       className={clsx('w-full rounded-lg border px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:text-gray-700',
-                        empty ? 'border-amber-200 bg-amber-50/70 placeholder:italic placeholder:text-amber-600' : 'border-gray-200 bg-white focus:border-brand-400')} />
+                        amber ? 'border-amber-200 bg-amber-50/70 placeholder:italic placeholder:text-amber-600' : 'border-gray-200 bg-white placeholder:text-gray-400 focus:border-brand-400')} />
+                  )}
+                  {big && canEdit && (
+                    <p className="text-[11px] text-gray-400">
+                      Formatting for the Word / PDF: <code className="rounded bg-gray-100 px-1">A1. Title</code> sub-heading ·
+                      <code className="mx-1 rounded bg-gray-100 px-1">• item</code> bullet ·
+                      <code className="mx-1 rounded bg-gray-100 px-1">Area | Reach | Target</code> table (first row = header) ·
+                      <code className="ml-1 rounded bg-gray-100 px-1">NOTE …</code> highlighted note
+                    </p>
+                  )}
+                  {f.key === 'scope' && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-semibold text-gray-600">In the Word / PDF:</span>
+                      <div className="flex rounded-lg bg-gray-100 p-0.5 font-medium">
+                        {[['short', 'Short table (like the note)'], ['full', 'Full text table']].map(([k, label]) => (
+                          <button key={k} type="button" disabled={!canEdit} onClick={() => set('scope_layout', k)}
+                            className={clsx('rounded-md px-2.5 py-1', (values.scope_layout || 'short') === k ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700')}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="text-gray-400">{(values.scope_layout || 'short') === 'short' ? 'first sentence of each item, up to 3 points per row — the full text stays here' : 'every word of the box goes into the table'}</span>
+                    </div>
                   )}
                   {f.key === 'scope' && <ScopeSourceNote scope={scope} canEdit={canEdit} onRead={() => readScope(true)}
                     differs={scope.source?.status === 'found' && auto != null && v !== auto} onUse={() => set('scope', auto)} />}
@@ -323,72 +361,259 @@ function ScopeSourceNote({ scope, canEdit, onRead, differs, onUse }) {
 /*  Print view → PDF (/tenders/:id/assessment/print, no app frame)     */
 /* ------------------------------------------------------------------ */
 
+/* Part A as a table, like the company's note — same rules as backend-js/src/services/scopeTable.js:
+   sub-parts ("A1. …") → Ref. | Item | Details; clause rows → Ref. | Clause | Details; one list →
+   Sl. | Scope item (opening text above). short (default): the tender's first sentence per row and at
+   most 3 bullets, then "… N more items in the tender's file". */
+const SCOPE_SUB = /^\s*([A-Z]\d{1,2})\.\s+(.+)$/;
+const SCOPE_BULLET = /^\s*[•●▪\-*–]\s+/;
+const SCOPE_ABBR = /(?:^|\s|\()(?:rs|no|nos|viz|etc|e\.g|i\.e|sq|mm|hrs?|dt|ltd|pvt|co|st|govt|dept|approx|min|max|ref|cl|para|incl|m\/s)$/i;
+function firstSentence(t, n = 160) {
+  const s = String(t).trim();
+  const re = /(?<=[a-z0-9)\]%"”])[.;](?=\s|$)/gi;
+  let m;
+  let end = -1;
+  while ((m = re.exec(s))) { if (!SCOPE_ABBR.test(s.slice(Math.max(0, m.index - 6), m.index))) { end = m.index; break; } }
+  let out = end > 0 ? s.slice(0, end + 1) : s;
+  if (out.length > n) out = `${out.slice(0, n).replace(/\s+\S*$/, '').replace(/[,;:(\s]+$/, '')} …`;
+  return out;
+}
+function shortenLines(lines, maxBullets = 3) {
+  const text = lines.filter((l) => !SCOPE_BULLET.test(l));
+  const bullets = lines.filter((l) => SCOPE_BULLET.test(l));
+  const out = [];
+  if (text.length) out.push(firstSentence(text[0]));
+  bullets.slice(0, maxBullets).forEach((b) => out.push(`• ${firstSentence(b.replace(SCOPE_BULLET, ''), 110)}`));
+  if (bullets.length > maxBullets) out.push(`… ${bullets.length - maxBullets} more item${bullets.length - maxBullets === 1 ? '' : 's'} in the tender's file`);
+  return out;
+}
+function parseScope(text, { short = false } = {}) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length || lines.some((l) => l.includes(' | '))) return null;
+  const intro = [];
+  const rows = [];
+  for (const l of lines) {
+    const m = l.match(SCOPE_SUB);
+    if (m && l.length <= 110) { rows.push({ ref: m[1], title: m[2].replace(/[:\s]+$/, ''), lines: [] }); continue; }
+    if (rows.length) rows[rows.length - 1].lines.push(l); else intro.push(l);
+  }
+  const introOut = short ? intro.filter((l) => !SCOPE_BULLET.test(l)).slice(0, 1).map((l) => firstSentence(l, 220)) : intro;
+  if (rows.length && rows.every((r) => /^clause\s+[\d.]+$/i.test(r.title))) {
+    return { kind: 'clauses', intro: introOut, rows: rows.map((r) => ({ ...r, title: r.title.replace(/^clause\s+/i, ''), lines: short ? shortenLines(r.lines) : r.lines })) };
+  }
+  if (rows.length) return { kind: 'parts', intro: introOut, rows: rows.map((r) => ({ ...r, lines: short ? shortenLines(r.lines) : r.lines })) };
+  const first = intro.findIndex((l) => SCOPE_BULLET.test(l));
+  if (first < 0) return null;
+  const items = [];
+  const after = [];
+  for (const l of intro.slice(first)) {
+    if (SCOPE_BULLET.test(l)) items.push(l.replace(SCOPE_BULLET, ''));
+    else if (!after.length && items.length && !/^[A-Z][^.]{0,40}:$/.test(l)) items[items.length - 1] += ` ${l}`;
+    else after.push(l);
+  }
+  if (items.length < 2) return null;
+  const before = intro.slice(0, first);
+  return {
+    kind: 'list',
+    intro: short ? before.slice(0, 1).map((l) => firstSentence(l, 220)) : before,
+    items: short ? items.map((it) => firstSentence(it, 150)) : items,
+    after: short ? [] : after,
+  };
+}
+
+// Part C in the short layout: the first sentence and up to 4 points per clause (same as scopeTable.js shortenText)
+function shortenText(value, maxPoints = 4) {
+  const ls = String(value || '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const out = [];
+  let points = 0; let skipped = 0; let firstText = true;
+  for (const l of ls) {
+    if (/^Source:\s/.test(l)) { out.push(l); firstText = true; continue; }
+    if (SCOPE_BULLET.test(l)) {
+      if (points < maxPoints) { out.push(`• ${firstSentence(l.replace(SCOPE_BULLET, ''), 160)}`); points++; } else skipped++;
+      continue;
+    }
+    if (firstText) { out.push(firstSentence(l, 260)); firstText = false; } else skipped++;
+  }
+  if (skipped) out.push('… more in the tender\'s file');
+  return out.join('\n');
+}
+
+function ScopeTable({ text, Fallback, short }) {
+  const p = parseScope(text, { short });
+  if (!p) return <Fallback text={text} />;
+  const cellLines = (ls) => (ls.length ? ls : ['—']).map((l, i) => (SCOPE_BULLET.test(l)
+    ? <ul key={i}><li>{l.replace(SCOPE_BULLET, '')}</li></ul>
+    : /^… \d+ more item/.test(l) ? <p key={i} className="more">{l}</p> : <p key={i}>{l}</p>));
+  return (
+    <>
+      {p.intro.map((l, i) => <p key={`i${i}`}>{l}</p>)}
+      {p.kind === 'parts' || p.kind === 'clauses' ? (
+        <table className="scope"><tbody>
+          <tr><th className="hd" style={{ width: '7%' }}>Ref.</th><th className="hd" style={{ width: p.kind === 'clauses' ? '10%' : '28%' }}>{p.kind === 'clauses' ? 'Clause' : 'Item'}</th><th className="hd">Details</th></tr>
+          {p.rows.map((r) => <tr key={r.ref}><td className="lbl">{r.ref}</td><td className="lbl">{r.title}</td><td>{cellLines(r.lines)}</td></tr>)}
+        </tbody></table>
+      ) : (
+        <table className="scope"><tbody>
+          <tr><th className="hd" style={{ width: '7%' }}>Sl.</th><th className="hd">Scope item</th></tr>
+          {p.items.map((it, i) => <tr key={i}><td className="num">{i + 1}</td><td>{it}</td></tr>)}
+        </tbody></table>
+      )}
+      {p.kind === 'list' && p.after.map((l, i) => <p key={`a${i}`}>{l}</p>)}
+    </>
+  );
+}
+
 export function TenderAssessmentPrint() {
   const { id } = useParams();
   const { data, error } = useAssessment(id);
+  const [lh] = useLetterhead();
   useEffect(() => {
-    if (!data) return undefined;
+    if (!data || !lh) return undefined;
     document.title = `Tender_Assessment_${(data.source.reference_no || data.sheet_no).replace(/[^\w.-]+/g, '-')}`;
-    const t = setTimeout(() => window.print(), 600);
+    const t = setTimeout(() => window.print(), 800);
     return () => clearTimeout(t);
-  }, [data]);
+  }, [data, lh]);
 
   if (error) return <p style={{ padding: 24 }}>{error}</p>;
-  if (!data) return <p style={{ padding: 24, color: '#6b7686' }}>Preparing the sheet…</p>;
+  if (!data || !lh) return <p style={{ padding: 24, color: '#6b7686' }}>Preparing the sheet…</p>;
   const v = data.values;
   const blank = (x) => !String(x ?? '').trim();
   const lines = (x) => String(x).split('\n');
+  const facts = data.sections.find((s) => s.key === 'facts');
+
+  // The same simple marks as the Word file: "A1. …" sub-heading, "• …" bullet, "a | b" table, "NOTE …" note
+  const Marked = ({ text }) => {
+    if (blank(text)) return <div className="fillbox">To be filled</div>;
+    const ls = String(text).replace(/\r/g, '').split('\n');
+    const out = [];
+    for (let i = 0; i < ls.length; i++) {
+      const l = ls[i];
+      if (!l.trim()) continue;
+      if (l.includes(' | ')) {
+        const rows = [];
+        while (i < ls.length && ls[i].includes(' | ')) { rows.push(ls[i].split('|').map((c) => c.trim())); i++; }
+        i--;
+        out.push(<table key={i} className="grid"><tbody>{rows.map((r, ri) => <tr key={ri}>{r.map((c, ci) => (ri === 0 ? <th key={ci} className="hd">{c}</th> : <td key={ci}>{c}</td>))}</tr>)}</tbody></table>);
+      } else if (/^\s*([A-Z]\d{1,2}\.|\d+(?:\.\d+)+\.?)\s+\S/.test(l) && l.trim().length <= 110) out.push(<h3 key={i}>{l.trim()}</h3>);
+      else if (/^\s*[•●▪\-*–]\s+/.test(l)) out.push(<ul key={i}><li>{l.replace(/^\s*[•●▪\-*–]\s+/, '')}</li></ul>);
+      else if (/^Source:\s/.test(l.trim())) out.push(<p key={i} className="src">{l.trim()}</p>);
+      else if (/^\s*(NOTE\b|!\s)/.test(l)) out.push(<div key={i} className="note">{l.replace(/^\s*!\s/, '')}</div>);
+      else out.push(<p key={i}>{l.trim()}</p>);
+    }
+    return <>{out}</>;
+  };
+  // A first line "Source: …" written by the reader prints small and grey
+  const SourceFirst = ({ text }) => {
+    const ls = String(text ?? '').split('\n');
+    if (/^Source:\s/.test(ls[0])) return <><p className="src">{ls[0]}</p><Marked text={ls.slice(1).join('\n')} /></>;
+    return <Marked text={text} />;
+  };
 
   return (
     <div className="ta-print">
       <style>{`
-        @page { size: A4; margin: 16mm 14mm; }
+        @page { size: A4; margin: 16mm 17mm 15mm; }
         body { background: #fff !important; }
-        .ta-print { font-family: 'Work Sans', Arial, sans-serif; color: #161b23; font-size: 10.5pt; max-width: 800px; margin: 0 auto; padding: 24px; }
+        .ta-print { font-family: Calibri, Carlito, 'Segoe UI', Arial, sans-serif; color: #000; font-size: 10.5pt; max-width: 760px; margin: 0 auto; padding: 24px; }
+        .ta-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         @media print { .ta-print { padding: 0; } .ta-noprint { display: none !important; } }
-        .ta-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #168de4; padding-bottom: 8px; }
-        .ta-brand { font-size: 9pt; color: #6b7686; text-transform: uppercase; letter-spacing: .12em; font-weight: 600; }
-        .ta-print h1 { margin: 2px 0 0; font-size: 19pt; color: #0a74c9 !important; background: none !important; -webkit-text-fill-color: #0a74c9; }
-        .ta-meta { text-align: right; font-size: 8.5pt; color: #515b69; line-height: 1.5; }
-        .ta-work { margin: 12px 0 4px; font-size: 11pt; font-weight: 600; }
-        .ta-print h2 { font-size: 11pt; color: #fff; background: #0a74c9; background-image: linear-gradient(90deg,#0a74c9,#43a6ee); padding: 5px 9px; margin: 14px 0 0; border-radius: 4px 4px 0 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .ta-print table { width: 100%; border-collapse: collapse; }
-        .ta-print th, .ta-print td { border: 1px solid #cdd5df; padding: 5px 8px; vertical-align: top; text-align: left; }
-        .ta-print th { width: 34%; background: #eef7fe; font-weight: 600; color: #0b5ea3; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .ta-print td.fill, .ta-print .fillbox { background: #fff7e6; color: #b45309; font-style: italic; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .ta-box { border: 1px solid #cdd5df; border-top: 0; padding: 7px 10px; }
-        .ta-box p { margin: 3px 0; } .ta-box ul { margin: 2px 0 4px 18px; padding: 0; }
-        .fillbox { border: 1px dashed #f5c26b; padding: 6px 8px; border-radius: 4px; }
-        .ta-foot { margin-top: 14px; font-size: 8pt; color: #98a3b3; border-top: 1px solid #e1e7ee; padding-top: 6px; }
+        .ta-print .lh { margin-bottom: 14px; }
+        .ta-print .kicker { text-align: center; color: #808080; font-size: 9pt; border-bottom: 1px solid #bfbfbf; padding-bottom: 4px; }
+        .ta-print .work { text-align: center; color: #1F3864; font-size: 15pt; font-weight: 700; text-transform: uppercase; margin: 10px 0 2px; }
+        .ta-print .sub { text-align: center; font-weight: 700; font-size: 11.5pt; margin: 0; }
+        .ta-print .auth { text-align: center; font-weight: 700; font-size: 12pt; margin: 0; }
+        .ta-print .summary { text-align: center; color: #404040; margin: 2px 0 12px; }
+        .ta-print table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
+        .ta-print th, .ta-print td { border: 1px solid #000; padding: 4px 7px; vertical-align: top; text-align: left; }
+        .ta-print table.facts th { width: 27%; background: #EEF1F7; font-weight: 700; }
+        .ta-print th.hd { background: #C5D9F0; font-weight: 700; }
+        .ta-print td.fill, .ta-print .fillbox { background: #FFF7E6; color: #B45309; font-style: italic; }
+        .ta-print .fillbox { padding: 6px 8px; }
+        .ta-print h2 { color: #1F3864; font-size: 14pt; font-weight: 700; border-bottom: 1.5px solid #1F3864; margin: 18px 0 6px; padding-bottom: 2px; break-after: avoid; }
+        .ta-print h3 { color: #1F3864; font-size: 11.5pt; font-weight: 700; margin: 10px 0 3px; break-after: avoid; }
+        .ta-print p { margin: 0 0 5px; text-align: justify; }
+        .ta-print ul { margin: 0 0 3px 20px; padding: 0; list-style: disc outside; }
+        .ta-print ul li { display: list-item; }
+        .ta-print .src { color: #404040; font-style: italic; font-size: 9.5pt; }
+        .ta-print .note { background: #FDECEA; color: #8B1A10; border-left: 4px solid #8B1A10; padding: 5px 8px; margin: 5px 0; }
+        .ta-print table.scope td.lbl { background: #EEF1F7; font-weight: 700; }
+        .ta-print table.scope td.num { background: #EEF1F7; font-weight: 700; text-align: center; width: 7%; }
+        .ta-print table.scope td ul { margin: 2px 0 2px 16px; }
+        .ta-print table.scope td p { margin: 0 0 3px; text-align: left; }
+        .ta-print table.scope td p.more { color: #808080; font-style: italic; font-size: 9.5pt; }
+        .ta-print .foot { margin-top: 16px; font-size: 8pt; color: #808080; }
       `}</style>
       <div className="ta-noprint" style={{ marginBottom: 12, padding: 10, background: '#eef7fe', borderRadius: 8, fontSize: 13 }}>
         In the print window choose <b>Save as PDF</b>. <button type="button" onClick={() => window.print()} style={{ marginLeft: 8, color: '#0a74c9', fontWeight: 600 }}>Open the print window again</button>
       </div>
-      <div className="ta-head">
-        <div><div className="ta-brand">{v.company || 'Your Company Name'}</div><h1>Tender Assessment Sheet</h1></div>
-        <div className="ta-meta">Sheet no. <b>{data.sheet_no}</b>{data.status === 'final' ? ' · FINAL' : ''}<br />Prepared on {v.prepared_on}<br />Made with TenderIQ</div>
-      </div>
-      <div className="ta-work">{v.name_of_work || data.source.title}</div>
-      {data.sections.map((s) => (
-        <div key={s.key} style={{ breakInside: 'avoid' }}>
-          <h2>{s.title}</h2>
-          {s.fields.length === 1 && s.fields[0].kind === 'text' ? (
-            <div className="ta-box">
-              {blank(v[s.fields[0].key]) ? <div className="fillbox">To be filled</div> : (() => {
-                const ls = lines(v[s.fields[0].key]);
-                return ls.map((l, i) => (/^\s*[•\-*]\s+/.test(l) ? <ul key={i}><li>{l.replace(/^\s*[•\-*]\s+/, '')}</li></ul> : <p key={i}>{l}</p>));
-              })()}
+
+      {(lh.image || lh.company) && <div className="lh"><LetterheadPreview lh={lh} /></div>}
+      <div className="kicker">Tender Assessment — Scope of Work and Qualification</div>
+      <div className="work">{v.name_of_work || data.source.title}</div>
+      {!blank(v.subtitle) && <p className="sub">{v.subtitle}</p>}
+      {!blank(v.authority_short) && <p className="auth">{v.authority_short}</p>}
+      {!blank(v.summary) && <p className="summary">{v.summary}</p>}
+
+      <table className="facts"><tbody>
+        {facts.fields.filter((f) => !(f.optional && blank(v[f.key]))).map((f) => (
+          <tr key={f.key}><th>{f.label}</th>{blank(v[f.key]) ? <td className="fill">To be filled</td> : <td>{lines(v[f.key]).map((l, i) => <React.Fragment key={i}>{i ? <br /> : null}{l}</React.Fragment>)}</td>}</tr>
+        ))}
+      </tbody></table>
+
+      {data.sections.filter((s) => s.key !== 'title' && s.key !== 'facts').map((s) => {
+        const texts = s.fields.filter((f) => f.kind === 'text');
+        if (texts.length && texts.every((f) => f.optional && blank(v[f.key])) && s.fields.every((f) => f.kind === 'text' || blank(v[f.key]))) return null;
+        const short = v.scope_layout !== 'full';
+        if (s.key === 'qualification' || s.key === 'commercial') {
+          // Sorted sub-parts (B1 … B6 / C1 … C6) under their own headings; the full text only when none is filled
+          const legacy = s.key;
+          const subs = s.fields.filter((f) => f.key !== legacy);
+          const anySub = subs.some((f) => !blank(v[f.key]));
+          return (
+            <div key={s.key}>
+              <h2>{s.title}</h2>
+              {(anySub ? subs : s.fields.filter((x) => x.key === legacy || !x.optional)).filter((f) => !(f.optional && blank(v[f.key]))).map((f) => {
+                const val = short && s.key === 'commercial' && f.key !== 'comm_value_check' && !blank(v[f.key]) ? shortenText(v[f.key]) : v[f.key];
+                return (
+                  <React.Fragment key={f.key}>
+                    {f.key !== legacy && <h3>{f.label.replace(/\s+—.*$/, '')}</h3>}
+                    <SourceFirst text={val} />
+                  </React.Fragment>
+                );
+              })}
             </div>
-          ) : (
-            <table><tbody>
-              {s.fields.map((f) => (
-                <tr key={f.key}><th>{f.label}</th>{blank(v[f.key]) ? <td className="fill">To be filled</td> : <td>{lines(v[f.key]).map((l, i) => <React.Fragment key={i}>{i ? <br /> : null}{l}</React.Fragment>)}</td>}</tr>
-              ))}
-            </tbody></table>
-          )}
-        </div>
-      ))}
-      <div className="ta-foot">Source: {data.source.name} · {data.source.reference_no}. Check every value against the official tender documents before bidding.</div>
+          );
+        }
+        return (
+          <div key={s.key}>
+            <h2>{s.title}</h2>
+            {s.key === 'scope' && !blank(v.scope_source) && <p className="src">Source: {v.scope_source}.</p>}
+            {texts.length ? texts.filter((f) => !(f.optional && blank(v[f.key]))).map((f) => {
+              if (f.key === 'scope') return <ScopeTable key={f.key} text={v[f.key]} Fallback={Marked} short={short} />;
+              if (f.key === 'site_conditions') {
+                // like A7 in the note: Clause | Details, the source line above it
+                const ls = String(v[f.key]).split('\n');
+                const src = /^Source:\s/.test(ls[0]) ? ls.shift() : null;
+                return (
+                  <React.Fragment key={f.key}>
+                    <h3>Site conditions</h3>
+                    {src && <p className="src">{src}</p>}
+                    <ScopeTable text={ls.join('\n')} Fallback={Marked} short={short} />
+                  </React.Fragment>
+                );
+              }
+              return <SourceFirst key={f.key} text={v[f.key]} />;
+            }) : (
+              <table className="facts"><tbody>
+                {s.fields.filter((f) => !(f.optional && blank(v[f.key]))).map((f) => (
+                  <tr key={f.key}><th>{f.label}</th>{blank(v[f.key]) ? <td className="fill">To be filled</td> : <td>{lines(v[f.key]).map((l, i) => <React.Fragment key={i}>{i ? <br /> : null}{l}</React.Fragment>)}</td>}</tr>
+                ))}
+              </tbody></table>
+            )}
+          </div>
+        );
+      })}
+      <div className="foot">Sheet {data.sheet_no} · Prepared on {v.prepared_on} · {data.status === 'final' ? 'FINAL' : 'Draft'} · Source: {data.source.name}{data.source.reference_no ? ` (${data.source.reference_no})` : ''}. Check every value against the official tender documents before bidding.</div>
     </div>
   );
 }

@@ -57,18 +57,20 @@ function reflow(lines) {
         if (isNoise(s)) continue;
         const startsNew = LIST_START.test(s) || /^[A-Z][A-Z0-9 &/(),.-]{3,60}:?$/.test(s);
         // (very short pieces such as table headers "Sl." / "No." join the next line)
-        if (!cur || (startsNew || /[.:;]$/.test(cur) && /^[A-Z(]/.test(s)) && cur.length > 6) { flush(); cur = s; }
+        // (a short item title such as "a) Experience" stays on its own line above its text)
+        const shortItemTitle = LIST_START.test(cur) && cur.length < 45 && !/[.;,]$/.test(cur) && /^[A-Z]/.test(s);
+        if (!cur || ((startsNew || shortItemTitle || /[.:;]$/.test(cur) && /^[A-Z(]/.test(s)) && cur.length > 6)) { flush(); cur = s; }
         else cur += (cur.endsWith('-') ? '' : ' ') + s;
     }
     flush();
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-function cut(text) {
-    if (text.length <= MAX_CHARS) return { text, truncated: false };
-    let t = text.slice(0, MAX_CHARS);
+function cut(text, max = MAX_CHARS) {
+    if (text.length <= max) return { text, truncated: false };
+    let t = text.slice(0, max);
     const end = Math.max(t.lastIndexOf('. '), t.lastIndexOf('.\n'), t.lastIndexOf(';\n'));
-    if (end > MAX_CHARS * 0.6) t = t.slice(0, end + 1);
+    if (end > max * 0.6) t = t.slice(0, end + 1);
     return { text: `${t.trim()} …`, truncated: true };
 }
 
@@ -76,18 +78,24 @@ function cut(text) {
  * The "Scope of Work" section of one document's text, or null.
  * @returns {{ heading: string, text: string, truncated: boolean } | null}
  */
-function findScopeSection(fullText) {
+function findScopeSection(fullText) { return findSection(fullText); }
+
+/**
+ * Any heading-led section (used for scope, qualification criteria, payment terms … — tenderReader.service.js).
+ * heading: regex with (number)(tail) groups; start: what the heading words start with; maxChars: cut length.
+ */
+function findSection(fullText, { heading = HEADING, start = /^S/, maxChars = MAX_CHARS } = {}) {
     const lines = String(fullText || '').replace(/\r/g, '').split('\n');
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i].replace(/\s+/g, ' ').trim();
-        const m = line.match(HEADING);
+        const m = line.match(heading);
         if (!m || line.length > 120) continue;
         const num = m[1] || null;
         // A heading, not a sentence that wraps onto a new line starting with "scope of work …":
         // it starts with a capital (or a number), and what follows "Scope of work" is nothing, a
         // label mark (":" "-" "(" "/" "&"), or more heading words in capitals / under a number
         const afterNum = num ? line.slice(line.indexOf(num) + num.length).replace(/^[\s.)]+/, '') : line;
-        if (!/^S/.test(afterNum)) continue;
+        if (!start.test(afterNum)) continue;
         const tail = (m[2] || '').trim();
         const headingTail = !tail
             || /^[:\-–(/&]/.test(tail)
@@ -117,7 +125,7 @@ function findScopeSection(fullText) {
         const body = rest.length >= 3 ? [rest] : [];
         let chars = rest.length;
         const level = num ? num.split('.').length : 0;
-        for (let j = i + 1; j < lines.length && chars < MAX_CHARS * 1.6; j++) {
+        for (let j = i + 1; j < lines.length && chars < maxChars * 1.6; j++) {
             const s = lines[j].replace(/\s+/g, ' ').trim();
             if (body.join(' ').length > 200) {
                 const h = s.match(/^(\d+(?:\.\d+)*)\s*[.)]\s+([A-Z][A-Za-z ,&/()-]{2,60})$/);
@@ -130,7 +138,7 @@ function findScopeSection(fullText) {
         }
         const text = reflow(body);
         if (text.length < 60) continue;
-        return { heading: line.slice(0, 80), ...cut(text) };
+        return { heading: line.slice(0, 80), ...cut(text, maxChars) };
     }
     return null;
 }
@@ -238,4 +246,4 @@ async function cachedScope(tenderId) {
     try { return t && t.scope_extract ? JSON.parse(t.scope_extract) : null; } catch { return null; }
 }
 
-module.exports = { extractScope, cachedScope, findScopeSection, ensureColumn };
+module.exports = { extractScope, cachedScope, findScopeSection, findSection, reflow, isNoise, download, readPdf, rank, isPdf, SKIP, ensureColumn, save };

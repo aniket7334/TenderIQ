@@ -17,27 +17,57 @@ const { AppError } = require('../middleware/errorHandler');
 /*  Fields (the sheet's layout; the page and the Word file both use it) */
 /* ------------------------------------------------------------------ */
 
+// Laid out like the company's own Tender Note (7 Dec 2026): a title block, the key-facts table, then
+// Part A scope of work, Part B qualification criteria, Part C commercial mechanism, and the bid
+// team's decision. [key, label, kind ('short' | 'long' | 'text'), optional]. Optional fields are
+// not shaded "To be filled" and are left out of the Word / PDF when empty.
 const SECTIONS = [
-    { key: 'details', title: 'A. Tender details', fields: [
-        ['ref_no', 'Tender reference no.'], ['name_of_work', 'Name of work', 'long'], ['authority', 'Authority', 'long'],
-        ['contacts', 'Contacts', 'long'], ['location', 'Location'], ['portal', 'Bidding portal'], ['bid_type', 'Type of bid / tender'],
+    { key: 'title', title: 'Title of the note', fields: [
+        ['name_of_work', 'Name of work (the title)', 'long'],
+        ['subtitle', 'Sub-title — site / channel / location', 'short', true],
+        ['authority_short', 'Authority (under the title)'],
+        ['summary', 'One-line summary (tender type · period · place)', 'short', true],
     ] },
-    { key: 'commercial', title: 'B. Value and commercial terms', fields: [
-        ['estimated_value', 'Estimated value'], ['contract_period', 'Period of contract'], ['annual_value', 'Annual value'],
-        ['volume_norms', 'Volume norms', 'long'], ['emd', 'EMD'], ['tender_fee', 'Tender fee'],
-        ['performance_guarantee', 'Performance guarantee'], ['offer_validity', 'Offer validity'], ['relaxations', 'MSE / Startup relaxation'],
+    { key: 'facts', title: 'Key facts', fields: [
+        ['ref_no', 'Tender Ref. No.'], ['authority', 'Authority', 'long'], ['contacts', 'Contacts', 'long'],
+        ['estimated_value', 'Estimated Value', 'long'], ['contract_period', 'Period of contract', 'long'],
+        ['volume_norms', 'Annual volume norm', 'long'], ['emd', 'EMD', 'long'], ['bid_type', 'Bidding', 'long'],
+        ['portal', 'Portals', 'long'], ['prebid_queries', 'Pre-bid queries', 'short', true], ['prebid', 'Pre-Bid Meeting', 'long', true],
+        ['bid_submission', 'Bid submission', 'long'], ['bid_opening', 'Techno-Commercial Bid opening'], ['document', 'Document', 'long'],
+        // more facts — printed only when filled
+        ['annual_value', 'Annual value', 'short', true], ['tender_fee', 'Tender fee', 'short', true],
+        ['performance_guarantee', 'Performance guarantee', 'short', true], ['offer_validity', 'Offer validity', 'short', true],
+        ['relaxations', 'MSE / Startup relaxation', 'short', true], ['location', 'Location', 'short', true],
     ] },
-    { key: 'dates', title: 'C. Key dates', fields: [
-        ['published', 'Published'], ['bid_deadline', 'Bid submission deadline'], ['bid_opening', 'Bid opening'], ['prebid', 'Pre-bid meeting'],
+    { key: 'scope', title: 'PART A — SCOPE OF WORK', fields: [
+        ['scope_source', 'Source', 'short', true], ['scope', 'Scope of work', 'text'],
+        ['site_conditions', 'Site conditions', 'text', true],
     ] },
-    { key: 'scope', title: 'D. Scope of work', fields: [['scope', 'Scope of work', 'text']] },
-    { key: 'qualification', title: 'E. Qualification criteria', fields: [['qualification', 'Qualification criteria', 'text']] },
-    { key: 'decision', title: 'F. Assessment and decision', fields: [
+    // Sorted like the note (8 Dec 2026): each part has its own field, printed under its own sub-heading
+    { key: 'qualification', title: 'PART B — QUALIFICATION CRITERIA', fields: [
+        ['qual_consortium', 'B1. Consortium / joint venture', 'long', true],
+        ['qual_experience', 'B2. Similar work experience', 'text'],
+        ['qual_turnover', 'B3. Financial turnover', 'long'],
+        ['qual_other', 'B4. Other conditions — net worth, registrations, licences, debarment', 'text', true],
+        ['qual_equipment', 'B5. Equipment / specification', 'text', true],
+        ['qual_evaluation', 'B6. Technical evaluation', 'text', true],
+        ['qualification', 'Full criteria text from the tender (printed only when B1–B6 are empty)', 'text', true],
+    ] },
+    { key: 'commercial', title: 'PART C — COMMERCIAL MECHANISM', fields: [
+        ['comm_penalty', 'C1. Liquidated damages / incentive / disincentive', 'text', true],
+        ['comm_compensation', 'C2. Compensation', 'text', true],
+        ['comm_payment', 'C3. Payment terms', 'text', true],
+        ['comm_price', 'C4. Price variation', 'text', true],
+        ['comm_security', 'C5. Performance security / defect liability', 'text', true],
+        ['comm_value_check', 'C6. Verification of the estimated value', 'text', true],
+        ['commercial', 'Other commercial terms (printed only when C1–C6 are empty)', 'text', true],
+    ] },
+    { key: 'decision', title: 'PART D — OUR ASSESSMENT', fields: [
         ['eligible', 'Eligible to bid? (Yes / No)'], ['risks', 'Risks / remarks', 'long'], ['recommendation', 'Recommendation (Bid / No bid)'],
         ['prepared_by', 'Prepared by'], ['reviewed_by', 'Reviewed by'],
     ] },
 ];
-const FIELD_KEYS = new Set([...SECTIONS.flatMap((s) => s.fields.map((f) => f[0])), 'company', 'sheet_no', 'prepared_on']);
+const FIELD_KEYS = new Set([...SECTIONS.flatMap((s) => s.fields.map((f) => f[0])), 'company', 'sheet_no', 'prepared_on', 'scope_layout']);
 
 /* ------------------------------------------------------------------ */
 /*  Auto-fill                                                          */
@@ -103,10 +133,8 @@ function autoValues({ t, d, docs }) {
     const annual = estimated && months ? Math.round(Number(estimated) * 12 / months) : null;
     const emd = d.emd_amount || t.emd_amount;
 
+    // Until the tender's PDF has been read (scopeExtract.service.js): its short description
     const scopeLines = [t.scope_of_work || t.name_of_work || t.title];
-    if (d.contract_period) scopeLines.push(`Contract period: ${d.contract_period.replace(/\(s\)/g, 's')}.`);
-    const buyerFiles = docs.filter((n) => !/^GeM bid document|General Terms|^Original bid/i.test(n));
-    if (buyerFiles.length) scopeLines.push(`Tender files: ${buyerFiles.join(' · ')}.`);
     if (t.deliverables) scopeLines.push(t.deliverables);
     if (t.technical_requirements) scopeLines.push(`Technical requirements: ${t.technical_requirements}`);
 
@@ -136,13 +164,37 @@ function autoValues({ t, d, docs }) {
         performance_guarantee: d.epbg_percent ? `${d.epbg_percent}%${d.epbg_months ? ` for ${d.epbg_months} months` : ''}` : null,
         offer_validity: d.offer_validity ? String(d.offer_validity).replace(/\((Days?)\)/i, 'days').trim() : null,
         relaxations: d.mse_relaxation || d.startup_relaxation ? `MSE: ${d.mse_relaxation || '-'} / Startup: ${d.startup_relaxation || '-'}` : null,
-        published: fmtDate(t.issue_date),
         // GeM's bid document states the times itself (Indian time); prefer those
-        bid_deadline: gemDate(d.bid_end) || fmtDate(t.submission_end_date, true),
+        bid_submission: (() => {
+            const from = gemDate(d.bid_start) || fmtDate(t.issue_date);
+            const to = gemDate(d.bid_end) || fmtDate(t.submission_end_date, true);
+            return to ? (from ? `${from} to ${to}` : `Up to ${to}`) : null;
+        })(),
         bid_opening: gemDate(d.bid_opening) || fmtDate(t.opening_date, true),
         prebid: fmtDate(t.clarification_date, true),
+        prebid_queries: null,
+        // Title block (the note's first lines)
+        subtitle: null,
+        authority_short: isGem && d.organisation ? orgCase(d.organisation) : ([t.client_name, t.location].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') || null),
+        summary: [
+            isRA ? 'Reverse auction' : (d.bid_type || (isGem ? 'GeM bid' : 'Open tender')),
+            d.contract_period ? d.contract_period.replace(/\(s\)/g, 's') : null,
+            [t.location, t.state].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') || null,
+        ].filter(Boolean).join(' · ') || null,
+        // The tender's files, by name
+        document: docs.length ? `${docs.length} file${docs.length === 1 ? '' : 's'} — ${docs.slice(0, 8).join(' · ')}${docs.length > 8 ? ' …' : ''}` : null,
+        commercial: null,
+        scope_source: null,
         scope: scopeLines.filter(Boolean).join('\n'),
         qualification: qual.length ? qual.join('\n') : null,
+        // Part B sorted (8 Dec 2026): GeM's bid document states turnover, years of experience and documents
+        qual_turnover: d.min_turnover ? `Minimum average annual turnover: ${d.min_turnover}` : (t.financial_criteria || null),
+        qual_experience: d.experience_years ? `Years of past experience required: ${d.experience_years}` : (t.experience_criteria || null),
+        qual_other: Array.isArray(d.required_documents) && d.required_documents.length
+            ? ['Documents the bidder must submit:', ...d.required_documents.map((x) => `• ${x}`)].join('\n') : null,
+        qual_consortium: null, qual_equipment: null, qual_evaluation: null,
+        comm_penalty: null, comm_compensation: null, comm_payment: null, comm_price: null, comm_security: null, comm_value_check: null,
+        site_conditions: null,
         eligible: null, risks: null, recommendation: null, prepared_by: null, reviewed_by: null,
     };
 }
@@ -189,14 +241,29 @@ async function getAssessment(tenderId) {
     const auto = autoValues(src);
     // Scope of work word for word from the tender's own PDF, when it has been read (scopeExtract.service.js)
     const scopeSource = await require('./scopeExtract.service').cachedScope(tenderId).catch(() => null);
-    if (scopeSource && scopeSource.status === 'found' && scopeSource.text) auto.scope = scopeText(scopeSource);
+    if (scopeSource && scopeSource.status === 'found' && scopeSource.text) {
+        auto.scope = scopeSource.text;
+        auto.scope_source = `The tender's “${scopeSource.file_name}” PDF${scopeSource.heading ? `, section “${scopeSource.heading.replace(/[:\s]+$/, '')}”` : ''}${scopeSource.truncated ? ' (first part — the full scope continues in that file)' : ''}`;
+    }
+    // Everything else the tender's own documents state (tenderReader.service.js): key facts and Parts B / C
+    const reading = await require('./tenderReader.service').cachedReading(tenderId).catch(() => null);
+    if (reading) applyReading(auto, reading, src);
+    auto.comm_value_check = valueCheck(auto, src);
     const row = await savedRow(tenderId);
     const saved = row && row.data_json ? JSON.parse(row.data_json) : {};
+    // Sheets saved before 7 Dec 2026 had "Published" and "Bid submission deadline"
+    if (!('bid_submission' in saved) && (saved.bid_deadline || saved.published)) {
+        saved.bid_submission = saved.bid_deadline ? (saved.published ? `${saved.published} to ${saved.bid_deadline}` : `Up to ${saved.bid_deadline}`) : saved.published;
+    }
+    // …and kept the PDF's name at the end of the scope text; it is a field of its own now
+    if (typeof saved.scope === 'string') saved.scope = saved.scope.replace(/\n*\(Word for word from the tender's “[^”]*” PDF[^)]*\.\)\s*$/, '');
     const year = new Date().getFullYear();
     const values = {
         company: saved.company ?? '',
         sheet_no: row ? row.sheet_no : null,
         prepared_on: saved.prepared_on ?? fmtDate(new Date()),
+        // Part A in the Word / PDF: 'short' (the default, like the note) or 'full'
+        scope_layout: saved.scope_layout === 'full' ? 'full' : 'short',
     };
     for (const s of SECTIONS) for (const [k] of s.fields) values[k] = k in saved ? saved[k] : (auto[k] ?? '');
     return {
@@ -208,11 +275,13 @@ async function getAssessment(tenderId) {
         updated_at: row ? row.updated_at : null,
         updated_by: row ? row.updated_by_name : null,
         created_by: row ? row.created_by_name : null,
-        sections: SECTIONS.map((s) => ({ key: s.key, title: s.title, fields: s.fields.map(([key, label, kind]) => ({ key, label, kind: kind || 'short', auto: auto[key] ?? null })) })),
+        sections: SECTIONS.map((s) => ({ key: s.key, title: s.title, fields: s.fields.map(([key, label, kind, optional]) => ({ key, label, kind: kind || 'short', optional: !!optional, auto: auto[key] ?? null })) })),
         values,
         source: { name: src.t.source_name, reference_no: src.t.reference_no, title: src.t.title },
         // Where section D came from: status found | scanned | not_found | no_pdf | unreachable (null = not read yet)
         scope_source: scopeSource ? { ...scopeSource, text: undefined } : null,
+        // Which of the tender's files were read, and which file each fact came from
+        reading: reading ? { read_at: reading.read_at, files: reading.files, scanned: reading.scanned, fact_source: reading.fact_source } : null,
     };
 }
 
@@ -273,51 +342,230 @@ async function listAssessments({ search = '', status = '' } = {}) {
 /*  Word (.docx) in the sample layout                                  */
 /* ------------------------------------------------------------------ */
 
+/**
+ * The Word file, laid out like the company's Tender Note (7 Dec 2026): letterhead at the top of every
+ * page (logo + company, or a full-width letterhead image), a centred title block, the key-facts table,
+ * PART A / B / C / D, and a footer "Company | Tender | Page N". Calibri; navy headings 1F3864; label
+ * cells EEF1F7; table header rows C5D9F0; "NOTE …" lines in a red box FDECEA / 8B1A10.
+ *
+ * Long text fields understand a few simple marks, so a note can be written like the sample:
+ *   "A1. The work — Clause 24.1"  → sub-heading          "• item" or "- item" → bullet
+ *   "Area | Reach | Target"        → table (first row is the header row)
+ *   "NOTE …" / "! …"               → highlighted note
+ */
 async function assessmentDocx(tenderId) {
     const {
         Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType,
-        ShadingType, BorderStyle, Header, Footer, PageNumber,
+        ShadingType, BorderStyle, Header, Footer, PageNumber, ImageRun, VerticalAlign, TableLayoutType,
     } = require('docx');
     const a = await getAssessment(tenderId);
     const v = a.values;
-    const BLUE = '0A74C9', LIGHT = 'EEF7FE', FILLBG = 'FFF7E6', FILLTX = 'B45309', BORDER = 'CDD5DF';
-    const side = { style: BorderStyle.SINGLE, size: 4, color: BORDER };
-    const borders = { top: side, bottom: side, left: side, right: side };
-    const runs = (text, o = {}) => String(text).split('\n').map((line, i) => new TextRun({ text: line, break: i ? 1 : 0, font: 'Calibri', size: 20, ...o }));
+    const lh = await require('./letterhead.service').getLetterhead().catch(() => ({}));
+    const NAVY = '1F3864', LABEL = 'EEF1F7', HEAD = 'C5D9F0', NOTE_BG = 'FDECEA', NOTE_TX = '8B1A10', GREY = '404040', LIGHTGREY = '808080';
+    const FILL_BG = 'FFF7E6', FILL_TX = 'B45309';
+    const FONT = 'Calibri', SIZE = 21; // 10.5 pt, as in the sample
+    const line = { style: BorderStyle.SINGLE, size: 4, color: '000000' };
+    const none = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+    const allBorders = { top: line, bottom: line, left: line, right: line };
+    const noBorders = { top: none, bottom: none, left: none, right: none };
     const empty = (x) => x == null || String(x).trim() === '';
-    const kvRow = (label, value) => new TableRow({ children: [
-        new TableCell({ width: { size: 34, type: WidthType.PERCENTAGE }, borders, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LIGHT },
-            children: [new Paragraph({ children: runs(label, { bold: true, color: '0B5EA3' }) })] }),
-        new TableCell({ width: { size: 66, type: WidthType.PERCENTAGE }, borders,
-            shading: empty(value) ? { type: ShadingType.CLEAR, color: 'auto', fill: FILLBG } : undefined,
-            children: [new Paragraph({ children: empty(value) ? runs('To be filled', { italics: true, color: FILLTX }) : runs(value) })] }),
-    ] });
-    const band = (t) => new Paragraph({ spacing: { before: 240, after: 0 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: BLUE },
-        children: [new TextRun({ text: ` ${t}`, bold: true, color: 'FFFFFF', font: 'Calibri', size: 22 })] });
-    const textBlock = (value) => (empty(value)
-        ? [new Paragraph({ spacing: { before: 80, after: 80 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: FILLBG }, children: runs('To be filled', { italics: true, color: FILLTX }) })]
-        : String(value).split('\n').map((line) => (/^\s*[•\-*]\s+/.test(line)
-            ? new Paragraph({ bullet: { level: 0 }, children: runs(line.replace(/^\s*[•\-*]\s+/, '')) })
-            : new Paragraph({ spacing: { before: 60 }, children: runs(line) }))));
-    const company = v.company || 'Your Company Name';
-    const children = [
-        new Paragraph({ children: [new TextRun({ text: company.toUpperCase(), bold: true, color: '6B7686', size: 18, font: 'Calibri' })] }),
-        new Paragraph({ spacing: { after: 60 }, children: [new TextRun({ text: 'Tender Assessment Sheet', bold: true, color: BLUE, size: 40, font: 'Calibri' })] }),
-        new Paragraph({ children: runs(`Sheet no. ${a.sheet_no}  ·  Prepared on ${v.prepared_on || ''}${a.status === 'final' ? '  ·  FINAL' : ''}`, { color: '515B69', size: 18 }) }),
-        new Paragraph({ spacing: { before: 160 }, children: runs(v.name_of_work || a.source.title || '', { bold: true, size: 22 }) }),
-    ];
-    for (const s of a.sections) {
-        children.push(band(s.title));
-        if (s.fields.length === 1 && s.fields[0].kind === 'text') children.push(...textBlock(v[s.fields[0].key]));
-        else children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: s.fields.map((f) => kvRow(f.label, v[f.key])) }));
+    const fieldOf = (k) => { for (const s of a.sections) for (const f of s.fields) if (f.key === k) return f; return null; };
+    const company = lh.company || v.company || '';
+
+    const runs = (text, o = {}) => String(text).split('\n').map((ln, i) => new TextRun({ text: ln, break: i ? 1 : 0, font: FONT, size: SIZE, ...o }));
+    const para = (text, o = {}, p = {}) => new Paragraph({ spacing: { after: 60 }, ...p, children: runs(text, o) });
+    const cell = (children, o = {}) => new TableCell({ borders: allBorders, margins: { top: 60, bottom: 60, left: 100, right: 100 }, verticalAlign: VerticalAlign.CENTER, ...o, children });
+
+    /* ---------- letterhead (page header) ---------- */
+    const headerChildren = [];
+    const img = lh.image ? Buffer.from(lh.image, 'base64') : null;
+    const PAGE_W_PX = 660; // content width of A4 with these margins, at 96 dpi
+    if (img && lh.mode === 'banner') {
+        const w = PAGE_W_PX, h = Math.round(PAGE_W_PX * lh.height / lh.width);
+        headerChildren.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({ type: lh.image_type, data: img, transformation: { width: w, height: Math.min(h, 160) } })] }));
+    } else if (img || company) {
+        const textLines = [
+            company ? new Paragraph({ children: [new TextRun({ text: company.toUpperCase(), bold: true, color: NAVY, font: FONT, size: 28 })] }) : null,
+            lh.address ? new Paragraph({ children: [new TextRun({ text: lh.address, color: GREY, font: FONT, size: 17 })] }) : null,
+            lh.contact ? new Paragraph({ children: [new TextRun({ text: lh.contact, color: GREY, font: FONT, size: 17 })] }) : null,
+        ].filter(Boolean);
+        const logoH = 56, logoW = img ? Math.round(logoH * lh.width / lh.height) : 0;
+        headerChildren.push(new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE }, layout: TableLayoutType.FIXED,
+            borders: { ...noBorders, insideHorizontal: none, insideVertical: none },
+            rows: [new TableRow({ children: [
+                ...(img ? [new TableCell({ borders: noBorders, width: { size: 16, type: WidthType.PERCENTAGE }, verticalAlign: VerticalAlign.CENTER,
+                    children: [new Paragraph({ children: [new ImageRun({ type: lh.image_type, data: img, transformation: { width: Math.min(logoW, 150), height: Math.round(Math.min(logoW, 150) * lh.height / lh.width) } })] })] })] : []),
+                new TableCell({ borders: noBorders, width: { size: img ? 84 : 100, type: WidthType.PERCENTAGE }, verticalAlign: VerticalAlign.CENTER,
+                    children: textLines.length ? textLines : [new Paragraph({})] }),
+            ] })],
+        }));
+        headerChildren.push(new Paragraph({ spacing: { after: 120 }, border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: NAVY, space: 1 } }, children: [] }));
     }
-    children.push(new Paragraph({ spacing: { before: 200 }, children: runs(`Source: ${a.source.name || ''} · ${a.source.reference_no || ''}. Check every value against the official tender documents before bidding.`, { color: '98A3B3', size: 16 }) }));
+
+    /* ---------- title block ---------- */
+    const children = [];
+    if (company && !img) {
+        // (with a letterhead image the company is already at the top)
+    }
+    children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: 'BFBFBF', space: 4 } },
+        children: [new TextRun({ text: 'Tender Assessment — Scope of Work and Qualification', color: LIGHTGREY, font: FONT, size: 18 })] }));
+    children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 120, after: 40 },
+        children: [new TextRun({ text: String(v.name_of_work || a.source.title || '').toUpperCase(), bold: true, color: NAVY, font: FONT, size: 30 })] }));
+    if (!empty(v.subtitle)) children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 20 }, children: runs(v.subtitle, { bold: true, size: 23 }) }));
+    if (!empty(v.authority_short)) children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 20 }, children: runs(v.authority_short, { bold: true, size: 24 }) }));
+    if (!empty(v.summary)) children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: runs(v.summary, { color: GREY }) }));
+
+    /* ---------- key facts ---------- */
+    const factRow = (label, value) => new TableRow({ cantSplit: true, children: [
+        cell([new Paragraph({ children: runs(label, { bold: true }) })], { width: { size: 27, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
+        cell([new Paragraph({ children: empty(value) ? runs('To be filled', { italics: true, color: FILL_TX }) : runs(value) })],
+            { width: { size: 73, type: WidthType.PERCENTAGE }, ...(empty(value) ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: FILL_BG } } : {}) }),
+    ] });
+    const factsSection = a.sections.find((s) => s.key === 'facts');
+    const facts = factsSection.fields.filter((f) => !(f.optional && empty(v[f.key])));
+    children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: facts.map((f) => factRow(f.label, v[f.key])) }));
+
+    /* ---------- long text with the simple marks ---------- */
+    const SUB = /^\s*([A-Z]\d{1,2}\.|\d+(?:\.\d+)+\.?)\s+\S/;          // "A1. …", "2.1 …"
+    const BULLET = /^\s*[•●▪\-*–]\s+/;
+    const NOTE = /^\s*(NOTE\b|!\s)/;
+    function textBlock(value) {
+        if (empty(value)) return [new Paragraph({ spacing: { before: 60, after: 60 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: FILL_BG }, children: runs('To be filled', { italics: true, color: FILL_TX }) })];
+        const out = [];
+        const lines = String(value).replace(/\r/g, '').split('\n');
+        for (let i = 0; i < lines.length; i++) {
+            const ln = lines[i];
+            if (!ln.trim()) continue;
+            if (ln.includes(' | ')) {
+                const rows = [];
+                while (i < lines.length && lines[i].includes(' | ')) { rows.push(lines[i].split('|').map((c) => c.trim())); i++; }
+                i--;
+                const cols = Math.max(...rows.map((r) => r.length));
+                out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: rows.map((r, ri) => new TableRow({ tableHeader: ri === 0, cantSplit: true, children:
+                    Array.from({ length: cols }, (_, ci) => cell([new Paragraph({ children: runs(r[ci] || '', ri === 0 ? { bold: true } : {}) })],
+                        ri === 0 ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: HEAD } } : {})) })) }));
+                out.push(new Paragraph({ spacing: { after: 60 }, children: [] }));
+            } else if (SUB.test(ln) && ln.trim().length <= 110) {
+                out.push(new Paragraph({ spacing: { before: 180, after: 60 }, keepNext: true, children: runs(ln.trim(), { bold: true, color: NAVY, size: 23 }) }));
+            } else if (BULLET.test(ln)) {
+                out.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 40 }, children: runs(ln.replace(BULLET, '')) }));
+            } else if (NOTE.test(ln)) {
+                out.push(new Paragraph({ spacing: { before: 80, after: 80 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: NOTE_BG },
+                    border: { left: { style: BorderStyle.SINGLE, size: 18, color: NOTE_TX, space: 6 } }, children: runs(ln.replace(/^\s*!\s/, ''), { color: NOTE_TX }) }));
+            } else {
+                out.push(new Paragraph({ spacing: { after: 80 }, alignment: AlignmentType.JUSTIFIED, children: runs(ln.trim()) }));
+            }
+        }
+        return out;
+    }
+    const partHeading = (t) => new Paragraph({ spacing: { before: 320, after: 100 }, keepNext: true,
+        border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: NAVY, space: 2 } },
+        children: [new TextRun({ text: t, bold: true, color: NAVY, font: FONT, size: 28 })] });
+
+    /* Part A as a table, like the note (scopeTable.js): Ref. | Item | Details, or Sl. | Scope item */
+    function scopeTable(value) {
+        const p = require('./scopeTable').parseScope(value, { short: v.scope_layout !== 'full' });
+        if (!p) return textBlock(value);
+        const out = [];
+        const textPara = (l) => new Paragraph({ spacing: { after: 80 }, alignment: AlignmentType.JUSTIFIED, children: runs(l) });
+        const cellLines = (ls) => (ls.length ? ls : ['—']).map((l) => (/^\s*[•●▪\-*–]\s+/.test(l)
+            ? new Paragraph({ bullet: { level: 0 }, spacing: { after: 30 }, children: runs(l.replace(/^\s*[•●▪\-*–]\s+/, '')) })
+            : /^… \d+ more item/.test(l)
+                ? new Paragraph({ spacing: { after: 40 }, children: runs(l, { italics: true, color: LIGHTGREY, size: 19 }) })
+                : new Paragraph({ spacing: { after: 40 }, children: runs(l) })));
+        const headCell = (t, w) => cell([new Paragraph({ children: runs(t, { bold: true }) })], { width: { size: w, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: HEAD } });
+        p.intro.forEach((l) => out.push(textPara(l)));
+        if (p.kind === 'parts' || p.kind === 'clauses') {
+            const [w1, w2, w3] = p.kind === 'clauses' ? [8, 11, 81] : [8, 30, 62];
+            out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [
+                new TableRow({ tableHeader: true, cantSplit: true, children: [headCell('Ref.', w1), headCell(p.kind === 'clauses' ? 'Clause' : 'Item', w2), headCell('Details', w3)] }),
+                ...p.rows.map((r) => new TableRow({ children: [
+                    cell([new Paragraph({ children: runs(r.ref, { bold: true }) })], { width: { size: w1, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
+                    cell([new Paragraph({ children: runs(r.title, { bold: true }) })], { width: { size: w2, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
+                    cell(cellLines(r.lines), { width: { size: w3, type: WidthType.PERCENTAGE } }),
+                ] })),
+            ] }));
+        } else {
+            out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [
+                new TableRow({ tableHeader: true, cantSplit: true, children: [headCell('Sl.', 8), headCell('Scope item', 92)] }),
+                ...p.items.map((it, i) => new TableRow({ cantSplit: true, children: [
+                    cell([new Paragraph({ alignment: AlignmentType.CENTER, children: runs(String(i + 1), { bold: true }) })], { width: { size: 8, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
+                    cell([new Paragraph({ children: runs(it) })], { width: { size: 92, type: WidthType.PERCENTAGE } }),
+                ] })),
+            ] }));
+            p.after.forEach((l) => out.push(textPara(l)));
+        }
+        out.push(new Paragraph({ spacing: { after: 60 }, children: [] }));
+        return out;
+    }
+
+    // A field's own sub-heading ("B2. Similar work experience"), like the note
+    const subHeading = (t) => new Paragraph({ spacing: { before: 200, after: 60 }, keepNext: true, children: runs(t, { bold: true, color: NAVY, size: 23 }) });
+    // A source line written by the reader ("Source: NIT, “2. Minimum Eligibility Criteria”.") is printed small and grey
+    const sourceFirst = (value) => {
+        // every "Source:" line (a field can hold two clauses, each with its own source)
+        const out = [];
+        let buf = [];
+        const flush = () => { if (buf.length) out.push(...textBlock(buf.join('\n'))); buf = []; };
+        for (const l of String(value).split('\n')) {
+            if (/^Source:\s/.test(l.trim())) { flush(); out.push(para(l.trim(), { italics: true, color: GREY, size: 19 })); } else buf.push(l);
+        }
+        flush();
+        return out.length ? out : textBlock(value);
+    };
+    for (const s of a.sections) {
+        if (s.key === 'title' || s.key === 'facts') continue;
+        const texts = s.fields.filter((f) => f.kind === 'text');
+        if (texts.length && texts.every((f) => f.optional && empty(v[f.key])) && s.fields.every((f) => f.kind === 'text' || empty(v[f.key]))) continue; // empty optional part
+        children.push(partHeading(s.title));
+        if (s.key === 'scope' && !empty(v.scope_source)) children.push(para(`Source: ${v.scope_source}.`, { italics: true, color: GREY, size: 19 }));
+        if (s.key === 'qualification' || s.key === 'commercial') {
+            // Sorted sub-parts (B1 … B6 / C1 … C6); the full text only when none of them is filled
+            const legacy = s.key === 'qualification' ? 'qualification' : 'commercial';
+            const subs = s.fields.filter((f) => f.key !== legacy);
+            const anySub = subs.some((f) => !empty(v[f.key]));
+            const short = v.scope_layout !== 'full';
+            for (const f of anySub ? subs : s.fields.filter((x) => x.key === legacy || !x.optional)) {
+                if (f.optional && empty(v[f.key])) continue;
+                if (f.key !== legacy) children.push(subHeading(f.label.replace(/\s+—.*$/, '')));
+                // Part C in the short layout: the first sentence and up to 4 points per clause (like the note)
+                const val = short && s.key === 'commercial' && f.key !== 'comm_value_check' ? require('./scopeTable').shortenText(v[f.key]) : v[f.key];
+                children.push(...(empty(val) ? textBlock('') : sourceFirst(val)));
+            }
+        } else if (texts.length) {
+            for (const f of texts) {
+                if (f.optional && empty(v[f.key])) continue;
+                if (f.key === 'site_conditions') {
+                    // like A7 in the note: Clause | Details (the source line above it)
+                    children.push(subHeading('Site conditions'));
+                    const ls = String(v[f.key]).split('\n');
+                    if (/^Source:\s/.test(ls[0])) children.push(para(ls.shift(), { italics: true, color: GREY, size: 19 }));
+                    children.push(...scopeTable(ls.join('\n')));
+                    continue;
+                }
+                children.push(...(f.key === 'scope' && !empty(v[f.key]) ? scopeTable(v[f.key]) : sourceFirst(v[f.key])));
+            }
+        } else {
+            const fs = s.fields.filter((f) => !(f.optional && empty(v[f.key])));
+            children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: fs.map((f) => factRow(f.label, v[f.key])) }));
+        }
+    }
+    children.push(new Paragraph({ spacing: { before: 280 }, children: runs(
+        `Sheet ${a.sheet_no}  ·  Prepared on ${v.prepared_on || ''}${a.status === 'final' ? '  ·  FINAL' : '  ·  Draft'}  ·  Source: ${a.source.name || ''}${a.source.reference_no ? ` (${a.source.reference_no})` : ''}. Check every value against the official tender documents before bidding.`,
+        { color: LIGHTGREY, size: 16 }) }));
+
+    const shortName = String(v.name_of_work || a.source.title || '').replace(/\s+/g, ' ').slice(0, 70);
     const doc = new Document({
-        creator: 'TenderIQ', title: `Tender Assessment ${a.sheet_no}`,
+        creator: company || 'TenderIQ', title: `Tender Assessment ${a.sheet_no}`,
+        styles: { default: { document: { run: { font: FONT, size: SIZE } } } },
         sections: [{
-            properties: { page: { margin: { top: 900, bottom: 900, left: 850, right: 850 } } },
-            headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: `${company} · Tender Assessment · ${a.sheet_no}`, color: '98A3B3', size: 16, font: 'Calibri' })] })] }) },
-            footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: 'Made with TenderIQ · Page ', color: '98A3B3', size: 16 }), new TextRun({ children: [PageNumber.CURRENT], color: '98A3B3', size: 16 })] })] }) },
+            properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1000, right: 1000, bottom: 900, left: 1000, header: 500, footer: 500 } } },
+            headers: headerChildren.length ? { default: new Header({ children: headerChildren }) } : undefined,
+            footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [
+                new TextRun({ text: `${company ? `${company}  |  ` : ''}${shortName}  |  Page `, color: LIGHTGREY, size: 16, font: FONT }),
+                new TextRun({ children: [PageNumber.CURRENT], color: LIGHTGREY, size: 16, font: FONT }),
+            ] })] }) },
             children,
         }],
     });
@@ -326,17 +574,99 @@ async function assessmentDocx(tenderId) {
     return { buffer, fileName };
 }
 
-/** The scope field: the PDF's section, then where it came from (also printed in the Word / PDF). */
-function scopeText(x) {
-    return `${x.text}
-
-(Word for word from the tender's “${x.file_name}” PDF${x.truncated ? ' — the full scope continues in that file' : ''}.)`;
+/**
+ * Put what the tender's documents state into the automatic values. A value TenderIQ already has
+ * from the tender's listing / GeM's bid document stays, unless the documents say more (EMD with how
+ * to pay it; bidding type). Nothing here is worked out — every value is the tender's own text.
+ */
+function applyReading(auto, reading, src) {
+    const f = reading.facts || {};
+    const take = (key, val) => { if (val && !auto[key]) auto[key] = val; };
+    take('contacts', f.contacts);
+    take('contract_period', f.contract_period);
+    take('prebid', f.prebid);
+    take('prebid_queries', f.prebid_queries);
+    take('bid_opening', f.bid_opening);
+    take('offer_validity', f.offer_validity);
+    take('performance_guarantee', f.performance_guarantee);
+    take('estimated_value', f.estimated_value);
+    // EMD: the documents' sentence when it says more than the amount (how / to whom it is paid)
+    if (f.emd && (!auto.emd || (f.emd.length > 25 && /[a-z]{4,}/i.test(f.emd.replace(/rupees[^)]*\)/i, ''))))) auto.emd = f.emd;
+    if (f.bid_type) auto.bid_type = [auto.bid_type, f.bid_type].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(' · ');
+    if (Array.isArray(f.portal_urls) && f.portal_urls.length) {
+        const extra = f.portal_urls.filter((u) => !String(auto.portal || '').toLowerCase().includes(u.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0].toLowerCase()));
+        if (extra.length) auto.portal = [auto.portal, ...extra].filter(Boolean).join('\n');
+    }
+    if (f.document) auto.document = f.document;
+    const p = reading.parts || {};
+    if (p.qualification && p.qualification.text) {
+        // GeM: keep the bid document's own list (turnover, experience, documents) after the ATC's section
+        auto.qualification = src.t.adapter_type === 'gem' && auto.qualification
+            ? `${p.qualification.text}\n\nFrom GeM's bid document:\n${auto.qualification}` : p.qualification.text;
+    }
+    // Part B sorted like the note: the documents' own sentences (and the similar-work options as a table)
+    const q = p.qual || {};
+    const qsrc = q.source ? `Source: ${q.source}.\n` : '';
+    if (q.experience) auto.qual_experience = `${qsrc}${q.experience}${auto.qual_experience && /Years of past experience/.test(auto.qual_experience) ? `\n${auto.qual_experience}` : ''}`;
+    if (q.turnover) auto.qual_turnover = q.turnover;
+    if (q.consortium) auto.qual_consortium = q.consortium;
+    if (q.other) auto.qual_other = auto.qual_other && /Documents the bidder/.test(auto.qual_other) ? `${q.other}\n${auto.qual_other}` : q.other;
+    if (q.equipment) auto.qual_equipment = q.equipment;
+    // Part C, each kind on its own
+    const ck = p.commercial_by_kind || {};
+    auto.comm_penalty = ck.penalty || null;
+    auto.comm_compensation = ck.compensation || null;
+    auto.comm_payment = ck.payment || null;
+    auto.comm_price = ck.price || null;
+    auto.comm_security = ck.security || null;
+    if (!Object.keys(ck).length && p.commercial && p.commercial.text) auto.commercial = p.commercial.text;
+    if (p.site && p.site.text) auto.site_conditions = p.site.text;
 }
 
-/** Read the tender's PDFs for the scope of work (force: read again), then return the sheet. */
+/* ------------------------------------------------------------------ */
+/*  C6 — checking the estimated value with the tender's own figures    */
+/* ------------------------------------------------------------------ */
+
+/** "Rs.1,21,90,900/-", "₹ 2,11,02,100", "INR 565.88 Crore", "8,084 Lakh" → rupees */
+function rupees(text) {
+    const m = String(text || '').match(/(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(?:\/-)?\s*(crores?|cr\.?|lakhs?|lacs?)?/i);
+    if (!m) return null;
+    let n = parseFloat(m[1].replace(/,/g, ''));
+    if (!Number.isFinite(n) || n <= 0) return null;
+    if (/^cr/i.test(m[2] || '')) n *= 1e7; else if (/^la/i.test(m[2] || '')) n *= 1e5;
+    return n;
+}
+const pct = (a, b) => `${(Math.round((a / b) * 1000) / 10).toLocaleString('en-IN')}%`;
+
+/**
+ * Like "C4. Verification of the estimated value" in the note: the tender's own figures set against
+ * each other — EMD as a share of the value, the annual value over the contract period, and the
+ * experience / turnover thresholds as shares of the annual (or total) value. Arithmetic only.
+ */
+function valueCheck(v, src) {
+    const est = Number(src.t.estimated_project_cost) || rupees(v.estimated_value);
+    if (!est) return null;
+    const lines = [`Worked out from the tender's own figures (estimated value ${inr(est)}):`];
+    const emd = Number(src.t.emd_amount) || rupees(String(v.emd || '').match(/(?:rs\.?|inr|₹)\s*[\d,.]+/i)?.[0]);
+    if (emd) lines.push(`• EMD ${inr(emd)} is ${pct(emd, est)} of the estimated value.`);
+    const months = contractMonths(src.d.contract_period || v.contract_period);
+    const yearly = months && months > 12 ? Math.round(est * 12 / months) : null;
+    if (yearly) lines.push(`• Annual value ${inr(yearly)} (estimated value ÷ ${Math.round(months)} months × 12)${emd ? `; EMD is ${pct(emd, yearly)} of it` : ''}.`);
+    const base = yearly || est;
+    const baseName = yearly ? 'annual value' : 'estimated value';
+    const rows = String(v.qual_experience || '').split('\n').filter((l) => l.includes(' | ') && /(?:rs\.?|inr|₹)\s*[\d,]/i.test(l));
+    if (rows.length) {
+        lines.push(`• Similar-work thresholds as a share of the ${baseName}: ${rows.map((l) => { const c = l.split('|').map((x) => x.trim()); const n = rupees(c[2]); return n ? `${c[0]} ${pct(n, base)}` : null; }).filter(Boolean).join(' · ')}.`);
+    }
+    const turn = rupees(String(v.qual_turnover || '').match(/(?:rs\.?|inr|₹)\s*[\d,.]+(?:\s*(?:crores?|lakhs?))?/i)?.[0]);
+    if (turn) lines.push(`• Turnover requirement ${inr(turn)} is ${pct(turn, base)} of the ${baseName}.`);
+    return lines.length > 2 ? lines.join('\n') : null;
+}
+
+/** Read the tender's documents — scope, key facts, Parts B / C (force: read again) — then return the sheet. */
 async function refreshScope(tenderId, { force = false } = {}) {
     await loadTender(tenderId); // 404 if missing
-    await require('./scopeExtract.service').extractScope(tenderId, { force });
+    await require('./tenderReader.service').readTender(tenderId, { force });
     return getAssessment(tenderId);
 }
 

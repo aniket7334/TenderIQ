@@ -1,0 +1,552 @@
+"use strict";
+/**
+ * Tender reader (7 Dec 2026) — fills the Tender Assessment from the tender's own documents, like the
+ * company's Tender Note: key facts (label → value) and Parts A / B / C (sections, word for word).
+ *
+ * Nothing is invented: every value is text found in the tender's PDFs. Facts are read from the
+ * schedule / bid-information tables every NIT has ("Time for Completion 6 (Six) months", "Date of
+ * pre-bid meeting Nil", "Last date for seeking clarification 11/12/2026 at 15:30 hrs", …) and accepted
+ * only when the value looks right (a date, a period, a percentage, an amount). Parts are copied from
+ * their headed sections and laid out with the note's marks: the tender's own item numbers become
+ * "A1. / B1. / C1." sub-headings, lettered items become bullets.
+ *
+ * Read once per tender (cached in tenders.tender_reading, JSON) when its Assessment is first opened;
+ * "Read again" reads the files again. Also stores the scope result for scopeExtract (notes, scanned).
+ */
+const { pool } = require('../db');
+const S = require('./scopeExtract.service');
+
+const MAX_FILES = 5;
+const MAX_PAGES = 300;
+const inFlight = new Map();
+
+let ready = null;
+function ensureColumn() {
+    if (!ready) {
+        ready = (async () => {
+            await S.ensureColumn();
+            const [cols] = await pool.query(
+                "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenders' AND COLUMN_NAME = 'tender_reading'");
+            if (!cols.length) await pool.query('ALTER TABLE tenders ADD COLUMN tender_reading MEDIUMTEXT NULL');
+        })().catch((e) => { ready = null; throw e; });
+    }
+    return ready;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Key facts: label → value                                           */
+/* ------------------------------------------------------------------ */
+
+const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+const DATE = /\b\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{2,4}\b|\b\d{1,2}(?:st|nd|rd|th)?[\s-]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s,.-]+\d{4}\b/i;
+const TIME = /\b(?:at|@|upto|up to|after|till|by)?\s*\d{1,2}[:.]\d{2}\s*(?:hrs?\.?|hours|am|pm|a\.m\.|p\.m\.)?/i;
+const PERIOD = /\b\d+(?:\.\d+)?\s*(?:\([a-z -]+\)\s*)?(?:calendar\s+|working\s+)?(?:days?|months?|years?|weeks?)\b|\((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eighteen|twenty[- ]four|thirty[- ]six)\)\s*(?:months?|years?)/i;
+const NIL = /^(?:nil|na|n\/a|not applicable|no pre-?bid|none)\b/i;
+const MONEY = /(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d+)?(?:\s*(?:lakhs?|lacs?|crores?|cr))?/i;
+
+// Facts and their labels. kind decides what a valid value looks like and how much of it to keep.
+const FACTS = {
+    contract_period: { kind: 'period', labels: [
+        /time\s*(?:allowed\s*)?for\s*completion(?:\s*of\s*(?:the\s*)?work)?/i, /completion\s*period(?:\s*\/\s*duration)?/i,
+        /period\s*of\s*(?:completion|contract|work)(?:\s*\(days\))?/i, /contract\s*period/i, /duration\s*of\s*(?:the\s*)?(?:contract|work)/i] },
+    prebid: { kind: 'dateOrNil', long: true, labels: [
+        /(?:date\s*(?:&|and)?\s*(?:time\s*)?(?:of|for)\s*)?pre[\s-]*bid\s*(?:meeting|conference)(?:\s*date)?/i] },
+    prebid_queries: { kind: 'date', labels: [
+        /last\s*date\s*(?:and\s*time\s*)?(?:for|of)\s*(?:seeking\s*|receipt\s*of\s*|submission\s*of\s*|raising\s*)?(?:clarifications?|quer(?:y|ies))/i,
+        /(?:clarification|quer(?:y|ies))\s*end\s*date/i] },
+    bid_opening: { kind: 'date', labels: [
+        /(?:date\s*(?:&|and)?\s*time\s*(?:of|for)\s*)?(?:the\s*)?(?:technical\s*bids?\s*|techno[\s-]*commercial\s*bids?\s*|e-?tender\s*|bids?\s*|tender\s*)opening(?:\s*date)?/i,
+        /date\s*(?:&|and)?\s*(?:time\s*)?(?:of|for)\s*opening(?:\s*of\s*(?:the\s*)?(?:single\s*bids?\s*)?(?:e-?tender|bids?|tenders?|technical\s*bids?))?/i] },
+    offer_validity: { kind: 'period', labels: [
+        /(?:bid|tender|offer)\s*validity(?:\s*\(days\))?/i, /validity\s*(?:period\s*)?of\s*(?:the\s*)?(?:tender|bid|offer)s?/i] },
+    performance_guarantee: { kind: 'percent', labels: [
+        /performance\s*(?:bank\s*)?(?:guarantee|security)(?:\s*deposit)?(?:\s*\(\s*pbg\s*\))?/i] },
+    emd: { kind: 'money', long: true, labels: [/earnest\s*money\s*deposit(?:\s*\(\s*emd\s*\))?/i] },
+    estimated_value: { kind: 'money', labels: [/estimated\s*(?:amount|cost|value)(?:\s*put\s*to\s*tender)?(?:\s*of\s*(?:the\s*)?work)?/i, /tender\s*value/i] },
+};
+
+const LABELISH = /^(?:\(?[ivx]{1,4}[.)]|\d{1,2}[.)]?|[a-z][.)])?\s*(?:date|last date|time|period|validity|earnest|emd|cost of|estimated|performance|place|venue|bid|tender|pre[\s-]?bid|completion)\b/i;
+
+function valueOk(kind, v) {
+    if (!v || v.length < 2) return false;
+    if (kind === 'period') return PERIOD.test(v);
+    if (kind === 'date') return DATE.test(v);
+    if (kind === 'dateOrNil') return DATE.test(v) || NIL.test(v);
+    if (kind === 'percent') return /\d+(?:\.\d+)?\s*%/.test(v);
+    if (kind === 'money') return MONEY.test(v);
+    return true;
+}
+
+/** Keep the useful part of a value: the date + time (and place), the period, the % sentence … */
+/** The value up to the end of its sentence (max n characters), at a word boundary. */
+const ABBREV = /(?:^|\s|\()(?:rs|no|nos|viz|etc|e\.g|i\.e|sq|mm|hrs?|dt|ltd|pvt|co|st|govt|dept|approx|min|max|a\/c|ref|sl|cl|para|vol|incl|excl|w\.e\.f|m\/s|dy|asst|addl|jt|smt|shri|dr|mr|ms|capt)$/i;
+function sentence(v, n) {
+    // the first full stop that ends a sentence (not "Rs.", "i.e.", "No." …)
+    let end = -1;
+    const re = /(?<=[a-z0-9)\]%])\.(?:\s|$)/gi;
+    let m;
+    while ((m = re.exec(v))) { if (!ABBREV.test(v.slice(Math.max(0, m.index - 6), m.index + 1).replace(/\.$/, ''))) { end = m.index; break; } }
+    let out = end > 0 && end < n ? v.slice(0, end + 1) : v.slice(0, n);
+    if (out.length === n && v.length > n) out = `${out.replace(/\s+\S*$/, '')} …`;
+    return out;
+}
+
+function trimValue(kind, v, labelText, long) {
+    v = clean(v).replace(/^[\s:.\-–=)|/\]]+/, '')
+        .replace(/^(?:\/?\s*(?:security\s+deposit|bank\s+guarantee|guarantee|bid\s+security|\(emd\))\s*[:=/]*\s*)+/i, '')
+        .replace(/^(?:is|shall\s+be|will\s+be|of)\s+/i, '').replace(/^[\s:=]+/, '');
+    if (/\(days\)/i.test(labelText) && /^\d+/.test(v)) return `${v.match(/^\d+/)[0]} days`;
+    if (kind === 'period') return sentence(v, 140);
+    if (kind === 'date' || (kind === 'dateOrNil' && DATE.test(v))) {
+        const d = v.match(DATE);
+        const after = v.slice(v.indexOf(d[0]) + d[0].length);
+        const t = after.match(TIME);
+        let out = d[0] + (t && after.indexOf(t[0]) < 12 ? ` ${clean(t[0])}` : '');
+        if (long) {
+            const rest = clean(after.slice(t && after.indexOf(t[0]) < 12 ? after.indexOf(t[0]) + t[0].length : 0)).replace(/^[\s,.;:-]+/, '');
+            if (rest) out += ` ${sentence(rest, 120)}`;
+        }
+        return clean(out).replace(/\s+(\d{1,2}\s*[A-Z][a-z]+\s)$/, '');
+    }
+    if (kind === 'dateOrNil') return v.match(NIL)[0].replace(/^./, (c) => c.toUpperCase());
+    if (kind === 'percent') {
+        // the sentence that states the percentage
+        const parts = v.split(/(?<=[a-z0-9)%]\.)\s+(?=[A-Z0-9])/);
+        return sentence(parts.find((x) => /\d+(?:\.\d+)?\s*%/.test(x)) || v, 170);
+    }
+    // (the amount in words — "(Rupees Forty five Thousand … only)" — is left out: the figure is there)
+    if (kind === 'money') return long ? sentence(v.slice(v.search(MONEY)).replace(/\(\s*rupees[^)]*(?:\)|$)/i, '').replace(/\s{2,}/g, ' ').trim(), 240) : v.match(MONEY)[0];
+    return v.slice(0, 160);
+}
+
+function readFact(lines, spec) {
+    for (let i = 0; i < lines.length; i++) {
+        const raw = clean(lines[i]);
+        if (!raw || raw.length > 260) continue;
+        for (const re of spec.labels) {
+            const m = raw.match(re);
+            if (!m) continue;
+            // the label starts the line (only an item number before it): a table row, not running text
+            const pre = raw.slice(0, m.index);
+            if (pre.length > 8 || /[a-z]{3,}/i.test(pre.replace(/^\(?[ivx]+[.)]/i, ''))) continue;
+            let val = raw.slice(m.index + m[0].length);
+            // keep reading the next lines until the value is complete (long values: to the end of the sentence)
+            const done = (x) => valueOk(spec.kind, clean(x)) && clean(x).length > 12
+                && (!(spec.long || spec.kind === 'period') || /\.\s*$/.test(clean(x)) || clean(x).length > 200);
+            for (let j = i + 1; j <= i + 5 && j < lines.length && !done(val); j++) {
+                const nx = clean(lines[j]);
+                if (!nx || S.isNoise(nx)) continue;
+                // the next row of the table ("6 Downloading of …", "v) Time for …", "Q Contract …")
+                // (a continuation line starts in lower case: "date of opening of …"; a new row starts with a capital or a number)
+                if (valueOk(spec.kind, clean(val)) && /^[A-Z0-9(]/.test(nx) && (LABELISH.test(nx) || /^(?:\d{1,2}|[ivx]{1,4}|[A-Z])[.)]?\s+[A-Z]/.test(nx))) break;
+                val += ` ${nx}`;
+            }
+            // a row number or letter that was printed on the same line as the value, or the next row
+            // ("… /- iii) GeM Portal processing fee")
+            val = clean(val).replace(/\s+(?:\d{1,2}\s+[A-Z][a-z]+\b.*|\d{1,2}\.?|[A-Z])$/, '')
+                .replace(/\s+\(?(?:[ivx]{1,4}|[a-h])\)\s+[A-Z][\s\S]*$/, '');
+            if (!valueOk(spec.kind, val)) continue;
+            const out = trimValue(spec.kind, val, m[0], spec.long);
+            if (out && out.length >= 2) return out;
+        }
+    }
+    return null;
+}
+
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
+const PHONE = /(?:phone|tel(?:ephone)?|mobile|mob|ph|fax|contact\s*no)\.?\s*(?:no\.?)?\s*[:.-]?\s*\+?[\d][\d\s,/-]{7,}/i;
+const DESIGNATION = /\b(?:engineer|officer|manager|director|superintendent|secretary|chairman|deputy|dy\.|chief|general|head|in[\s-]?charge|controller|commandant|capt\.|shri|smt\.|mr\.|ms\.)\b/i;
+
+/** Contact lines (name / designation · phone · e-mail), not the Integrity Pact monitors. */
+function readContacts(lines) {
+    // Lines with a phone number or e-mail, grouped when they are within 3 lines of each other
+    // (an office's Phone / Fax / Email block), with the name / designation line above the block
+    const hits = [];
+    let skipUntil = -1;
+    for (let i = 0; i < Math.min(lines.length, 2500); i++) {
+        const raw = clean(lines[i]);
+        if (/independent\s+external\s+monitor|\bIEMs?\b|integrity\s+pact|central\s+vigilance/i.test(raw)) skipUntil = i + 14;
+        if (i <= skipUntil || !raw) continue;
+        if (!(EMAIL.test(raw) || PHONE.test(raw))) continue;
+        // not the e-procurement website's helpdesk / service providers
+        if (/cvc\.gov|vigilance|help\s*desk|support|cppp|nic\.in|gem\.gov|@gem|@nic|nprocure|gnvfc|airtel|reliance|toll[\s-]*free|customer\s*care|e-?procurement\s+(?:cell|system)/i.test(raw)) continue;
+        hits.push(i);
+    }
+    const blocks = [];
+    for (const i of hits) {
+        const last = blocks[blocks.length - 1];
+        if (last && i - last[last.length - 1] <= 3) last.push(i); else blocks.push([i]);
+    }
+    const out = [];
+    for (const b of blocks) {
+        const prev = clean(lines[b[0] - 1] || '');
+        const head = DESIGNATION.test(prev) && prev.length < 90 && !EMAIL.test(prev) && !PHONE.test(prev) ? [prev] : [];
+        // (a line whose e-mails are all already in the block adds nothing)
+        const seenMail = new Set();
+        const parts = [...head, ...b.map((i) => clean(lines[i]).slice(0, 150))].filter((x, k, a) => a.indexOf(x) === k).filter((x) => {
+            const mails = (x.match(new RegExp(EMAIL.source, 'g')) || []).map((m) => m.toLowerCase());
+            const isNew = !mails.length || mails.some((m) => !seenMail.has(m)) || PHONE.test(x);
+            mails.forEach((m) => seenMail.add(m));
+            return isNew;
+        });
+        // an "Email: …" piece repeated on a later line goes
+        const firstMail = new Map();
+        parts.forEach((x, k) => (x.match(new RegExp(EMAIL.source, 'g')) || []).forEach((m) => { if (!firstMail.has(m.toLowerCase())) firstMail.set(m.toLowerCase(), k); }));
+        for (let k = 0; k < parts.length; k++) {
+            parts[k] = parts[k].replace(/\s*(?:·\s*)?e-?mail\s*(?:id)?\s*:?\s*([\w.+-]+@[\w.-]+(?:\s*[;,]\s*[\w.+-]+@[\w.-]+)*)/gi, (seg, list) => {
+                const ms = list.split(/\s*[;,]\s*/).map((m) => m.toLowerCase());
+                return ms.every((m) => firstMail.get(m) < k) ? '' : seg;
+            }).trim();
+        }
+        // e-mails already given in an earlier block are not repeated
+        const before = new Set(out.join(' ').toLowerCase().match(new RegExp(EMAIL.source, 'g')) || []);
+        const text = parts.join(' · ')
+            .replace(/\s*(?:·\s*)?e-?mail\s*(?:id)?\s*:?\s*([\w.+-]+@[\w.-]+(?:\s*[;,]\s*[\w.+-]+@[\w.-]+)*)/gi,
+                (seg, list) => (list.split(/\s*[;,]\s*/).every((m) => before.has(m.toLowerCase())) ? '' : seg))
+            .replace(/^\s*·\s*|\s*·\s*$/g, '').trim();
+        if (text && !out.includes(text)) out.push(text.slice(0, 260));
+        if (out.length >= 3) break;
+    }
+    return out.length ? out.join('\n') : null;
+}
+
+function readBidding(text) {
+    const t = text.slice(0, 400000);
+    const parts = [];
+    if (/\bglobal\s+tender|\binternational\s+competitive\s+bid/i.test(t)) parts.push('Global tender');
+    if (/\be-?tender|\be-?procurement|online\s+bid/i.test(t)) parts.push('E-tender');
+    const stage = t.match(/single\s+stage\s*(?:-|–)?\s*(?:two|2)\s*(?:part|cover|packet|envelope|bid)s?|two\s*(?:part|cover|packet|envelope|bid)\s+(?:system|bidding|procedure)|single\s*(?:cover|bid|packet)\s+(?:system|bidding|tender)|two\s+packet\s+bid/i);
+    if (stage) parts.push(clean(stage[0]).replace(/^./, (c) => c.toUpperCase()));
+    const cons = t.match(/[^.]{0,80}\b(?:consortium|joint\s+venture|\bJV\b)[^.]{0,80}\b(?:not\s+(?:be\s+)?(?:permitted|allowed|eligible|accepted|considered)|permitted|allowed|eligible|accepted)\b/i);
+    if (cons) parts.push(/\bnot\b/i.test(cons[0]) ? 'Consortium / JV not permitted' : 'Consortium / JV permitted');
+    return parts.length ? [...new Set(parts)].join(' · ') : null;
+}
+
+function readPortals(text) {
+    const urls = (text.slice(0, 400000).match(/https?:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s)>"',;]*)?/gi) || [])
+        .map((u) => u.replace(/[.]+$/, ''))
+        .filter((u) => !/cvc\.gov|mail\.|google|facebook|youtube|twitter|w3\.org|adobe|microsoft/i.test(u));
+    const hosts = new Map();
+    for (const u of urls) { const h = u.replace(/^https?:\/\//i, '').split('/')[0].toLowerCase(); if (!hosts.has(h)) hosts.set(h, u); }
+    // only tender portals and government / port websites — not standards or product links in the specification
+    const portal = (u) => /eprocure|etender|tender|gem\.gov|mstcecommerce|ireps|\.gov\.in|\.nic\.in|port|shipping/i.test(u.replace(/^https?:\/\//i, '').split('/')[0]);
+    return [...hosts.values()].filter(portal).slice(0, 3);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Parts A / B / C: sections, laid out like the note                  */
+/* ------------------------------------------------------------------ */
+
+const H = (words) => new RegExp(`^(?:(\\d+(?:\\.\\d+)*)\\s*[.)]?\\s*|\\(?[ivx]{1,4}\\)\\s*|[A-Z][.)]\\s+)?(?:${words})\\b(.*)$`, 'i');
+const SCOPE_H = H('(?:brief\\s+)?scope\\s+of\\s+(?:the\\s+)?(?:work|works|supply|services|contract|assignment)s?|this\\s+work\\s+(?:essentially\\s+)?comprises(?:\\s+of)?(?:\\s+the\\s+following)?|(?:brief\\s+)?description\\s+of\\s+(?:the\\s+)?works?|nature\\s+of\\s+(?:the\\s+)?work');
+const SITE_H = H('site\\s+conditions?|site\\s+information|(?:location|details)\\s+of\\s+(?:the\\s+)?site');
+const QUAL_H = H('(?:minimum\\s+)?(?:pre[\\s-]*)?(?:qualification|qualifying|eligibility)\\s+(?:criteria|requirements?|conditions)(?:\\s+(?:of|for)\\s+(?:the\\s+)?(?:bidders?|tenderers?))?(?:\\s*\\((?:mqc|pqc|mec|pqr|qr)\\))?|minimum\\s+eligibility\\s+criteria|eligibility\\s+criteria');
+const COMMERCIAL = [
+    // (only headings about the terms of payment — not "Payment for variations", "Payment of insurance premia")
+    ['Payment terms', H('(?:terms\\s+(?:and\\s+conditions\\s+)?of\\s+payments?|payment\\s+terms|mode\\s+of\\s+payments?|payment\\s+(?:schedule|conditions|procedure)|schedule\\s+of\\s+payments?|billing\\s+and\\s+payments?|payments?\\s*(?:,|&|and)\\s*(?:deductions?|price\\s+variation))'), 'payment'],
+    ['Liquidated damages / penalty', H('(?:liquidated\\s+damages?|penalty(?:\\s+clause)?|penalties)'), 'penalty'],
+    ['Incentive / disincentive', H('(?:incentives?|disincentives?|bonus)'), 'penalty'],
+    // (a heading only — not "1.3 Compensation Events are those defined in Clause 44" in a definitions list)
+    ['Compensation', H('(?:compensation(?:\\s+events?)?(?:\\s+for\\s+[a-z ]{3,40})?(?=\\s*[:.\\-–]?\\s*$))'), 'compensation'],
+    ['Price variation', H('(?:price\\s+(?:variation|adjustment|escalation)|escalation)'), 'price'],
+    ['Performance security', H('(?:performance\\s+(?:bank\\s+)?(?:guarantee|security)(?:\\s+deposit)?|security\\s+deposit)'), 'security'],
+    ['Defect liability', H('(?:defects?\\s+liability(?:\\s+period)?|warranty(?:\\s+period)?|guarantee\\s+period)'), 'security'],
+];
+
+/**
+ * The tender's own numbering → the note's marks: short top-level items become "A1. …" sub-headings,
+ * lettered / roman sub-items become bullets; a numbered clause "24.2 Text…" becomes "A2. Clause 24.2"
+ * over its text. Everything else is kept as written.
+ */
+function shape(text, letter, startAt = 1) {
+    let n = startAt - 1;
+    const out = [];
+    // Which items are the top level? Whatever comes first: numbered ((i), (1), 1.) or lettered (a), b)).
+    // The other kind are sub-points → bullets.
+    const firstNum = String(text).search(/^\s*\(?(?:[ivx]{1,4}|\d{1,2})[.)]\s+\S/im);
+    const firstLet = String(text).search(/^\s*\(?[a-h][.)]\s+\S/im);
+    const hasNumbered = firstNum >= 0 && (firstLet < 0 || firstNum < firstLet);
+    const lettersTop = firstLet >= 0 && !hasNumbered;
+    // A list printed in one paragraph ("… as below: i. Electrical wiring … ii. SITC of …") → one item per line
+    const lines = [];
+    // Symbol-font bullets ( etc., private-use characters in the PDF's text) → "• " on a new line
+    text = String(text).replace(/\s*[-]\s*/g, '\n• ');
+    for (const raw of String(text).split('\n')) {
+        const marks = raw.match(/(?:^|\s)\(?(?:[ivx]{1,4}|[a-h]|\d{1,2})[.)]\s+(?=[A-Z])/g) || [];
+        // clauses printed in one paragraph ("… 1.2 Ambulances should … 1.3 Ambulances …")
+        const clauses = raw.match(/(?:^|[.;:]\s+)\d{1,2}\.\d{1,2}\s+(?=[A-Z])/g) || [];
+        if (clauses.length >= 2) lines.push(...raw.split(/(?<=[.;:])\s+(?=\d{1,2}\.\d{1,2}\s+[A-Z])/));
+        else if (marks.length >= 2) lines.push(...raw.split(/\s(?=\(?(?:[ivx]{1,4}|[a-h]|\d{1,2})[.)]\s+[A-Z])/));
+        else lines.push(raw);
+    }
+    for (const raw of lines) {
+        // the issuing officer's signature ("Sd/- CHIEF MECHANICAL ENGINEER") ends the notice
+        if (/^\s*sd\s*\/?\s*-?\s*[A-Z(]/i.test(raw) && /^\s*sd\b/i.test(raw)) break;
+        // page footers / signature lines inside the section
+        if (/^\s*(?:signature\s+of\s+(?:the\s+)?(?:tenderer|bidder|contractor)|seal\s+(?:and|&)\s+signature|page\s+\d+)/i.test(raw)) continue;
+        const l = raw.trim();
+        if (!l) { out.push(''); continue; }
+        let m;
+        // a short title (no sentence end, no amounts) is a sub-heading; a requirement line is a bullet
+        const titleLike = (s, words) => !/[.;,]$/.test(s) && s.split(' ').length <= words && !/\d{3,}|rs\.?\s*\d|₹|\(or\)/i.test(s);
+        if (lettersTop && (m = l.match(/^\(?([a-h])[.)]\s+(.{3,70})$/i)) && titleLike(m[2], 8)) { n++; out.push(`${letter}${n}. ${m[2]}`); continue; }
+        if (!lettersTop && (m = l.match(/^\(?(\d{1,2})[.)]\s+(.{3,100})$/)) && titleLike(m[2], 12)) { n++; out.push(`${letter}${n}. ${m[2]}`); continue; }
+        if ((m = l.match(/^(\d{1,3}\.\d{1,2}(?:\.\d{1,2})?)\s+(.+)$/)) && m[2].length > 40) { n++; out.push(`${letter}${n}. Clause ${m[1]}`, m[2]); continue; }
+        if ((m = l.match(/^(\d{1,3}\.\d{1,2})\s+(.{3,90})$/))) { n++; out.push(`${letter}${n}. ${m[2].replace(/[:\s]+$/, '')} — Clause ${m[1]}`); continue; }
+        if (!lettersTop && (m = l.match(/^\(?([ivx]{1,4})\)\s+(.{3,100})$/i)) && titleLike(m[2], 10) && m[1].length <= 3) { n++; out.push(`${letter}${n}. ${m[2]}`); continue; }
+        // "a) Experience" (a short title) → sub-heading, like "B1. Similar work experience" in the note
+        if (!hasNumbered && (m = l.match(/^\(?([a-h])[.)]\s+(.{3,60})$/i)) && !/[.;,]$/.test(m[2]) && m[2].split(' ').length <= 6) { n++; out.push(`${letter}${n}. ${m[2]}`); continue; }
+        if ((m = l.match(/^\(?([a-z]|[ivx]{1,4})[.)]\s+(.+)$/i))) { out.push(`• ${m[2]}`); continue; }
+        // running page headers ("Section-I 8", "Annexure-II 4")
+        if (/^(?:section|annexure|appendix)[\s-]*[ivx\d]+\s*\d*$/i.test(l)) continue;
+        out.push(l);
+    }
+    return { text: out.filter((l) => !/^•\s*$/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(), count: n };
+}
+
+function sectionsFrom(files) {
+    const find = (heading, start, maxChars, prefer) => {
+        const order = prefer ? [...files].sort((a, b) => prefer(b) - prefer(a)) : files;
+        for (const f of order) {
+            const sec = S.findSection(f.text, { heading, start, maxChars });
+            if (sec) return { ...sec, file: f };
+        }
+        return null;
+    };
+    const parts = {};
+    // A — scope (+ site conditions)
+    const scope = find(SCOPE_H, /^[A-Z]/, 5000, (f) => (/scope|sow/i.test(f.name) ? 3 : /technical/i.test(f.name) ? 2 : 1));
+    if (scope) {
+        const a = shape(scope.text, 'A');
+        parts.scope = { text: a.text, file_name: scope.file.name, file_url: scope.file.url, heading: scope.heading, truncated: scope.truncated };
+    }
+    // A — site conditions: a field of its own (like A7 in the note)
+    const site = find(SITE_H, /^[A-Z]/, 1500);
+    // (kept as "S1. Clause 3.1" + text: the Word / PDF prints it as a Clause | Details table, like A7 in the note)
+    if (site) parts.site = { text: `Source: ${site.file.name}, “${site.heading.replace(/[:\s]+$/, '').slice(0, 70)}”.\n${shape(site.text, 'S', 1).text}` };
+    // B — qualification criteria: the full section, and sorted like the note (B1 consortium, B2 similar work …)
+    const qual = find(QUAL_H, /^[A-Z]/, 6000, (f) => (/nit|notice|tender document/i.test(f.name) ? 2 : 1));
+    const allText = files.map((f) => f.text).join('\n').slice(0, 600000);
+    if (qual) {
+        parts.qualification = { text: `Source: the tender's “${qual.file.name}”, section “${qual.heading.replace(/[:\s]+$/, '')}”.\n${shape(qual.text, 'B').text}`, file_name: qual.file.name };
+    }
+    parts.qual = sortQualification(qual ? qual.text : '', allText, qual ? `${qual.file.name}, “${qual.heading.replace(/[:\s]+$/, '').slice(0, 70)}”` : null);
+    // C — commercial mechanism, each kind on its own (payment, penalty / incentive, price variation, security)
+    const blocks = [];
+    const byKind = {};
+    let c = 0;
+    for (const [title, heading, kind] of COMMERCIAL) {
+        const sec = find(heading, /^[A-Z]/, 1100);
+        if (!sec || blocks.some((b) => b.includes(sec.text.slice(0, 60)))) continue;
+        c++;
+        // (inside a C-block the tender's own sub-clause numbers are dropped — the clause is in the heading)
+        const body = shape(sec.text, 'C', 100).text.replace(/^C\d+\. Clause [\d.]+\s*$/gm, '').replace(/^C\d+\. /gm, '• ').replace(/\n{3,}/g, '\n\n').trim();
+        const src = `Source: ${sec.file.name}, “${sec.heading.replace(/[:\s]+$/, '').slice(0, 60)}”.`;
+        blocks.push(`C${c}. ${title} — ${sec.file.name}, “${sec.heading.replace(/[:\s]+$/, '').slice(0, 60)}”\n${body}`);
+        byKind[kind] = byKind[kind] ? `${byKind[kind]}\n\n${src}\n${body}` : `${src}\n${body}`;
+        if (blocks.join('\n').length > 6000) break;
+    }
+    if (blocks.length) parts.commercial = { text: blocks.join('\n\n') };
+    parts.commercial_by_kind = byKind;
+    return parts;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Part B sorted like the note                                        */
+/* ------------------------------------------------------------------ */
+
+/** Sentences of a text (not split at "Rs.", "i.e.", "No." …). */
+function sentencesOf(text) {
+    const t = clean(text);
+    const out = [];
+    let start = 0;
+    const re = /(?<=[a-z0-9)\]%"”'/-])[.;](?=\s+[A-Z(“"]|\s*$)/gi;
+    let m;
+    while ((m = re.exec(t))) {
+        if (ABBREV.test(t.slice(Math.max(0, m.index - 6), m.index))) continue;
+        out.push(t.slice(start, m.index + 1).trim());
+        start = m.index + 1;
+    }
+    if (start < t.length) out.push(t.slice(start).trim());
+    return out.filter((s) => s.length > 3);
+}
+
+const WORDNUM = { one: 'One', two: 'Two', three: 'Three', '1': 'One', '2': 'Two', '3': 'Three' };
+
+/**
+ * The qualification section sorted like the note:
+ *  consortium  — what it says about consortium / joint venture bidders
+ *  experience  — the "similar works" options as a table (Option | Requirement | Value), the period,
+ *                and what "similar work" means
+ *  turnover    — the average annual turnover sentence(s)
+ *  other       — net worth, solvency, blacklisting / debarment, registrations, licences …
+ *  equipment   — equipment / plant / vessel / capacity requirements stated in the criteria
+ * Every line is the tender's own sentence (or its figures, in the table).
+ */
+function sortQualification(qualText, allText, source) {
+    const q = String(qualText || '');
+    const out = {};
+    const sents = sentencesOf(q);
+    const pick = (re, max, n = 2, pool = sents) => pool.filter((s) => re.test(s)).slice(0, n).map((s) => (s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, '')} …` : s));
+
+    const tidy = (s) => clean(s)
+        .replace(/^(?:note\s*\d*\s*[:\-–]+\s*)/i, '')
+        .replace(/\s+(?:\d{1,2}|[ivx]{1,4})\.\s*$/i, '')
+        .replace(/^[A-Z][A-Za-z ]{2,30}:\s*(?=\d+(?:\.\d+)+\s)/, '') // "The Bidder: 5.1 The Bidder shall…" → "5.1 The Bidder shall…"
+        .replace(/^(?:\(?[a-z]\)|\(?[ivx]{1,4}\)|\d+(?:\.\d+)*\.?)\s+/i, '');
+    // consortium / joint venture — only a sentence that says whether it is allowed
+    const RULE = /(?:not\s+)?(?:be\s+)?(?:permitted|allowed|eligible|accepted|applicable|considered)|shall\s+not|may\s+(?:also\s+)?(?:bid|participate|apply)/i;
+    const consPool = (pool) => pool.filter((s) => /consortium|joint\s+venture|\bJV\b/i.test(s) && RULE.test(s) && !/licen[cs]e|certificate/i.test(s));
+    let cons = consPool(sents);
+    if (!cons.length) cons = consPool(sentencesOf(String(allText).slice(0, 300000)));
+    if (cons.length) out.consortium = cons.slice(0, 2).map((s) => { const t = tidy(s); return t.length > 420 ? `${t.slice(0, 420).replace(/\s+\S*$/, '')} …` : t; }).join('\n');
+
+    // similar work experience
+    const flat = clean(q);
+    const OPT = /\b(?:at\s+least\s+)?(three|two|one|3|2|1)\s+(?:nos?\.?\s+)?similar\s+(?:completed\s+)?works?\s*(?:\(s\))?\s*,?\s*(?:each\s+)?(?:of\s+)?(?:costing|value|having\s+(?:a\s+)?(?:value|cost)|of\s+(?:value|cost))\s+(?:of\s+)?not\s+less\s+than\s+((?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d+)?\s*(?:\/-)?\s*(?:lakhs?|lacs?|crores?|cr\.?)?)(?:\s*\(?(?:excluding|exclusive\s+of|including|inclusive\s+of)\s+gst\)?)?/gi;
+    const rows = [];
+    let m;
+    while ((m = OPT.exec(flat)) && rows.length < 3) {
+        const n = WORDNUM[m[1].toLowerCase()];
+        const each = /each/i.test(m[0]) || n !== 'One';
+        if (!rows.some((r) => r.n === n)) rows.push({ n, text: `${n} similar completed work${n === 'One' ? '' : 's'}${each && n !== 'One' ? ', each' : ''} costing not less than`, value: clean(m[2]).replace(/\s*\/-$/, '/-') + (/gst/i.test(m[0]) ? ` (${/exclud|exclusive/i.test(m[0]) ? 'excl.' : 'incl.'} GST)` : '') });
+    }
+    const order = { Three: 0, Two: 1, One: 2 };
+    rows.sort((a, b) => order[a.n] - order[b.n]);
+    const period = (flat.match(/(?:during|in|within)\s+(?:the\s+)?last\s+(?:\d+|seven|five|three|ten)\s*(?:\(\s*\w+\s*\))?\s*years?[^.;:]{0,140}/i) || [])[0];
+    const means = (flat.match(/similar\s+works?\s*(?:\(s\))?\s*(?:shall\s+)?means?\s*[:\-–]?\s*[“"']?([^”"]{10,260}?)[”"']?(?=\.\s|\s*$|”)/i) || [])[1];
+    if (rows.length) {
+        const lines = [];
+        if (period) {
+            const p = clean(period).replace(/[,;:\s]+$/, '').replace(/,?\s*(?:at\s+least\s+)?(?:either|should\s+be\s+either|which\s+should\s+be\s+either|must\s+be\s+either)(?:\s+of\s+the\s+following)?\s*:?-?\s*$/i, '');
+            lines.push(`Successfully completed similar works ${p}, at least one of:`);
+        }
+        lines.push('Option | Requirement | Value');
+        rows.forEach((r, i) => lines.push(`(${'abc'[i]}) | ${r.text} | ${r.value}`));
+        if (means) lines.push(`Similar work means: ${clean(means).replace(/[“”"]/g, '')}`);
+        out.experience = lines.join('\n');
+    } else {
+        const exp = pick(/similar\s+works?|work\s+experience|experience\s+of/i, 360, 3);
+        if (exp.length) out.experience = exp.join('\n');
+    }
+
+    // turnover — the sentence with the figure, without its heading ("b) Financial Turnover") or notes
+    const turn = sents.filter((s) => /turn\s*-?\s*over/i.test(s) && /(?:rs\.?|inr|₹)\s*[\d,]/i.test(s)).slice(0, 2).map((s) => {
+        const t = tidy(s).replace(/^.*?\b(?:financial\s+criteria|financial\s+turnover|annual\s+turnover)\s*[:\-–]*\s*(?=[A-Z])/i, '')
+            .split(/\s+(?:note\s*\d*\s*[:\-–]|explanatory\s+notes?)/i)[0].trim();
+        return t.length > 380 ? `${t.slice(0, 380).replace(/\s+\S*$/, '')} …` : t;
+    });
+    if (turn.length) out.turnover = turn.join('\n');
+
+    // other conditions — requirement sentences only ("shall / must / should / not less than …")
+    const REQ = /\b(?:shall|must|should|required|not\s+less\s+than|minimum|valid)\b/i;
+    const other = sents.filter((s) => /net\s*worth|solvency|black\s*-?\s*list|debar|banned|suspended|\bepf\b|\besi\b|gst\s+registration|\bpan\b|iso\s*\d|licen[cs]e|class\s+(?:electrical\s+)?contractor|registration|land\s+border|\bmse\b|start-?up/i.test(s)
+        && REQ.test(s) && s.length > 30 && !/turn\s*-?\s*over|similar\s+works?|chartered\s+accountant|udin/i.test(s)).slice(0, 6)
+        .map((s) => { const t = tidy(s); return t.length > 260 ? `${t.slice(0, 260).replace(/\s+\S*$/, '')} …` : t; });
+    if (other.length) out.other = other.map((s) => `• ${s}`).join('\n');
+
+    // equipment / specification in the criteria — requirement sentences only
+    const equip = sents.filter((s) => /dredger|hopper|vessel|equipment|machinery|capacity\s+(?:of\s+)?not\s+less|age\s+of\s+the|classification\s+society/i.test(s)
+        && REQ.test(s) && s.length > 40 && !/turn\s*-?\s*over|similar\s+works?|tender\s+no/i.test(s)).slice(0, 4)
+        .map((s) => { const t = tidy(s); return t.length > 260 ? `${t.slice(0, 260).replace(/\s+\S*$/, '')} …` : t; });
+    if (equip.length) out.equipment = equip.map((s) => `• ${s}`).join('\n');
+
+    if (Object.keys(out).length && source) out.source = source;
+    return out;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Reading the files                                                  */
+/* ------------------------------------------------------------------ */
+
+function readingRank(d) {
+    const n = String(d.file_name || '');
+    if (/tender\s*details|\bNIT\b|notice\s*inviting|tender\s*notice/i.test(n)) return 95;
+    if (/tender\s*document|tender\s*paper|bid\s*document|e-?tender/i.test(n)) return 85;
+    if (/technical\s*(bid|specification)|specification|terms\s*of\s*reference|\bTOR\b/i.test(n)) return 75;
+    if (/scope|\bSOW\b/i.test(n)) return 70;
+    if (/\bATC\b|additional\s*terms/i.test(n)) return 65;
+    return 20;
+}
+
+async function readTender(tenderId, { force = false } = {}) {
+    await ensureColumn();
+    const [[t]] = await pool.query(
+        `SELECT t.id, t.reference_no, t.tender_reading, t.docs_fetched_at, s.adapter_type
+           FROM tenders t LEFT JOIN tender_sources s ON s.id = t.source_id WHERE t.id = ?`, [tenderId]);
+    if (!t) return null;
+    if (!force && t.tender_reading) { try { return JSON.parse(t.tender_reading); } catch { /* read again */ } }
+    if (inFlight.has(tenderId)) return inFlight.get(tenderId);
+    const job = (async () => {
+        if (t.adapter_type === 'gem' && !t.docs_fetched_at) {
+            await require('./tenderDocuments.service').getDocumentsBundle(tenderId).catch(() => {});
+        }
+        const [docs] = await pool.query('SELECT file_name, file_path, file_type FROM tender_documents WHERE tender_id = ?', [tenderId]);
+        const candidates = docs.filter((d) => d.file_path && S.isPdf(d) && !S.SKIP.test(d.file_name || ''))
+            .sort((a, b) => readingRank(b) - readingRank(a)).slice(0, MAX_FILES);
+        const files = [];
+        const scanned = [];
+        let unreachable = 0;
+        for (const d of candidates) {
+            const name = clean(d.file_name || 'Tender document').replace(/^Tender (?:document|notice) — /i, '').slice(0, 90) || 'Tender document';
+            try {
+                const buf = await S.download(d.file_path);
+                const pdf = await require('pdf-parse')(buf, { max: MAX_PAGES });
+                const text = pdf.text || '';
+                if (text.replace(/\s/g, '').length < 100 * Math.max(1, Math.min(pdf.numpages || 1, 3))) { scanned.push({ name, url: d.file_path, pages: pdf.numpages }); continue; }
+                files.push({ name, url: d.file_path, pages: pdf.numpages, text });
+            } catch (e) { unreachable++; console.log(`[Reader] ${t.reference_no}: ${name}: ${e.message}`); }
+        }
+
+        // Facts: the first file (by rank) that states each one
+        const facts = {};
+        const factSource = {};
+        for (const f of files) {
+            const lines = f.text.replace(/\r/g, '').split('\n');
+            for (const [key, spec] of Object.entries(FACTS)) {
+                if (facts[key]) continue;
+                // GeM: the period and validity come from GeM's own bid document (an ATC's first "period" can be anything)
+                if (t.adapter_type === 'gem' && (key === 'contract_period' || key === 'offer_validity')) continue;
+                const v = readFact(lines, spec);
+                if (v) { facts[key] = v; factSource[key] = f.name; }
+            }
+            if (!facts.contacts) { const c = readContacts(lines); if (c) { facts.contacts = c; factSource.contacts = f.name; } }
+        }
+        const all = files.map((f) => f.text).join('\n');
+        const bidding = all ? readBidding(all) : null;
+        if (bidding) facts.bid_type = bidding;
+        const portals = all ? readPortals(all) : [];
+        if (portals.length) facts.portal_urls = portals;
+        if (files.length || scanned.length) facts.document = [...files, ...scanned].map((f) => `${f.name}${f.pages ? ` — ${f.pages} page${f.pages === 1 ? '' : 's'}` : ''}`).join(' · ');
+
+        const parts = files.length ? sectionsFrom(files) : {};
+        const reading = {
+            read_at: new Date().toISOString(),
+            files: files.map((f) => ({ name: f.name, url: f.url, pages: f.pages })),
+            scanned, unreachable, facts, fact_source: factSource, parts,
+        };
+        // The scope note (status found / scanned / not_found / no_pdf) keeps working as before
+        const scopeResult = { tried: candidates.map((d) => clean(d.file_name)), extracted_at: reading.read_at };
+        if (parts.scope) Object.assign(scopeResult, { status: 'found', ...parts.scope });
+        else if (scanned.length) Object.assign(scopeResult, { status: 'scanned', file_name: scanned[0].name, file_url: scanned[0].url, pages: scanned[0].pages });
+        else if (!candidates.length) Object.assign(scopeResult, docs.length ? { status: 'not_found', tried: [], skipped: docs.map((d) => clean(d.file_name)).slice(0, 6) } : { status: 'no_pdf' });
+        else if (unreachable === candidates.length) scopeResult.status = 'unreachable';
+        else scopeResult.status = 'not_found';
+        await S.save(tenderId, scopeResult);
+        if (scopeResult.status !== 'unreachable') {
+            await pool.query('UPDATE tenders SET tender_reading = ? WHERE id = ?', [JSON.stringify(reading), tenderId]);
+        }
+        console.log(`[Reader] ${t.reference_no}: ${files.length} file(s) read — facts: ${Object.keys(facts).join(', ') || 'none'}; parts: ${Object.keys(parts).join(', ') || 'none'}`);
+        return reading;
+    })().finally(() => inFlight.delete(tenderId));
+    inFlight.set(tenderId, job);
+    return job;
+}
+
+async function cachedReading(tenderId) {
+    await ensureColumn();
+    const [[t]] = await pool.query('SELECT tender_reading FROM tenders WHERE id = ?', [tenderId]);
+    try { return t && t.tender_reading ? JSON.parse(t.tender_reading) : null; } catch { return null; }
+}
+
+module.exports = { readTender, cachedReading, readFact, FACTS, shape, sectionsFrom, sortQualification, sentencesOf, ensureColumn };

@@ -25,6 +25,28 @@ router.use('/admin', admin_routes_1.default);
 // Dashboard endpoint accessible to all authenticated users
 const auth_1 = require("../middleware/auth");
 const { pool } = require("../db");
+// Company letterhead for the Tender Assessment Word / PDF (one for the company): read (everyone),
+// change (analysts, managers, admins — the people who prepare assessment sheets)
+router.get('/letterhead', auth_1.authenticate, async (_req, res) => {
+    try {
+        const lh = require('../services/letterhead.service');
+        res.json(lh.forClient(await lh.getLetterhead()));
+    } catch (err) {
+        console.error('Letterhead error:', err.message);
+        res.status(500).json({ detail: 'Internal server error' });
+    }
+});
+router.put('/letterhead', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
+    try {
+        const lh = require('../services/letterhead.service');
+        res.json(lh.forClient(await lh.saveLetterhead(req.body || {}, req.user)));
+    } catch (err) {
+        if (err.statusCode) return res.status(err.statusCode).json({ detail: err.message });
+        console.error('Letterhead save error:', err.message);
+        res.status(500).json({ detail: 'Internal server error' });
+    }
+});
+
 router.get('/dashboard', auth_1.authenticate, async (_req, res) => {
     try {
         const now = new Date();
