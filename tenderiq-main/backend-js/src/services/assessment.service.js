@@ -263,9 +263,8 @@ async function getAssessment(tenderId) {
         company: saved.company ?? '',
         sheet_no: row ? row.sheet_no : null,
         prepared_on: saved.prepared_on ?? fmtDate(new Date()),
-        // Part A in the Word / PDF: 'note' (the default — like the note, every point), 'note_short', 'table' (short Ref. | Item | Details), 'full' (full text table)
-        // ('short' was the old name of the short table; sheets saved with it get the note layout, the new default)
-        scope_layout: ['note_short', 'table', 'full'].includes(saved.scope_layout) ? saved.scope_layout : 'note',
+        // Part A in the Word / PDF is always the full text table (8 Dec 2026: the other layouts were removed)
+        scope_layout: 'full',
     };
     // A field saved empty takes what the tender's documents say (read later than the sheet was saved);
     // anything the person typed stays as typed
@@ -476,35 +475,13 @@ async function assessmentDocx(tenderId) {
         }
         return out;
     }
-    const isNote = ['note', 'note_short'].includes(v.scope_layout);
     const partHeading = (t) => new Paragraph({ pageBreakBefore: true, spacing: { before: 0, after: 160 }, keepNext: true, // each Part on a new page, like the note
         border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: NAVY, space: 2 } },
         children: [new TextRun({ text: t, bold: true, color: NAVY, font: FONT, size: 28 })] });
 
-    /* Part A like the note (the default layout): sub-headings, text and points; site conditions as Item | Details */
-    function noteLayout(value, { table = false } = {}) {
-        const blocks = require('./scopeTable').noteBlocks(value, { short: v.scope_layout === 'note_short', table });
-        if (!blocks) return textBlock(value);
-        const out = [];
-        for (const b of blocks) {
-            if (b.h) out.push(new Paragraph({ spacing: { before: 240, after: 120 }, keepNext: true, children: runs(b.h, { bold: true, color: NAVY, size: 23 }) }));
-            else if (b.p) out.push(new Paragraph({ spacing: { after: 130, line: 280 }, alignment: AlignmentType.JUSTIFIED, children: runs(b.p) }));
-            else if (b.b) out.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 70, line: 264 }, children: runs(b.b) }));
-            else if (b.more) out.push(new Paragraph({ spacing: { before: 40, after: 120 }, children: runs(b.more, { italics: true, color: LIGHTGREY, size: 19 }) }));
-            else if (b.table) {
-                out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: b.table.map(([k, d]) => new TableRow({ cantSplit: true, children: [
-                    cell([new Paragraph({ children: runs(k, { bold: true }) })], { width: { size: 30, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
-                    cell([new Paragraph({ children: runs(d || '—') })], { width: { size: 70, type: WidthType.PERCENTAGE } }),
-                ] })) }));
-                out.push(new Paragraph({ spacing: { after: 120 }, children: [] }));
-            }
-        }
-        return out;
-    }
-
-    /* Part A as a table (layouts "table" and "full", scopeTable.js): Ref. | Item | Details, or Sl. | Scope item */
+    /* Part A as the full text table (scopeTable.js): Ref. | Item | Details, or Sl. | Scope item; every word of the box */
     function scopeTable(value) {
-        const p = require('./scopeTable').parseScope(value, { short: v.scope_layout === 'table' });
+        const p = require('./scopeTable').parseScope(value, { short: false });
         if (!p) return textBlock(value);
         const out = [];
         const textPara = (l) => new Paragraph({ spacing: { after: 130, line: 280 }, alignment: AlignmentType.JUSTIFIED, children: runs(l) });
@@ -519,7 +496,7 @@ async function assessmentDocx(tenderId) {
             const [w1, w2, w3] = p.kind === 'clauses' ? [8, 11, 81] : [8, 30, 62];
             out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [
                 new TableRow({ tableHeader: true, cantSplit: true, children: [headCell('Ref.', w1), headCell(p.kind === 'clauses' ? 'Clause' : 'Item', w2), headCell('Details', w3)] }),
-                ...p.rows.map((r) => new TableRow({ children: [
+                ...p.rows.map((r) => new TableRow({ cantSplit: true, children: [ // a row stays on one page
                     cell([new Paragraph({ children: runs(r.ref, { bold: true }) })], { width: { size: w1, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
                     cell([new Paragraph({ children: runs(r.title, { bold: true }) })], { width: { size: w2, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
                     cell(cellLines(r.lines), { width: { size: w3, type: WidthType.PERCENTAGE } }),
@@ -564,13 +541,10 @@ async function assessmentDocx(tenderId) {
             const legacy = s.key === 'qualification' ? 'qualification' : 'commercial';
             const subs = s.fields.filter((f) => f.key !== legacy);
             const anySub = subs.some((f) => !empty(v[f.key]));
-            const short = ['note_short', 'table'].includes(v.scope_layout);
             for (const f of anySub ? subs : s.fields.filter((x) => x.key === legacy || !x.optional)) {
                 if (f.optional && empty(v[f.key])) continue;
                 if (f.key !== legacy) children.push(subHeading(f.label.replace(/\s+—.*$/, '')));
-                // Part C in the short layout: the first sentence and up to 4 points per clause (like the note)
-                const val = short && s.key === 'commercial' && f.key !== 'comm_value_check' ? require('./scopeTable').shortenText(v[f.key]) : v[f.key];
-                children.push(...(empty(val) ? textBlock('') : sourceFirst(val)));
+                children.push(...(empty(v[f.key]) ? textBlock('') : sourceFirst(v[f.key])));
             }
         } else if (texts.length) {
             for (const f of texts) {
@@ -582,10 +556,10 @@ async function assessmentDocx(tenderId) {
                     children.push(subHeading(nA ? `A${nA + 1}. Site conditions` : 'Site conditions'));
                     const ls = String(v[f.key]).split('\n');
                     if (/^Source:\s/.test(ls[0])) children.push(para(ls.shift(), { italics: true, color: GREY, size: 19 }));
-                    children.push(...(isNote ? noteLayout(ls.join('\n'), { table: true }) : scopeTable(ls.join('\n'))));
+                    children.push(...scopeTable(ls.join('\n')));
                     continue;
                 }
-                children.push(...(f.key === 'scope' && !empty(v[f.key]) ? (isNote ? noteLayout(v[f.key]) : scopeTable(v[f.key])) : sourceFirst(v[f.key])));
+                children.push(...(f.key === 'scope' && !empty(v[f.key]) ? scopeTable(v[f.key]) : sourceFirst(v[f.key])));
             }
         } else {
             const fs = s.fields.filter((f) => !(f.optional && empty(v[f.key])));

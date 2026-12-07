@@ -12,14 +12,12 @@ import {
   X,
   AlertTriangle,
   RefreshCw,
-  Sparkles,
   Clock,
   CheckCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Modal } from '@/components/ui/modal';
 import api from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import AssessmentSheets from '@/components/assessment-sheets';
@@ -36,13 +34,6 @@ export default function TenderNotesPage() {
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
-  // Generate modal state
-  const [showGenerateModal, setShowGenerateModal] = useState(false);
-  const [tenders, setTenders] = useState([]);
-  const [templates, setTemplates] = useState([]);
-  const [selectedTender, setSelectedTender] = useState('');
-  const [selectedTemplate, setSelectedTemplate] = useState('');
-  const [generating, setGenerating] = useState(false);
   const [exporting, setExporting] = useState(null);
   const [sheetCount, setSheetCount] = useState(null);
 
@@ -69,47 +60,6 @@ export default function TenderNotesPage() {
   useEffect(() => {
     fetchNotes();
   }, [fetchNotes]);
-
-  const openGenerateModal = async () => {
-    setShowGenerateModal(true);
-    try {
-      const [tendersRes, templatesRes] = await Promise.allSettled([
-        api.get('/tenders', { params: { page_size: 100 } }),
-        api.get('/templates'),
-      ]);
-      if (tendersRes.status === 'fulfilled') {
-        setTenders(tendersRes.value.data.items || tendersRes.value.data || []);
-      }
-      if (templatesRes.status === 'fulfilled') {
-        setTemplates(templatesRes.value.data.items || templatesRes.value.data || []);
-      }
-    } catch {
-      // non-critical
-    }
-  };
-
-  const handleGenerate = async () => {
-    if (!selectedTender) return;
-    try {
-      setGenerating(true);
-      const payload = { tender_id: selectedTender };
-      if (selectedTemplate) payload.template_id = selectedTemplate;
-      const res = await api.post('/tender-notes/generate', payload);
-      const note = res.data;
-      setShowGenerateModal(false);
-      setSelectedTender('');
-      setSelectedTemplate('');
-      if (note?.id) {
-        navigate(`/tender-notes/${note.id}`);
-      } else {
-        fetchNotes();
-      }
-    } catch {
-      // handled by interceptor
-    } finally {
-      setGenerating(false);
-    }
-  };
 
   const handleExport = async (noteId, format) => {
     try {
@@ -144,11 +94,6 @@ export default function TenderNotesPage() {
             <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">Tender Notes</h1>
             <p className="mt-1 text-sm text-gray-500">{sheetCount !== null && `${sheetCount} assessment sheet${sheetCount === 1 ? "" : "s"} · `}{total} note{total === 1 ? "" : "s"}</p>
           </div>
-          <Button onClick={openGenerateModal} variant="primary" size="md" className="self-start sm:self-auto">
-            <Sparkles className="h-4 w-4" />
-            <span className="hidden sm:inline">Generate Note</span>
-            <span className="sm:hidden">Generate</span>
-          </Button>
         </div>
 
         {/* Search and filter bar */}
@@ -201,7 +146,7 @@ export default function TenderNotesPage() {
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <FileText className="mb-3 h-10 w-10 text-gray-300" />
               <p className="text-sm font-medium text-gray-600">No tender notes found</p>
-              <p className="mt-1 text-sm text-gray-400">Generate a note to get started</p>
+              <p className="mt-1 text-sm text-gray-400">Notes made earlier are listed here</p>
             </div>
           ) : (
             <>
@@ -306,44 +251,6 @@ export default function TenderNotesPage() {
         </div>
       </div>
 
-      {/* Generate Note Modal */}
-      <Modal isOpen={showGenerateModal} onClose={() => setShowGenerateModal(false)} title="Generate Tender Note" size="lg">
-        <div className="space-y-4">
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-700">Select Tender *</label>
-            <select
-              value={selectedTender}
-              onChange={(e) => setSelectedTender(e.target.value)}
-              className="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
-            >
-              <option value="">Choose a tender...</option>
-              {tenders.map((t) => (
-                <option key={t.id} value={t.id}>{t.title}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-700">Template (optional)</label>
-            <select
-              value={selectedTemplate}
-              onChange={(e) => setSelectedTemplate(e.target.value)}
-              className="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
-            >
-              <option value="">Default template</option>
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-          </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="outline" onClick={() => setShowGenerateModal(false)}>Cancel</Button>
-            <Button onClick={handleGenerate} loading={generating} disabled={!selectedTender}>
-              <Sparkles className="h-4 w-4" />
-              Generate
-            </Button>
-          </div>
-        </div>
-      </Modal>
     </>
   );
 }

@@ -115,37 +115,7 @@ router.get('/', auth_1.authenticate, async (req, res) => {
         res.status(500).json({ detail: 'Internal server error' });
     }
 });
-// POST /generate
-router.post('/generate', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
-    try {
-        const { tender_id, template_id } = req.body;
-        if (!tender_id) {
-            throw new errorHandler_1.AppError('tender_id is required', 422);
-        }
-        const note = await noteService.generateNote(tender_id, template_id, req.user.id);
-        res.status(201).json(note);
-    }
-    catch (err) {
-        if (err instanceof errorHandler_1.AppError)
-            return res.status(err.statusCode).json({ detail: err.message });
-        console.error('Generate note error:', err);
-        res.status(500).json({ detail: 'Internal server error' });
-    }
-});
-// POST /generate/:tender_id
-router.post('/generate/:tender_id', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
-    try {
-        const { template_id } = req.body;
-        const tenderId = req.params.tender_id;
-        const note = await noteService.generateNote(tenderId, template_id, req.user.id);
-        res.status(201).json(note);
-    }
-    catch (err) {
-        if (err instanceof errorHandler_1.AppError)
-            return res.status(err.statusCode).json({ detail: err.message });
-        res.status(500).json({ detail: 'Internal server error' });
-    }
-});
+// (POST /generate and /generate/:tender_id were removed on 8 Dec 2026 with the Generate note feature)
 // GET /assessments — saved Tender Assessment Sheets, listed on the Tender Notes page
 // (must stay above /:note_id)
 router.get('/assessments', auth_1.authenticate, async (req, res) => {

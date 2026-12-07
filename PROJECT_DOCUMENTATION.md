@@ -1115,6 +1115,25 @@ Quick checks: `GET /health` (API + sync), `https://tenderiq-theta.vercel.app/api
     - **Running page headers** — a short line (not a sentence, not a list item) printed on 3 or more pages of the same file, e.g. "DREDGING CORPORATION OF INDIA LIMITED" / "E-TENDER" — are left out too (`readTender`); the reader keeps the list in `reading.running_lines`.
     - **Sheets saved before:** `getAssessment` takes both out of saved text as well, and joins a sentence the page break had cut in two ("… requirements as" + "desired by …").
     - Seen on GeM/2026/B/8231229 (DCI agency services): "27 | P a g e" in Part A and "32 | P a g e" in C4 are gone; all 6 saved sheets checked — none left.
+167. **Generate Note removed; Part A always the full text table:**
+    - **Generate Note** is gone:
+        - the **Generate Note** button and its pop-up on the Tender Notes page;
+        - the routes `POST /tender-notes/generate` and `/tender-notes/generate/:tender_id`;
+        - `generateNote()` and its two helpers in `note.service.js`;
+        - the audit-trail rules for them.
+    - Notes made earlier are still listed, opened, edited and downloaded. Old audit entries keep the label "Note generated". The tender assessment sheet is the way to make a note now.
+    - **Part A layout:** the four-way switch (Like the note — full / short, Short table, Full text table) is replaced by one line, "In the Word / PDF: full text table — Ref. | Item | Details, every word of the box".
+        - `scope_layout` is always `full`.
+        - Part A and Site conditions print as Ref. | Item | Details (or Ref. | Clause | Details / Sl. | Scope item) with every word.
+        - Part C is never shortened.
+        - Each table row stays on one page (`cantSplit`).
+        - The note-style code is removed: `noteBlocks`, `listItems` and `shortenText` in `scopeTable.js`, and the copies in the print view.
+    - Everything else from steps 161–166 is unchanged:
+        - one part per page and no Part D;
+        - spacing as in step 165;
+        - key facts read from the tender;
+        - no page numbers.
+    - Cochin T10 is 6 pages; the reference file was rebuilt.
 
 
 

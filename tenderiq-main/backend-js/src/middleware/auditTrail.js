@@ -55,8 +55,6 @@ const RULES = [
     ['POST', `/tenders/${ID}/tags/[^/]+/delete`, 'tender', 'remove_tag'],
     ['POST', `/tenders/${ID}/comments`, 'tender', 'add_comment'],
     // Tender notes
-    ['POST', '/tender-notes/generate', 'tender_note', 'generate_note'],
-    ['POST', `/tender-notes/generate/${ID}`, 'tender_note', 'generate_note'],
     ['PATCH', `/tender-notes/${ID}`, 'tender_note', 'update_note'],
     ['POST', `/tender-notes/${ID}/export/[^/]+`, 'tender_note', 'export_note'],
     // Alert settings (marking alerts read is not recorded — too noisy)
