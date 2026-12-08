@@ -522,11 +522,17 @@ export function TenderAssessmentPrint() {
         const rows = [];
         while (i < ls.length && ls[i].includes(' | ')) { rows.push(ls[i].split('|').map((c) => c.trim())); i++; }
         i--;
-        out.push(<table key={i} className="grid"><tbody>{rows.map((r, ri) => <tr key={ri}>{r.map((c, ci) => (ri === 0 ? <th key={ci} className="hd">{c}</th> : <td key={ci}>{c}</td>))}</tr>)}</tbody></table>);
-      } else if (/^\s*([A-Z]\d{1,2}\.|\d+(?:\.\d+)+\.?)\s+\S/.test(l) && l.trim().length <= 110) out.push(<h3 key={i}>{l.trim()}</h3>);
+        // like the Word file: an "Option" / "Ref." column narrow, centred and bold; amounts bold in an Option table
+        const head0 = String(rows[0][0] || '').replace(/\.$/, '').toLowerCase();
+        const keyed = ['option', 'ref', 'sl', 'clause'].includes(head0);
+        out.push(<table key={i} className="grid"><tbody>{rows.map((r, ri) => <tr key={ri}>{r.map((c, ci) => (ri === 0
+          ? <th key={ci} className="hd" style={keyed && ci === 0 ? { width: '11%' } : undefined}>{c}</th>
+          : <td key={ci} style={{ ...(keyed && ci === 0 ? { textAlign: 'center', fontWeight: 700 } : {}), ...(head0 === 'option' && ci >= 2 ? { fontWeight: 700 } : {}) }}>{c}</td>))}</tr>)}</tbody></table>);
+      } else if (/^\s*>\s/.test(l)) out.push(<p key={i} className="quote">{l.replace(/^\s*>\s/, '')}</p>);
+      else if (/^\s*([A-Z]\d{1,2}\.|\d+(?:\.\d+)+\.?)\s+\S/.test(l) && l.trim().length <= 110) out.push(<h3 key={i}>{l.trim()}</h3>);
       else if (/^\s*[•●▪\-*–]\s+/.test(l)) out.push(<ul key={i}><li>{l.replace(/^\s*[•●▪\-*–]\s+/, '')}</li></ul>);
       else if (/^Source:\s/.test(l.trim())) out.push(<p key={i} className="src">{l.trim()}</p>);
-      else if (/^\s*(NOTE\b|!\s)/.test(l)) out.push(<div key={i} className="note">{l.replace(/^\s*!\s/, '')}</div>);
+      else if (/^\s*(NOTE\b|!\s)/.test(l)) out.push(<div key={i} className="note">{l.replace(/^\s*!\s/, '').replace(/^\s*NOTE\s+/, '')}</div>);
       else out.push(<p key={i}>{l.trim()}</p>);
     }
     return <>{out}</>;
@@ -565,7 +571,8 @@ export function TenderAssessmentPrint() {
         .ta-print ul { margin: 0 0 5px 22px; padding: 0; list-style: disc outside; }
         .ta-print ul li { display: list-item; line-height: 1.35; }
         .ta-print .src { color: #404040; font-style: italic; font-size: 9.5pt; }
-        .ta-print .note { background: #FDECEA; color: #8B1A10; border-left: 4px solid #8B1A10; padding: 5px 8px; margin: 5px 0; }
+        .ta-print .note { background: #FDECEA; color: #8B1A10; border-left: 4px solid #8B1A10; padding: 5px 8px; margin: 5px 0; font-weight: 700; }
+        .ta-print .quote { font-style: italic; border-left: 4px solid #1F3864; padding: 2px 0 2px 12px; margin: 4px 0 8px 12px; text-align: left; }
         .ta-print table.scope td.lbl { background: #EEF1F7; font-weight: 700; }
         .ta-print table.scope td.num { background: #EEF1F7; font-weight: 700; text-align: center; width: 7%; }
         .ta-print table.scope td ul { margin: 3px 0 4px 18px; }
@@ -598,15 +605,40 @@ export function TenderAssessmentPrint() {
           const legacy = s.key;
           const subs = s.fields.filter((f) => f.key !== legacy);
           const anySub = subs.some((f) => !blank(v[f.key]));
+          const shown = (anySub ? subs : s.fields.filter((x) => x.key === legacy || !x.optional)).filter((f) => !(f.optional && blank(v[f.key])));
+          // Same as the Word file: the basis line in bold above B1; fields sharing a number (B3) under one
+          // heading; "Clause 2.2" lines and "• Clause 2.3 — …" points give the clause(s) in the heading
+          const basis = shown.find((f) => f.key === 'qual_basis');
+          const groups = [];
+          for (const f of shown) {
+            if (f.key === 'qual_basis') continue;
+            const num = (f.label.match(/^([BC]\d+)\./) || [])[1] || f.key;
+            const last = groups[groups.length - 1];
+            if (last && last.num === num) last.fields.push(f); else groups.push({ num, title: f.label.replace(/\s+—.*$/, ''), fields: [f] });
+          }
           return (
             <div key={s.key}>
               <h2>{s.title}</h2>
-              {(anySub ? subs : s.fields.filter((x) => x.key === legacy || !x.optional)).filter((f) => !(f.optional && blank(v[f.key]))).map((f) => {
-                const val = v[f.key];
+              {basis && <p style={{ fontWeight: 700 }}>{String(v[basis.key]).trim()}</p>}
+              {groups.map((g) => {
+                const clauses = [];
+                const bodies = g.fields.map((f) => {
+                  if (blank(v[f.key])) return '';
+                  const ls = String(v[f.key]).replace(/\r/g, '').split('\n');
+                  for (let k = 0; k < Math.min(2, ls.length); k++) {
+                    const m = ls[k].trim().match(/^Clauses?\s+([\d.]+(?:\s*(?:to|-|–|&|and)\s*[\d.]+)?)$/i);
+                    if (m) { clauses.push(m[1]); ls.splice(k, 1); break; }
+                  }
+                  ls.forEach((l) => { const m = l.match(/^\s*[•●▪\-*–]\s+Clause\s+([\d.]+)\s+—/); if (m) clauses.push(m[1]); });
+                  return ls.join('\n');
+                });
+                const uniq = clauses.filter((c, i) => clauses.indexOf(c) === i);
+                const shownBodies = uniq.length === 1 ? bodies.map((b) => b.replace(/^(\s*[•●▪\-*–]\s+)Clause\s+[\d.]+\s+—\s+/gm, '$1')) : bodies;
+                const suffix = g.num === legacy || !uniq.length ? '' : uniq.length === 1 ? ` — Clause ${uniq[0]}` : ` — Clauses ${uniq[0]} to ${uniq[uniq.length - 1]}`;
                 return (
-                  <React.Fragment key={f.key}>
-                    {f.key !== legacy && <h3>{f.label.replace(/\s+—.*$/, '')}</h3>}
-                    <SourceFirst text={val} />
+                  <React.Fragment key={g.num}>
+                    {g.num !== legacy && <h3>{g.title}{suffix}</h3>}
+                    {g.fields.map((f, i) => (blank(v[f.key]) ? (g.fields.length > 1 ? null : <SourceFirst key={f.key} text="" />) : <SourceFirst key={f.key} text={shownBodies[i]} />))}
                   </React.Fragment>
                 );
               })}

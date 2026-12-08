@@ -45,12 +45,17 @@ const SECTIONS = [
     ] },
     // Sorted like the note (8 Dec 2026): each part has its own field, printed under its own sub-heading
     { key: 'qualification', title: 'PART B — QUALIFICATION CRITERIA', fields: [
+        // Like the note (8 Dec 2026): a basis line above B1; B3 = turnover + other conditions, one point per
+        // clause; B4 equipment as a Ref. | Requirement table; B5 technical evaluation; B6 availability.
+        // A first line "Clause 2.2" is printed in the sub-heading ("B2. Similar work experience — Clause 2.2").
+        ['qual_basis', 'Basis of the criteria — printed in bold above B1', 'long', true],
         ['qual_consortium', 'B1. Consortium / joint venture', 'long', true],
         ['qual_experience', 'B2. Similar work experience', 'text'],
-        ['qual_turnover', 'B3. Financial turnover', 'long'],
-        ['qual_other', 'B4. Other conditions — net worth, registrations, licences, debarment', 'text', true],
-        ['qual_equipment', 'B5. Equipment / specification', 'text', true],
-        ['qual_evaluation', 'B6. Technical evaluation', 'text', true],
+        ['qual_turnover', 'B3. Turnover and other conditions — turnover', 'long'],
+        ['qual_other', 'B3. Turnover and other conditions — net worth, registrations, licences, debarment', 'text', true],
+        ['qual_equipment', 'B4. Equipment / specification', 'text', true],
+        ['qual_evaluation', 'B5. Technical evaluation', 'text', true],
+        ['qual_availability', 'B6. Availability and substitution', 'text', true],
         ['qualification', 'Full criteria text from the tender (printed only when B1–B6 are empty)', 'text', true],
     ] },
     { key: 'commercial', title: 'PART C — COMMERCIAL MECHANISM', fields: [
@@ -209,7 +214,7 @@ function autoValues({ t, d, docs }) {
         qual_experience: d.experience_years ? `Years of past experience required: ${d.experience_years}` : (t.experience_criteria || null),
         qual_other: Array.isArray(d.required_documents) && d.required_documents.length
             ? ['Documents the bidder must submit:', ...d.required_documents.map((x) => `• ${x}`)].join('\n') : null,
-        qual_consortium: null, qual_equipment: null, qual_evaluation: null,
+        qual_consortium: null, qual_equipment: null, qual_evaluation: null, qual_basis: null, qual_availability: null,
         comm_penalty: null, comm_compensation: null, comm_payment: null, comm_price: null, comm_security: null, comm_value_check: null,
         site_conditions: null,
         eligible: null, risks: null, recommendation: null, prepared_by: null, reviewed_by: null,
@@ -558,17 +563,29 @@ async function assessmentDocx(tenderId) {
                 while (i < lines.length && lines[i].includes(' | ')) { rows.push(lines[i].split('|').map((c) => c.trim())); i++; }
                 i--;
                 const cols = Math.max(...rows.map((r) => r.length));
+                // Like the note's B2 / B4 tables: "Option" / "Ref." column narrow, centred and bold; in an
+                // Option table the amounts (Value, OR executed quantity) are bold too
+                const head0 = String(rows[0][0] || '').replace(/\.$/, '').toLowerCase();
+                const keyed = ['option', 'ref', 'sl', 'clause'].includes(head0);
+                const widths = keyed ? (cols === 2 ? [12, 88] : cols === 3 ? [12, 58, 30] : cols === 4 ? [10, 44, 23, 23] : null) : null;
                 out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: rows.map((r, ri) => new TableRow({ tableHeader: ri === 0, cantSplit: true, children:
-                    Array.from({ length: cols }, (_, ci) => cell([new Paragraph({ children: runs(r[ci] || '', ri === 0 ? { bold: true } : {}) })],
-                        ri === 0 ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: HEAD } } : {})) })) }));
+                    Array.from({ length: cols }, (_, ci) => {
+                        const strong = ri === 0 || (keyed && ci === 0) || (head0 === 'option' && ci >= 2);
+                        return cell([new Paragraph({ alignment: keyed && ci === 0 && ri > 0 ? AlignmentType.CENTER : undefined, children: runs(r[ci] || '', strong ? { bold: true } : {}) })],
+                            { ...(ri === 0 ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: HEAD } } : {}), ...(widths ? { width: { size: widths[ci], type: WidthType.PERCENTAGE } } : {}) });
+                    }) })) }));
                 out.push(new Paragraph({ spacing: { after: 120 }, children: [] }));
+            } else if (/^\s*>\s/.test(ln)) {
+                // an explanation from the tender ("> Similar work means …"): italic, with a navy bar on the left, like the note
+                out.push(new Paragraph({ spacing: { before: 60, after: 100, line: 264 }, indent: { left: 240 },
+                    border: { left: { style: BorderStyle.SINGLE, size: 18, color: NAVY, space: 10 } }, children: runs(ln.replace(/^\s*>\s/, ''), { italics: true }) }));
             } else if (SUB.test(ln) && ln.trim().length <= 110) {
                 out.push(new Paragraph({ spacing: { before: 240, after: 120 }, keepNext: true, children: runs(ln.trim(), { bold: true, color: NAVY, size: 23 }) }));
             } else if (BULLET.test(ln)) {
                 out.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 70, line: 264 }, children: runs(ln.replace(BULLET, '')) }));
             } else if (NOTE.test(ln)) {
                 out.push(new Paragraph({ spacing: { before: 80, after: 80 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: NOTE_BG },
-                    border: { left: { style: BorderStyle.SINGLE, size: 18, color: NOTE_TX, space: 6 } }, children: runs(ln.replace(/^\s*!\s/, ''), { color: NOTE_TX }) }));
+                    border: { left: { style: BorderStyle.SINGLE, size: 18, color: NOTE_TX, space: 6 } }, children: runs(ln.replace(/^\s*!\s/, '').replace(/^\s*NOTE\s+/, ''), { color: NOTE_TX, bold: true }) })); // (bold red, like the note)
             } else {
                 out.push(new Paragraph({ spacing: { after: 130, line: 280 }, alignment: AlignmentType.JUSTIFIED, children: runs(ln.trim()) }));
             }
@@ -641,10 +658,37 @@ async function assessmentDocx(tenderId) {
             const legacy = s.key === 'qualification' ? 'qualification' : 'commercial';
             const subs = s.fields.filter((f) => f.key !== legacy);
             const anySub = subs.some((f) => !empty(v[f.key]));
-            for (const f of anySub ? subs : s.fields.filter((x) => x.key === legacy || !x.optional)) {
-                if (f.optional && empty(v[f.key])) continue;
-                if (f.key !== legacy) children.push(subHeading(f.label.replace(/\s+—.*$/, '')));
-                children.push(...(empty(v[f.key]) ? textBlock('') : sourceFirst(v[f.key])));
+            const shown = (anySub ? subs : s.fields.filter((x) => x.key === legacy || !x.optional)).filter((f) => !(f.optional && empty(v[f.key])));
+            // Like the note: the basis line in bold above B1; fields sharing a number (B3 turnover + other
+            // conditions) under one sub-heading; the clause number(s) in the sub-heading —
+            // "B2. Similar work experience — Clause 2.2", "B3. Turnover and other conditions — Clauses 2.3 to 2.6"
+            const groups = [];
+            for (const f of shown) {
+                if (f.key === 'qual_basis') { children.push(para(String(v[f.key]).trim(), { bold: true }, { spacing: { after: 160, line: 280 } })); continue; }
+                const num = (f.label.match(/^([BC]\d+)\./) || [])[1] || f.key;
+                const last = groups[groups.length - 1];
+                if (last && last.num === num) last.fields.push(f); else groups.push({ num, title: f.label.replace(/\s+—.*$/, ''), fields: [f] });
+            }
+            for (const g of groups) {
+                const clauses = [];
+                const bodies = g.fields.map((f) => {
+                    if (empty(v[f.key])) return '';
+                    const ls = String(v[f.key]).replace(/\r/g, '').split('\n');
+                    // a "Clause 2.2" line among the first two lines goes into the sub-heading
+                    for (let k = 0; k < Math.min(2, ls.length); k++) {
+                        const m = ls[k].trim().match(/^Clauses?\s+([\d.]+(?:\s*(?:to|-|–|&|and)\s*[\d.]+)?)$/i);
+                        if (m) { clauses.push(m[1]); ls.splice(k, 1); break; }
+                    }
+                    // and the "• Clause 2.3 — …" points give the range
+                    ls.forEach((l) => { const m = l.match(/^\s*[•●▪\-*–]\s+Clause\s+([\d.]+)\s+—/); if (m) clauses.push(m[1]); });
+                    return ls.join('\n');
+                });
+                const uniq = clauses.filter((c, i) => clauses.indexOf(c) === i);
+                // all the points from one clause: it is in the sub-heading, not repeated before every point
+                if (uniq.length === 1) bodies.forEach((b, i) => { bodies[i] = b.replace(/^(\s*[•●▪\-*–]\s+)Clause\s+[\d.]+\s+—\s+/gm, '$1'); });
+                const suffix = g.num === legacy || !uniq.length ? '' : uniq.length === 1 ? ` — Clause ${uniq[0]}` : ` — Clauses ${uniq[0]} to ${uniq[uniq.length - 1]}`;
+                if (g.num !== legacy) children.push(subHeading(`${g.title}${suffix}`));
+                g.fields.forEach((f, i) => { children.push(...(empty(v[f.key]) ? (g.fields.length > 1 ? [] : textBlock('')) : sourceFirst(bodies[i]))); });
             }
         } else if (texts.length) {
             for (const f of texts) {
@@ -735,6 +779,9 @@ function applyReading(auto, reading, src) {
     if (q.consortium) auto.qual_consortium = q.consortium;
     if (q.other) auto.qual_other = auto.qual_other && /Documents the bidder/.test(auto.qual_other) ? `${q.other}\n${auto.qual_other}` : q.other;
     if (q.equipment) auto.qual_equipment = q.equipment;
+    if (q.basis) auto.qual_basis = q.basis;
+    if (q.evaluation) auto.qual_evaluation = q.evaluation;
+    if (q.availability) auto.qual_availability = q.availability;
     // Part C, each kind on its own
     const ck = p.commercial_by_kind || {};
     auto.comm_penalty = ck.penalty || null;

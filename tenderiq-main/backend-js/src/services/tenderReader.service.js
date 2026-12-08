@@ -466,7 +466,9 @@ function sectionsFrom(files) {
     if (qual) {
         parts.qualification = { text: `Source: the tender's “${qual.file.name}”, section “${qual.heading.replace(/[:\s]+$/, '')}”.\n${shape(qual.text, 'B').text}`, file_name: qual.file.name };
     }
-    parts.qual = sortQualification(qual ? qual.text : '', allText, qual ? `${qual.file.name}, “${qual.heading.replace(/[:\s]+$/, '').slice(0, 70)}”` : null);
+    // (the section's own number — "11. PRE-QUALIFICATION CRITERIA" → 11 — for criteria printed without one)
+    const qualNum = qual ? ((qual.heading.match(/^\s*(\d{1,2}(?:\.\d{1,2}){0,2})[.)]?\s/) || [])[1] || null) : null;
+    parts.qual = sortQualification(qual ? qual.text : '', allText, qual ? `${qual.file.name}, “${qual.heading.replace(/[:\s]+$/, '').slice(0, 70)}”` : null, qualNum);
     // C — commercial mechanism, each kind on its own (payment, penalty / incentive, price variation, security)
     const blocks = [];
     const byKind = {};
@@ -493,17 +495,23 @@ function sectionsFrom(files) {
 
 /** Sentences of a text (not split at "Rs.", "i.e.", "No." …). */
 function sentencesOf(text) {
-    const t = clean(text);
+    // A new clause or list item at the start of a line starts a new sentence too ("… 8,084 Lakh." / "2.1 In case
+    // of …", "… Cubic Metre" / "b) Two similar …"), so clauses are not glued together
+    const chunks = String(text || '').replace(/\r/g, '')
+        .split(/\n(?=[ \t]*(?:\d{1,2}(?:\.\d{1,2}){0,3}[.)]?[ \t]+[A-Z(“"]|\(?[a-z]\)[ \t]|\(?[ivx]{1,4}\)[ \t]|[•●▪][ \t]|Explanation\b|Note\b|NOTE\b))/);
     const out = [];
-    let start = 0;
-    const re = /(?<=[a-z0-9)\]%"”'/-])[.;](?=\s+[A-Z(“"]|\s*$)/gi;
-    let m;
-    while ((m = re.exec(t))) {
-        if (ABBREV.test(t.slice(Math.max(0, m.index - 6), m.index))) continue;
-        out.push(t.slice(start, m.index + 1).trim());
-        start = m.index + 1;
+    for (const chunk of chunks) {
+        const t = clean(chunk);
+        let start = 0;
+        const re = /(?<=[a-z0-9)\]%"”'/-])[.;](?=\s+[A-Z(“"]|\s*$)/gi;
+        let m;
+        while ((m = re.exec(t))) {
+            if (ABBREV.test(t.slice(Math.max(0, m.index - 6), m.index))) continue;
+            out.push(t.slice(start, m.index + 1).trim());
+            start = m.index + 1;
+        }
+        if (start < t.length) out.push(t.slice(start).trim());
     }
-    if (start < t.length) out.push(t.slice(start).trim());
     return out.filter((s) => s.length > 3);
 }
 
@@ -519,33 +527,84 @@ const WORDNUM = { one: 'One', two: 'Two', three: 'Three', '1': 'One', '2': 'Two'
  *  equipment   — equipment / plant / vessel / capacity requirements stated in the criteria
  * Every line is the tender's own sentence (or its figures, in the table).
  */
-function sortQualification(qualText, allText, source) {
+/**
+ * The clause number a sentence sits under, as the tender prints it ("2.2", "5.1", "31.1"): the last
+ * number at the start of a line before the sentence. headNum: the section's own number, if none.
+ */
+function clauseFinder(text, headNum) {
+    const t = String(text || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ');
+    const flat = t.replace(/\s+/g, ' ');
+    const marks = [];
+    for (const m of t.matchAll(/(?:^|\n)\s*(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s*(?=[A-Z(“"]|\n)/g)) {
+        if (/^0/.test(m[1])) continue;
+        marks.push({ at: t.slice(0, m.index).replace(/\s+/g, ' ').length, num: m[1] });
+    }
+    // a dotted clause number printed in the middle of a line, after a sentence or a label
+    // ("… evidence. 8.1 Financial Criteria: The bidder …", "The Bidder: 5.1 The Bidder shall …")
+    for (const m of t.matchAll(/(?<=[.;:]\s{1,3})(\d{1,2}\.\d{1,2}(?:\.\d{1,2})?)\s+(?=[A-Z][a-z]+\s)(?!(?:Crores?|Lakhs?|Lacs?|Million)\b)/g)) {
+        marks.push({ at: t.slice(0, m.index).replace(/\s+/g, ' ').length, num: m[1] });
+    }
+    marks.sort((a, b) => a.at - b.at);
+    return (s) => {
+        const key = clean(s).slice(0, 40);
+        const at = key ? flat.indexOf(key) : -1;
+        if (at < 0) return headNum || null;
+        let num = null;
+        for (const mk of marks) { if (mk.at <= at) num = mk.num; else break; }
+        // "1." inside section 11 is a list item, not clause 1: the section's own number then; with no
+        // section number (the whole tender), only a dotted clause number ("31.1") is trusted
+        if (num && !num.includes('.')) return headNum || null;
+        return num || headNum || null;
+    };
+}
+
+function sortQualification(qualText, allText, source, headNum) {
     const q = String(qualText || '');
     const out = {};
     const sents = sentencesOf(q);
+    const clauseInQual = clauseFinder(q, headNum);
+    const all = String(allText || '').slice(0, 400000);
+    let clauseInAll = null; // made only when needed (B4 – B6 look through the whole tender)
+    const clauseAll = (s) => { if (!clauseInAll) clauseInAll = clauseFinder(all); return clauseInAll(s); };
+    const allSents = (() => { let c = null; return () => (c || (c = sentencesOf(all))); })();
     const pick = (re, max, n = 2, pool = sents) => pool.filter((s) => re.test(s)).slice(0, n).map((s) => (s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, '')} …` : s));
 
     const tidy = (s) => clean(s)
+        // the next clause printed in the same run of text ("… another Bid. 2.1.2 Unless the context …") is cut off
+        // (not an amount: "Rs.10.8 Crore")
+        .replace(/(?<=[.;:])\s+\d{1,2}\.\d{1,2}(?:\.\d{1,2})?\s+(?=[A-Z][a-z]+\s)(?!(?:Crores?|Lakhs?|Lacs?|Million|Thousand)\b)[\s\S]*$/, '')
         .replace(/^(?:note\s*\d*\s*[:\-–]+\s*)/i, '')
         .replace(/\s+(?:\d{1,2}|[ivx]{1,4})\.\s*$/i, '')
         .replace(/^[A-Z][A-Za-z ]{2,30}:\s*(?=\d+(?:\.\d+)+\s)/, '') // "The Bidder: 5.1 The Bidder shall…" → "5.1 The Bidder shall…"
         .replace(/^(?:\(?[a-z]\)|\(?[ivx]{1,4}\)|\d+(?:\.\d+)*\.?)\s+/i, '');
     // consortium / joint venture — only a sentence that says whether it is allowed
     const RULE = /(?:not\s+)?(?:be\s+)?(?:permitted|allowed|eligible|accepted|applicable|considered)|shall\s+not|may\s+(?:also\s+)?(?:bid|participate|apply)/i;
-    const consPool = (pool) => pool.filter((s) => /consortium|joint\s+venture|\bJV\b/i.test(s) && RULE.test(s) && !/licen[cs]e|certificate/i.test(s));
+    // (not a form's heading — "ANNEX-III … on the letterhead of the lead member of Consortium" — or a definition)
+    // (also the rules for a consortium's members: "the Lead Member's credentials should contribute towards more
+    // than 50% …")
+    const consPool = (pool) => pool.filter((s) => /consortium|joint\s+venture|\bJV\b/i.test(s)
+        && (RULE.test(s) || /lead\s+member|each\s+(?:of\s+the\s+)?(?:remaining\s+)?members?|credentials|contribut\w+\s+towards|share\s+of/i.test(s))
+        && !/licen[cs]e|certificate|annex|appendix|power\s+of\s+attorney|letter\s*head|shall\s+mean|\bmeans\b|definition|format|sub-?\s*contractor/i.test(s));
     let cons = consPool(sents);
     if (!cons.length) cons = consPool(sentencesOf(String(allText).slice(0, 300000)));
-    if (cons.length) out.consortium = cons.slice(0, 2).map((s) => { const t = tidy(s); return t.length > 420 ? `${t.slice(0, 420).replace(/\s+\S*$/, '')} …` : t; }).join('\n');
+    if (cons.length) {
+        const cl = consPool(sents).length ? clauseInQual(tidy(cons[0])) : clauseAll(tidy(cons[0])); // (looked up with the tidied sentence, which starts after its clause number)
+        out.consortium = (cl ? `Clause ${cl}\n` : '') + cons.slice(0, 2).map((s) => { const t = tidy(s); return t.length > 420 ? `${t.slice(0, 420).replace(/\s+\S*$/, '')} …` : t; }).join('\n');
+    }
 
     // similar work experience
     const flat = clean(q);
-    const OPT = /\b(?:at\s+least\s+)?(three|two|one|3|2|1)\s+(?:nos?\.?\s+)?similar\s+(?:completed\s+)?works?\s*(?:\(s\))?\s*,?\s*(?:each\s+)?(?:of\s+)?(?:costing|value|having\s+(?:a\s+)?(?:value|cost)|of\s+(?:value|cost))\s+(?:of\s+)?not\s+less\s+than\s+((?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d+)?\s*(?:\/-)?\s*(?:lakhs?|lacs?|crores?|cr\.?)?)(?:\s*\(?(?:excluding|exclusive\s+of|including|inclusive\s+of)\s+gst\)?)?/gi;
+    const OPT = /\b(?:at\s+least\s+)?(three|two|one|3|2|1)\s+(?:nos?\.?\s+)?similar\s+(?:completed\s+)?works?\s*(?:\(s\))?\s*,?\s*(?:each\s+)?(?:of\s+)?(?:costing|value|having\s+(?:a\s+)?(?:value|cost)|of\s+(?:value|cost))\s+(?:of\s+)?not\s+less\s+than\s+(?:the\s+amount\s+equal\s+(?:(?:to|of)\s+)?|an?\s+amount\s+of\s+)?((?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d+)?\s*(?:\/-)?\s*(?:lakhs?|lacs?|crores?|cr\.?)?)(?:\s*\(?(?:excluding|exclusive\s+of|including|inclusive\s+of)\s+gst\)?)?/gi;
     const rows = [];
     let m;
+    // (and the quantity the tender accepts instead of the value, when it gives one: "… or 0.752 Million Cubic Metre")
+    // (… "(or) an area of 5,600 sft" — a quantity, an area or a length)
+    const QTY = /^[\s,;]*(?:\/-)?[\s,;]*(?:\(\s*or\s*\)|\bor\b|\/)\s*(?:an?\s+(?:area|quantity|length)\s+of\s+|executed\s+(?:a\s+)?quantity\s+of\s+)?([\d.,]+\s*(?:lakh\s+|million\s+|thousand\s+)?(?:cubic\s+met(?:re|er)s?|cum\b|cu\.?\s*m\b|m3\b|m³|mt\b|metric\s+tonnes?|tonnes?|km\b|kms\b|s(?:q\.?\s*)?ft\b|sq\.?\s*f(?:ee)?t\b|square\s+(?:feet|met(?:re|er)s?)|sq\.?\s*m(?:etres?|eters?)?\b|sqm\b|m²|rmt\b|running\s+met(?:re|er)s?))/i;
     while ((m = OPT.exec(flat)) && rows.length < 3) {
         const n = WORDNUM[m[1].toLowerCase()];
         const each = /each/i.test(m[0]) || n !== 'One';
-        if (!rows.some((r) => r.n === n)) rows.push({ n, text: `${n} similar completed work${n === 'One' ? '' : 's'}${each && n !== 'One' ? ', each' : ''} costing not less than`, value: clean(m[2]).replace(/\s*\/-$/, '/-') + (/gst/i.test(m[0]) ? ` (${/exclud|exclusive/i.test(m[0]) ? 'excl.' : 'incl.'} GST)` : '') });
+        const qty = (flat.slice(m.index + m[0].length, m.index + m[0].length + 120).match(QTY) || [])[1];
+        if (!rows.some((r) => r.n === n)) rows.push({ n, text: `${n} similar completed work${n === 'One' ? '' : 's'}${each && n !== 'One' ? ', each' : ''} costing not less than`, value: clean(m[2]).replace(/\s*\/-$/, '/-') + (/gst/i.test(m[0]) ? ` (${/exclud|exclusive/i.test(m[0]) ? 'excl.' : 'incl.'} GST)` : ''), ...(qty ? { qty: clean(qty) } : {}) });
     }
     // The same criteria printed as a table: column headers "(i) Average annual financial turnover … as
     // mentioned below | a) Three similar completed works … b) Two … c) One … (in Rs. Lakhs)", then a row
@@ -576,44 +635,108 @@ function sortQualification(qualText, allText, source) {
     }
     const order = { Three: 0, Two: 1, One: 2 };
     rows.sort((a, b) => order[a.n] - order[b.n]);
-    const period = (flat.match(/(?:during|in|within)\s+(?:the\s+)?last\s+(?:\d+|seven|five|three|ten)\s*(?:\(\s*\w+\s*\))?\s*years?[^.;:]{0,140}/i) || [])[0];
+    // the period, from the experience sentence itself (not the turnover's "during the last three years …")
+    const PERIOD_RE = /(?:during|in|within)\s+(?:the\s+)?last\s+(?:\d+|seven|five|three|ten)\s*(?:\(\s*\w+\s*\))?\s*years?[^.;:]{0,140}/i;
+    const expSentence = sents.find((s) => /similar\s+(?:completed\s+)?(?:works?|contracts?)|experience/i.test(s) && PERIOD_RE.test(s) && !/turn\s*-?\s*over/i.test(s));
+    const period = ((expSentence || '').match(PERIOD_RE) || flat.slice(Math.max(0, flat.search(/similar\s+(?:works?|contracts?)/i) - 300)).match(PERIOD_RE) || [])[0];
     const means = (flat.match(/similar\s+works?\s*(?:\(s\))?\s*(?:shall\s+)?means?\s*[:\-–]?\s*[“"']?([^”"]{10,260}?)[”"']?(?=\.\s|\s*$|”)/i) || [])[1];
+    // explanations the tender gives with the criteria ("Explanation I: …", sub-contractor / JV experience),
+    // printed in a side-bar box under the table, like the note ("> " lines)
+    const explain = sents.filter((s) => /^\s*explanation\b|sub-?\s*contractor|experience\s+(?:as|of)\s+(?:a\s+)?(?:sub-?\s*contractor|joint\s+venture|jv)|similar\s+works?\s+(?:shall\s+)?means?/i.test(s) && s.length > 30)
+        .map((s) => tidy(s)).filter((s) => !(means && clean(s).toLowerCase().includes(clean(means).toLowerCase().slice(0, 40)))).slice(0, 2);
+    const expClause = rows.length || means ? clauseInQual(sents.find((s) => /similar\s+works?/i.test(s)) || '') : null;
     if (rows.length) {
         const lines = [];
+        if (expClause) lines.push(`Clause ${expClause}`);
         if (period) {
             const p = clean(period).replace(/[,;:\s]+$/, '').replace(/,?\s*(?:at\s+least\s+)?(?:either|any|should\s+be\s+(?:either|any)|which\s+should\s+be\s+(?:either|any)|must\s+be\s+(?:either|any))(?:\s+of\s+the\s+following)?\s*:?-?\s*$/i, '');
             lines.push(`Successfully completed similar works ${p}, at least one of:`);
         }
-        lines.push('Option | Requirement | Value');
-        rows.forEach((r, i) => lines.push(`(${'abc'[i]}) | ${r.text} | ${r.value}`));
-        if (means) lines.push(`Similar work means: ${clean(means).replace(/[“”"]/g, '')}`);
+        const withQty = rows.some((r) => r.qty);
+        lines.push(`Option | Requirement | Value${withQty ? ' | OR executed quantity' : ''}`);
+        rows.forEach((r, i) => lines.push(`(${'abc'[i]}) | ${r.text} | ${r.value}${withQty ? ` | ${r.qty || '—'}` : ''}`));
+        if (means) lines.push(`> Similar work means: ${clean(means).replace(/[“”"]/g, '')}`);
+        explain.forEach((s) => lines.push(`> ${s.length > 360 ? `${s.slice(0, 360).replace(/\s+\S*$/, '')} …` : s}`));
         out.experience = lines.join('\n');
     } else {
         const exp = pick(/similar\s+works?|work\s+experience|experience\s+of/i, 360, 3);
-        if (exp.length) out.experience = exp.join('\n');
+        if (exp.length) out.experience = (expClause || clauseInQual(exp[0]) ? `Clause ${expClause || clauseInQual(exp[0])}\n` : '') + exp.join('\n');
     }
+
+    // what the criteria are worked out on ("Pre-Qualification Criteria has been fixed on the ANNUAL ESTIMATED
+    // TENDER VALUE (1/7th of total estimated value) being INR 8,084 LAKH") — printed above B1, like the note
+    const basis = sents.find((s) => /(?:criteria|requirements?)[^.]{0,80}\b(?:fixed|based|worked\s+out|arrived|calculated|determined)\b[^.]{0,40}\b(?:on|at|with\s+reference\s+to)\b[^.]{0,200}(?:estimated|annual|tender\s+value|contract\s+value)/i.test(s) && s.length < 400);
+    if (basis) out.basis = tidy(basis);
 
     // turnover — the sentence with the figure, without its heading ("b) Financial Turnover") or notes
     const turn = sents.filter((s) => /turn\s*-?\s*over/i.test(s) && /(?:rs\.?|inr|₹)\s*[\d,]/i.test(s)).slice(0, 2).map((s) => {
-        const t = tidy(s).replace(/^.*?\b(?:financial\s+criteria|financial\s+turnover|annual\s+turnover)\s*[:\-–]*\s*(?=[A-Z])/i, '')
+        // a heading before the sentence ("b) Financial Turnover: …", "Annual Turnover The applicant …") goes —
+        // not the words inside a sentence ("They should have annual turnover of at least …")
+        // (the heading is taken off first, then the sentence tidied — "… 8.1 Financial Criteria: The bidder …")
+        const t = tidy(clean(s).replace(/^.*?\b(?:[Ff]inancial\s+[Cc]riteria|[Ff]inancial\s+[Tt]urnover|[Aa]nnual\s+[Tt]urnover|FINANCIAL\s+(?:CRITERIA|TURNOVER)|ANNUAL\s+TURNOVER)(?:\s*[:\-–]+\s*|\s+(?=[A-Z]))/, ''))
             .split(/\s+(?:note\s*\d*\s*[:\-–]|explanatory\s+notes?)/i)[0].trim();
         return t.length > 380 ? `${t.slice(0, 380).replace(/\s+\S*$/, '')} …` : t;
     });
-    if (tableTurnover) out.turnover = tableTurnover;
-    else if (turn.length) out.turnover = turn.join('\n');
+    // B3 like the note: one point per clause, "• Clause 2.3 — …" (the clause number where the tender prints one)
+    const point = (s, cl) => `• ${cl ? `Clause ${cl} — ` : ''}${s}`;
+    const turnClause = tableTurnover ? clauseInQual(sents.find((s) => /turn\s*-?\s*over/i.test(s)) || '') : null;
+    if (tableTurnover) out.turnover = point(tableTurnover, turnClause);
+    else if (turn.length) {
+        const srcTurn = sents.filter((s) => /turn\s*-?\s*over/i.test(s) && /(?:rs\.?|inr|₹)\s*[\d,]/i.test(s)).slice(0, 2);
+        out.turnover = turn.map((s, i) => point(s, clauseInQual(s))).join('\n');
+    }
 
     // other conditions — requirement sentences only ("shall / must / should / not less than …")
     const REQ = /\b(?:shall|must|should|required|not\s+less\s+than|minimum|valid)\b/i;
-    const other = sents.filter((s) => /net\s*worth|solvency|black\s*-?\s*list|debar|banned|suspended|\bepf\b|\besi\b|gst\s+registration|\bpan\b|iso\s*\d|licen[cs]e|class\s+(?:electrical\s+)?contractor|registration|land\s+border|\bmse\b|start-?up/i.test(s)
-        && REQ.test(s) && s.length > 30 && !/turn\s*-?\s*over|similar\s+works?|chartered\s+accountant|udin/i.test(s)).slice(0, 6)
-        .map((s) => { const t = tidy(s); return t.length > 260 ? `${t.slice(0, 260).replace(/\s+\S*$/, '')} …` : t; });
-    if (other.length) out.other = other.map((s) => `• ${s}`).join('\n');
+    const otherSrc = sents.filter((s) => /net\s*worth|solvency|black\s*-?\s*list|debar|banned|suspended|\bepf\b|\besi\b|gst\s+registration|\bpan\b|iso\s*\d|licen[cs]e|class\s+(?:electrical\s+)?contractor|registration|land\s+border|\bmse\b|start-?up|failed\s+to\s+perform|terminated|work\s+orders?\s*\(?s?\)?|performance\s+certificate|audited/i.test(s)
+        && REQ.test(s) && s.length > 30 && !/turn\s*-?\s*over|similar\s+works?|chartered\s+accountant|udin/i.test(s)).slice(0, 6);
+    const other = otherSrc.map((s) => { const t = tidy(s); return t.length > 260 ? `${t.slice(0, 260).replace(/\s+\S*$/, '')} …` : t; });
+    if (other.length) out.other = other.map((s, i) => point(s, clauseInQual(s))).join('\n');
 
-    // equipment / specification in the criteria — requirement sentences only
-    const equip = sents.filter((s) => /dredger|hopper|vessel|equipment|machinery|capacity\s+(?:of\s+)?not\s+less|age\s+of\s+the|classification\s+society/i.test(s)
-        && REQ.test(s) && s.length > 40 && !/turn\s*-?\s*over|similar\s+works?|tender\s+no/i.test(s)).slice(0, 4)
-        .map((s) => { const t = tidy(s); return t.length > 260 ? `${t.slice(0, 260).replace(/\s+\S*$/, '')} …` : t; });
-    if (equip.length) out.equipment = equip.map((s) => `• ${s}`).join('\n');
+    // B4 — equipment / specification the bidder must deploy: a Ref. | Requirement table (the tender's own
+    // item letters when it prints them), and its "… will be technically rejected" sentence as a red NOTE
+    // (only what the contractor must deploy / offer — not a shipyard's capability to build a vessel)
+    const equipSrc = sents.filter((s) => /dredger|hopper|vessel|equipment|machinery|capacity\s+(?:of\s+)?not\s+less|age\s+of\s+the|classification\s+society/i.test(s)
+        && /deploy\w*|to\s+be\s+(?:used|provided|mobili[sz]ed)\s+(?:for|on|at)|offered\s+(?:dredger|vessel|equipment)|specification\s+of\s+(?:the\s+)?(?:dredger|vessel|equipment)|(?:dredger|vessel)\s+shall\s+(?:have|be)/i.test(s)
+        && REQ.test(s) && s.length > 40 && !/turn\s*-?\s*over|similar\s+works?|tender\s+no|shipyard|construct(?:ed|ion)\s+(?:of\s+)?(?:the\s+)?(?:proposed|tendered)/i.test(s)
+        // (the rejection sentence goes in the red note; availability / substitution is B6)
+        && !/rejected|substitut\w+|unavailable|availab\w+[^.]{0,60}days/i.test(s)).slice(0, 8);
+    const reject = (equipSrc.length ? sents : allSents()).find((s) => /(?:technically\s+rejected|(?:bid|offer|tender)s?\s+(?:shall|will)\s+be\s+(?:summarily\s+)?rejected)/i.test(s)
+        && /specification|dredger|vessel|equipment|machinery|deploy/i.test(s) && s.length < 400);
+    if (equipSrc.length) {
+        const lines = [];
+        const cl = clauseInQual(equipSrc[0]);
+        if (cl) lines.push(`Clause ${cl}`);
+        if (reject) lines.push(`NOTE ${tidy(reject)}`);
+        if (equipSrc.length >= 3) {
+            lines.push('Ref. | Requirement');
+            // the reference: the tender's own item letter, or its clause number (30.1), else (a), (b) …
+            const cls = equipSrc.map((s) => clauseInQual(tidy(s)));
+            const byClause = cls.every((c, i) => c && c.includes('.') && cls.indexOf(c) === i);
+            equipSrc.forEach((s, i) => {
+                const own = (clean(s).match(/^\(?([a-z]|[ivx]{1,4})\)\s/i) || [])[1];
+                const t = tidy(s);
+                const ref = own ? `(${own})` : byClause ? cls[i] : `(${'abcdefgh'[i]})`;
+                lines.push(`${ref} | ${(t.length > 300 ? `${t.slice(0, 300).replace(/\s+\S*$/, '')} …` : t).replace(/\|/g, '/')}`);
+            });
+        } else equipSrc.forEach((s) => { const t = tidy(s); lines.push(`• ${t.length > 300 ? `${t.slice(0, 300).replace(/\s+\S*$/, '')} …` : t}`); });
+        out.equipment = lines.join('\n');
+    }
+
+    // B5 — technical evaluation (how bids are judged technically), wherever the tender states it
+    const evalSrc = allSents().filter((s) => /technical(?:ly)?\s+evaluat\w+|evaluation\s+of\s+(?:the\s+)?technical|technical\s+(?:bid|proposal)s?\s+(?:shall|will)\s+be\s+(?:evaluated|assessed|examined)/i.test(s)
+        && REQ.test(s) && s.length > 50 && s.length < 500 && !/\bpage\s+\d|contents|^\s*\d+\s*$/i.test(s))
+        .filter((s, i, a) => a.findIndex((x) => clean(x) === clean(s)) === i).slice(0, 3); // (no repeats)
+    if (evalSrc.length) {
+        const cl = clauseAll(evalSrc[0]);
+        out.evaluation = (cl ? `Clause ${cl}\n` : '') + evalSrc.map((s) => tidy(s)).join('\n');
+    }
+
+    // B6 — availability and substitution of the equipment / team the contract depends on
+    const availSrc = allSents().filter((s) => (/availab\w*[^.]{0,100}\b(?:\d+\s*days?\s+in\s+a\s+year|days\s+in\s+a\s+year|fully\s+operational|operational\s+condition|working\s+condition)/i.test(s)
+        || /substitut\w+\s+(?:dredger|vessel|equipment|crew|personnel|staff)|(?:dredger|vessel|equipment)[^.]{0,60}\b(?:substitut\w+|replaced?)\b/i.test(s))
+        && REQ.test(s) && s.length > 40 && s.length < 450).filter((s, i, a) => a.findIndex((x) => clean(x) === clean(s)) === i).slice(0, 5);
+    if (availSrc.length) out.availability = availSrc.map((s) => point(tidy(s), clauseAll(s))).join('\n');
 
     if (Object.keys(out).length && source) out.source = source;
     return out;
