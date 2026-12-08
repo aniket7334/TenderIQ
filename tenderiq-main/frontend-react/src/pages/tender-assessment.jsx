@@ -503,13 +503,15 @@ function ScopeTable({ text, Fallback, short }) {
     <>
       {p.intro.map((l, i) => <p key={`i${i}`}>{l}</p>)}
       {p.kind === 'parts' || p.kind === 'clauses' ? (
-        <table className="scope"><tbody>
+        <table className="scope"><thead>
           <tr><th className="hd" style={{ width: '7%' }}>Ref.</th><th className="hd" style={{ width: p.kind === 'clauses' ? '10%' : '28%' }}>{p.kind === 'clauses' ? 'Clause' : 'Item'}</th><th className="hd">Details</th></tr>
+          </thead><tbody>
           {p.rows.map((r) => <tr key={r.ref}><td className="lbl">{r.ref}</td><td className="lbl">{r.title}</td><td>{cellLines(r.lines)}</td></tr>)}
         </tbody></table>
       ) : (
-        <table className="scope"><tbody>
+        <table className="scope"><thead>
           <tr><th className="hd" style={{ width: '7%' }}>Sl.</th><th className="hd">Scope item</th></tr>
+          </thead><tbody>
           {p.items.map((it, i) => <tr key={i}><td className="num">{i + 1}</td><td>{it}</td></tr>)}
         </tbody></table>
       )}
@@ -552,9 +554,10 @@ export function TenderAssessmentPrint() {
         // ("Sl. No." — an item table from the tender: Sl. No. | Description | Quantity …)
         const head0 = String(rows[0][0] || '').replace(/\.?\s*no\.?$/i, '').replace(/\.$/, '').toLowerCase();
         const keyed = ['option', 'ref', 'sl', 'clause'].includes(head0);
-        out.push(<table key={i} className="grid"><tbody>{rows.map((r, ri) => <tr key={ri}>{r.map((c, ci) => (ri === 0
+        const rowOf = (r, ri) => <tr key={ri}>{r.map((c, ci) => (ri === 0
           ? <th key={ci} className="hd" style={keyed && ci === 0 ? { width: head0 === 'sl' ? '9%' : '11%' } : head0 === 'sl' && ci === 2 ? { width: '22%' } : undefined}>{c}</th>
-          : <td key={ci} style={{ ...(keyed && ci === 0 ? { textAlign: 'center', fontWeight: 700 } : {}), ...(head0 === 'option' && ci >= 2 ? { fontWeight: 700 } : {}) }}>{c}</td>))}</tr>)}</tbody></table>);
+          : <td key={ci} style={{ ...(keyed && ci === 0 ? { textAlign: 'center', fontWeight: 700 } : {}), ...(head0 === 'option' && ci >= 2 ? { fontWeight: 700 } : {}) }}>{c}</td>))}</tr>;
+        out.push(<table key={i} className={head0 === 'sl' ? 'ta-tbl items' : 'ta-tbl'}><thead>{rowOf(rows[0], 0)}</thead><tbody>{rows.slice(1).map((r, k) => rowOf(r, k + 1))}</tbody></table>);
       } else if (/^\s*>\s/.test(l)) out.push(<p key={i} className="quote">{l.replace(/^\s*>\s/, '')}</p>);
       else if (/^\s*([A-Z]\d{1,2}\.|\d+(?:\.\d+)+\.?)\s+\S/.test(l) && l.trim().length <= 110) out.push(<h3 key={i}>{l.trim()}</h3>);
       else if (/^\s*[•●▪\-*–]\s+/.test(l)) out.push(<ul key={i}><li>{l.replace(/^\s*[•●▪\-*–]\s+/, '')}</li></ul>);
@@ -571,10 +574,20 @@ export function TenderAssessmentPrint() {
     return <Marked text={text} />;
   };
 
+  // The footer of every PDF page, like the Word file: "<tender name, cut at a whole word> | Page N". Printed in the
+  // page margin (@page margin box): Chrome then leaves out its own date / page title / web address on the PDF
+  const fullName = String(v.name_of_work || data.source.title || '').replace(/\s+/g, ' ').trim();
+  const shortName = fullName.length > 80 ? `${fullName.slice(0, 80).replace(/\s+\S*$/, '')} …` : fullName;
+  const cssText = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ')}"`;
   return (
     <div className="ta-print">
       <style>{`
-        @page { size: A4; margin: 16mm 17mm 15mm; }
+        @page {
+          size: A4; margin: 16mm 17mm 15mm;
+          @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; }
+          @bottom-left { content: ""; } @bottom-right { content: ""; }
+          @bottom-center { content: ${cssText(`${shortName}  |  Page `)} counter(page); font-family: Calibri, Carlito, 'Segoe UI', Arial, sans-serif; font-size: 8pt; color: #808080; }
+        }
         body { background: #fff !important; }
         .ta-print { font-family: Calibri, Carlito, 'Segoe UI', Arial, sans-serif; color: #000; font-size: 10.5pt; line-height: 1.4; max-width: 760px; margin: 0 auto; padding: 24px; }
         .ta-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -586,6 +599,8 @@ export function TenderAssessmentPrint() {
         .ta-print .auth { text-align: center; font-weight: 700; font-size: 12pt; margin: 0; }
         .ta-print .summary { text-align: center; color: #404040; margin: 2px 0 12px; }
         .ta-print table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
+        .ta-print tr { break-inside: avoid; } .ta-print thead { display: table-header-group; }
+        .ta-print table.items { table-layout: fixed; }
         .ta-print th, .ta-print td { border: 1px solid #000; padding: 6px 9px; vertical-align: top; text-align: left; }
         .ta-print table.facts th { width: 27%; background: #EEF1F7; font-weight: 700; }
         .ta-print th.hd { background: #C5D9F0; font-weight: 700; }

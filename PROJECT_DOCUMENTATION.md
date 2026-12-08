@@ -1337,3 +1337,14 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
     - The page has no unsaved changes when it leaves (the save just finished), so the browser does not ask "Leave site?".
     - Files: `frontend-react/src/pages/tender-assessment.jsx` (save → navigate with `state.savedTenderId`), `pages/tender-notes.jsx` and `components/assessment-sheets.jsx` (the highlight).
     - Checked locally: TA-2026-010 → Save → Tender Notes, the sheet at the top marked "Just saved", v4.
+180. **PDF of the Assessment sheet fixed (the print view saved as PDF):**
+    - **How the PDF is made:** the PDF button opens `/tenders/:id/assessment/print`; the browser's print window opens and the user chooses "Save as PDF". Checked on the live site (it opens and loads) and locally by printing the page with Chrome (puppeteer-core) exactly as "Save as PDF" does.
+    - **What was wrong in the PDF:**
+        - Chrome printed its own header and footer on every page: the date and time, the page title, and the page's web address (`https://…/tenders/<id>/assessment/print`) with "1/7";
+        - no footer like the Word file (tender name | Page N);
+        - long tables (Part A's item table, Ref. | Item | Details) did not repeat their header row on the next page, and a row could split across two pages.
+    - **Fixed** (`frontend-react/src/pages/tender-assessment.jsx`, print view):
+        - every PDF page has the Word file's footer, in the page margin: "<tender name, cut at a whole word> | Page N" (CSS `@page` margin boxes). With the page's own footer, Chrome no longer prints its date, title and web address;
+        - table header rows are a real table head (`<thead>`), so they repeat at the top of every page; a row is kept on one page;
+        - the "a | b" tables were named `grid`, which is also a Tailwind class (`display: grid`). With the header in its own head row this laid the header and the rows out apart (different column widths); renamed `ta-tbl`. The item table has fixed column widths.
+    - **Checked:** TA-2026-010 (7 pages: item table with its header on pages 2–4, footer "SUPPLY OF DES ITEMS … | Page N") and the GeM agency tender (Part A Ref. / Item / Details table and Part B option table, header repeated).
