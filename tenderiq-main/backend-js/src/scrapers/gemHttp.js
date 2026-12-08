@@ -17,7 +17,9 @@ const PROXY_KEY = process.env.GEM_PROXY_KEY;
 const useProxy = !!(PROXY_URL && PROXY_KEY);
 
 async function relayAdapter(config) {
-    const url = axios.getUri(config);
+    // The relay fetches https addresses only; DCI lists its PDFs as "http://dredge-india.com/files/…",
+    // which the same site serves over https too (8 Dec 2026: an http link was refused at once, nothing read)
+    const url = axios.getUri(config).replace(/^http:\/\//i, 'https://');
     // "GeM relay …" for GeM, "India relay …" for the other Indian portals (see indiaRelay.js)
     const label = /gem.gov.in/i.test(url) ? 'GeM relay' : 'India relay';
     const site = (() => { try { return new URL(url).host; } catch { return 'the site'; } })();

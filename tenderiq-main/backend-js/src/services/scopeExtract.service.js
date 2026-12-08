@@ -285,16 +285,35 @@ function rank(doc) {
 
 const isPdf = (d) => /pdf/i.test(d.file_type || '') || /\.pdf(\?|#|$)/i.test(d.file_path || '') || /upload_nas|slafds/i.test(d.file_path || '');
 
+// Port websites whose tender lists answer the live server (Render, Singapore) directly, but whose files
+// may not: tried directly first, then through the India relay (Mumbai). Not always through the relay:
+// it carries at most 3 MB, and some of their tender PDFs are bigger (Mumbai 4.4 MB) — 8 Dec 2026
+const RELAY_FALLBACK = /^(?:www\.)?(?:cochinport|mumbaiport|deendayalport)\.gov\.in$/i;
+
 async function download(url) {
     const gem = /gem\.gov\.in/i.test(url);
-    const http = gem ? require('../scrapers/gemHttp').gemHttp : axios;
-    const res = await http.get(url, {
-        responseType: 'arraybuffer', timeout: 45000, maxContentLength: MAX_BYTES,
-        headers: { 'User-Agent': UA, Accept: 'application/pdf,*/*' },
-    });
-    const buf = Buffer.from(res.data);
-    if (buf.slice(0, 5).toString() !== '%PDF-') throw new Error('not a PDF');
-    return buf;
+    const { gemHttp, relayAdapter, useProxy } = require('../scrapers/gemHttp');
+    const host = (() => { try { return new URL(url).hostname; } catch { return ''; } })();
+    const fallback = useProxy && RELAY_FALLBACK.test(host);
+    const get = async (http, timeout) => {
+        const res = await http.get(url, {
+            responseType: 'arraybuffer', timeout, maxContentLength: MAX_BYTES,
+            headers: { 'User-Agent': UA, Accept: 'application/pdf,*/*' },
+        });
+        const buf = Buffer.from(res.data);
+        if (buf.slice(0, 5).toString() !== '%PDF-') throw new Error('not a PDF');
+        return buf;
+    };
+    // (dredge-india.com, New Mangalore … go through the relay by themselves: indiaRelay.js)
+    if (!fallback) return get(gem ? gemHttp : axios, 45000);
+    try {
+        return await get(axios, 20000);
+    } catch (e) {
+        // refused / no answer / 403 from Singapore → the same file from Mumbai
+        if (e.response && e.response.status !== 403) throw e;
+        console.log(`[Download] ${host} did not answer the server directly (${e.code || e.message}) — trying the India relay`);
+        return get(axios.create({ adapter: relayAdapter }), 45000);
+    }
 }
 
 async function readPdf(buf) {
