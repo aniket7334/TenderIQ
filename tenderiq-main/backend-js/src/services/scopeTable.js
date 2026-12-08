@@ -84,4 +84,25 @@ function parseScope(text, { short = false } = {}) {
     };
 }
 
-module.exports = { parseScope, firstSentence, BULLET };
+/**
+ * A scope holding a table of 2+ "a | b | c" rows among ordinary text (an item table read from the tender,
+ * scopeExtract.service.js): [{ table: false, text }, { table: true, text }, …] in order. Blank text pieces
+ * are left out.
+ */
+function splitTables(text) {
+    const segs = [];
+    const lines = String(text || '').replace(/\r/g, '').split('\n');
+    for (let i = 0; i < lines.length;) {
+        let k = i;
+        while (k < lines.length && lines[k].includes(' | ')) k++;
+        if (k - i >= 2) { segs.push({ table: true, text: lines.slice(i, k).join('\n') }); i = k; continue; }
+        const start = i;
+        i = Math.max(k, i + 1);
+        while (i < lines.length && !(lines[i].includes(' | ') && (lines[i + 1] || '').includes(' | '))) i++;
+        const t = lines.slice(start, i).join('\n');
+        if (t.trim()) segs.push({ table: false, text: t });
+    }
+    return segs;
+}
+
+module.exports = { parseScope, splitTables, firstSentence, BULLET };

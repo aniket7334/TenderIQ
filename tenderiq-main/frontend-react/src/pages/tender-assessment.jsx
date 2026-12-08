@@ -467,7 +467,29 @@ function parseScope(text, { short = false } = {}) {
   };
 }
 
+/* A scope holding an item table ("Sl. No. | Description | Quantity …" rows read from the tender) among
+   ordinary text — same as splitTables() in backend-js/src/services/scopeTable.js */
+function splitTables(text) {
+  const segs = [];
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  for (let i = 0; i < lines.length;) {
+    let k = i;
+    while (k < lines.length && lines[k].includes(' | ')) k++;
+    if (k - i >= 2) { segs.push({ table: true, text: lines.slice(i, k).join('\n') }); i = k; continue; }
+    const start = i;
+    i = Math.max(k, i + 1);
+    while (i < lines.length && !(lines[i].includes(' | ') && (lines[i + 1] || '').includes(' | '))) i++;
+    const t = lines.slice(start, i).join('\n');
+    if (t.trim()) segs.push({ table: false, text: t });
+  }
+  return segs;
+}
+
 function ScopeTable({ text, Fallback, short }) {
+  const segs = splitTables(text);
+  if (segs.some((g) => g.table)) {
+    return <>{segs.map((g, i) => (g.table ? <Fallback key={i} text={g.text} /> : <ScopeTable key={i} text={g.text} Fallback={Fallback} short={short} />))}</>;
+  }
   const p = parseScope(text, { short });
   if (!p) return <Fallback text={text} />;
   const cellLines = (ls) => (ls.length ? ls : ['—']).map((l, i) => (SCOPE_BULLET.test(l)
@@ -523,10 +545,11 @@ export function TenderAssessmentPrint() {
         while (i < ls.length && ls[i].includes(' | ')) { rows.push(ls[i].split('|').map((c) => c.trim())); i++; }
         i--;
         // like the Word file: an "Option" / "Ref." column narrow, centred and bold; amounts bold in an Option table
-        const head0 = String(rows[0][0] || '').replace(/\.$/, '').toLowerCase();
+        // ("Sl. No." — an item table from the tender: Sl. No. | Description | Quantity …)
+        const head0 = String(rows[0][0] || '').replace(/\.?\s*no\.?$/i, '').replace(/\.$/, '').toLowerCase();
         const keyed = ['option', 'ref', 'sl', 'clause'].includes(head0);
         out.push(<table key={i} className="grid"><tbody>{rows.map((r, ri) => <tr key={ri}>{r.map((c, ci) => (ri === 0
-          ? <th key={ci} className="hd" style={keyed && ci === 0 ? { width: '11%' } : undefined}>{c}</th>
+          ? <th key={ci} className="hd" style={keyed && ci === 0 ? { width: head0 === 'sl' ? '9%' : '11%' } : head0 === 'sl' && ci === 2 ? { width: '22%' } : undefined}>{c}</th>
           : <td key={ci} style={{ ...(keyed && ci === 0 ? { textAlign: 'center', fontWeight: 700 } : {}), ...(head0 === 'option' && ci >= 2 ? { fontWeight: 700 } : {}) }}>{c}</td>))}</tr>)}</tbody></table>);
       } else if (/^\s*>\s/.test(l)) out.push(<p key={i} className="quote">{l.replace(/^\s*>\s/, '')}</p>);
       else if (/^\s*([A-Z]\d{1,2}\.|\d+(?:\.\d+)+\.?)\s+\S/.test(l) && l.trim().length <= 110) out.push(<h3 key={i}>{l.trim()}</h3>);

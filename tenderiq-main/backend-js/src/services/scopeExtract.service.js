@@ -90,9 +90,100 @@ function reflow(lines) {
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/*
+ * An item table inside the scope (supply tenders, 8 Dec 2026): "Sl. No. | Description | Approx. Required
+ * Quantity for 3 years | Delivery schedule …". pdf-parse gives each cell on its own line(s); joined as text it
+ * lost quantities ("2 WASHING POWDER SURF / EXCEL 500 GMS (PKTS)" without its 5800). It is kept as
+ * "a | b | c" rows — the tender's own column names, every row, every quantity — printed as a table.
+ */
+const ITEM_SL = /^s(?:l|r)\.?\s*(?:no\.?)?$/i;
+const norm = (s) => s.replace(/\s+/g, ' ').trim();
+function itemTable(lines) {
+    const L = lines.map(norm);
+    for (let i = 0; i < L.length; i++) {
+        if (!ITEM_SL.test(L[i])) continue;
+        // the header: "Sl." … up to the first row ("1" alone or "1 SOAP …"), with a description and a quantity column
+        let r1 = -1;
+        for (let k = i + 1; k < Math.min(L.length, i + 25); k++) { if (/^1(?:\s+[A-Z(“"].*)?$/.test(L[k])) { r1 = k; break; } }
+        if (r1 < 0) continue;
+        const head = L.slice(i, r1).filter(Boolean);
+        const headTxt = head.join(' ');
+        if (!/description|item|particulars/i.test(headTxt) || !/quantit|qty/i.test(headTxt)) continue;
+        const headSet = new Set(head.map((s) => s.toLowerCase()));
+        // column names in the tender's words: Sl. No. | Description | <quantity …> | <delivery …>
+        // a word broken over two lines: "Re-" + "quired" → "Required"; "QUAL-" + "ITY" → "QUAL-ITY"
+        const joinWrap = (ls) => ls.reduce((a, s) => (/[a-z]-$/i.test(a) ? (/^[a-z]/.test(s) ? a.slice(0, -1) + s : a + s) : a ? `${a} ${s}` : s), '').trim();
+        const joinHead = joinWrap;
+        const qi = head.findIndex((s) => /approx|quantit|qty/i.test(s));
+        const di = head.findIndex((s, k) => k > qi && /delivery|schedule|period/i.test(s));
+        const qtyName = joinHead(head.slice(qi, di > 0 ? di : head.length)) || 'Quantity';
+        const delName = di > 0 ? joinHead(head.slice(di)) : '';
+        const rows = [];
+        let cur = null;
+        let j = r1;
+        // what follows the table: "(A) Other Terms:", "A1. …", "1) …", "NOTE …", a sentence
+        const endLike = (s) => /^[A-Z]\d{1,2}\.\s/.test(s) || /^\([A-Z]\)\s/.test(s) || /^[A-Z][A-Za-z ,&/()-]{2,50}:$/.test(s) || /^\(?\d{1,2}\)\s/.test(s) || /^note\b/i.test(s)
+            || (s.length > 70 && (s.match(/\b[a-z]{2,}\b/g) || []).length >= 6);
+        for (; j < L.length; j++) {
+            const s = L[j];
+            // (a number alone is a row number or a quantity here, not a page number)
+            if (!s || headSet.has(s.toLowerCase()) || (isNoise(s) && !/^\d{1,6}$/.test(s))) continue;
+            const next = (cur ? cur.n : 0) + 1;
+            const m = s.match(/^(\d{1,3})(?:\s+(.+))?$/);
+            if (m && Number(m[1]) === next && !(cur && !cur.lines.length)) { // the next row ("7" alone, or "7 M-SEAL …")
+                cur = { n: next, lines: m[2] ? [m[2]] : [] };
+                rows.push(cur);
+                continue;
+            }
+            if (endLike(s)) break;
+            if (cur) cur.lines.push(s);
+        }
+        if (rows.length < 3) continue;
+        // each row: description, quantity (a number alone on a line, else the number at the end of the
+        // description), then the delivery words; page headers / footers after the quantity are left out
+        const out = rows.map((r) => {
+            let q = r.lines.findIndex((s) => /^\d[\d,.]*$/.test(s));
+            let desc;
+            let qty = '';
+            let after = [];
+            if (q >= 0) { desc = r.lines.slice(0, q); qty = r.lines[q]; after = r.lines.slice(q + 1); }
+            else {
+                const lastDesc = r.lines.findIndex((s) => /\s\d[\d,.]*$/.test(s));
+                const k = lastDesc >= 0 ? lastDesc : r.lines.length - 1;
+                desc = r.lines.slice(0, k + 1);
+                after = r.lines.slice(k + 1);
+                const t = (desc[desc.length - 1] || '').match(/^(.*\S)\s+(\d[\d,.]*)$/);
+                if (lastDesc >= 0 && t) { desc[desc.length - 1] = t[1]; qty = t[2]; }
+            }
+            const del = after.filter((s) => /\b(?:weeks?|months?|days?|date|P\.?\s?O\.?|from|within|immediate)\b/i.test(s));
+            return { n: r.n, desc: joinWrap(desc), qty, del: joinWrap(del) };
+        });
+        // one delivery cell for all the rows (a merged cell, printed beside row 1 only): a line under the table
+        const dels = out.filter((r) => r.del);
+        const oneDel = dels.length === 1 && dels[0] === out[0] ? `${delName}: ${dels[0].del}` : '';
+        const withDel = delName && dels.length && !oneDel;
+        const cellOf = (s) => s.replace(/\|/g, '/');
+        const table = [['Sl. No.', 'Description', qtyName, ...(withDel ? [delName] : [])].map(cellOf).join(' | '),
+            ...out.map((r) => [String(r.n), r.desc || '—', r.qty || '—', ...(withDel ? [r.del || '—'] : [])].map(cellOf).join(' | '))];
+        if (oneDel) table.push('', cellOf(oneDel));
+        return { start: i, end: j, table: table.join('\n') };
+    }
+    return null;
+}
+
+/** reflow(), with an item table kept as table rows (and the text before and after it reflowed). */
+function reflowWithTables(lines) {
+    const t = itemTable(lines);
+    if (!t) return reflow(lines);
+    return [reflow(lines.slice(0, t.start)), t.table, reflowWithTables(lines.slice(t.end))].filter(Boolean).join('\n\n');
+}
+
 function cut(text, max = MAX_CHARS) {
     if (text.length <= max) return { text, truncated: false };
     let t = text.slice(0, max);
+    // inside an item table: cut after the last whole row
+    const nl = t.lastIndexOf('\n');
+    if (text.slice(nl + 1).split('\n')[0].includes(' | ')) return { text: `${t.slice(0, nl).trim()}\n…`, truncated: true };
     const end = Math.max(t.lastIndexOf('. '), t.lastIndexOf('.\n'), t.lastIndexOf(';\n'));
     if (end > max * 0.6) t = t.slice(0, end + 1);
     return { text: `${t.trim()} …`, truncated: true };
@@ -170,7 +261,7 @@ function findSection(fullText, { heading = HEADING, start = /^S/, maxChars = MAX
             body.push(lines[j]);
             chars += s.length;
         }
-        const text = reflow(body);
+        const text = reflowWithTables(body);
         if (text.length < 60) continue;
         return { heading: line.slice(0, 80), ...cut(text, maxChars) };
     }
@@ -280,4 +371,4 @@ async function cachedScope(tenderId) {
     try { return t && t.scope_extract ? JSON.parse(t.scope_extract) : null; } catch { return null; }
 }
 
-module.exports = { PAGE_FOOTER, extractScope, cachedScope, findScopeSection, findSection, reflow, isNoise, download, readPdf, rank, isPdf, SKIP, ensureColumn, save };
+module.exports = { PAGE_FOOTER, itemTable, extractScope, cachedScope, findScopeSection, findSection, reflow, isNoise, download, readPdf, rank, isPdf, SKIP, ensureColumn, save };

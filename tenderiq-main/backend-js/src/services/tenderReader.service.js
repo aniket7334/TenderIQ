@@ -398,7 +398,9 @@ function shape(text, letter, startAt = 1) {
     // Symbol-font bullets ( etc., private-use characters in the PDF's text) → "• " on a new line
     text = String(text).replace(/\s*[-]\s*/g, '\n• ');
     for (const raw of String(text).split('\n')) {
-        const marks = raw.match(/(?:^|\s)\(?(?:[ivx]{1,4}|[a-h]|\d{1,2})[.)]\s+(?=[A-Z])/g) || [];
+        // an item table's rows ("1 | SOAP LUX … | 12140", scopeExtract.service.js) stay as they are
+        if (raw.includes(' | ')) { lines.push(raw); continue; }
+        const marks =raw.match(/(?:^|\s)\(?(?:[ivx]{1,4}|[a-h]|\d{1,2})[.)]\s+(?=[A-Z])/g) || [];
         // clauses printed in one paragraph ("… 1.2 Ambulances should … 1.3 Ambulances …")
         const clauses = raw.match(/(?:^|[.;:]\s+)\d{1,2}\.\d{1,2}\s+(?=[A-Z])/g) || [];
         if (clauses.length >= 2) lines.push(...raw.split(/(?<=[.;:])\s+(?=\d{1,2}\.\d{1,2}\s+[A-Z])/));
@@ -412,6 +414,7 @@ function shape(text, letter, startAt = 1) {
         if (/^\s*(?:signature\s+of\s+(?:the\s+)?(?:tenderer|bidder|contractor)|seal\s+(?:and|&)\s+signature|page\s+\d+)/i.test(raw)) continue;
         const l = raw.trim();
         if (!l) { out.push(''); continue; }
+        if (l.includes(' | ')) { out.push(l); continue; }
         let m;
         // a short title (no sentence end, no amounts) is a sub-heading; a requirement line is a bullet
         const titleLike = (s, words) => !/[.;,]$/.test(s) && s.split(' ').length <= words && !/\d{3,}|rs\.?\s*\d|₹|\(or\)/i.test(s);

@@ -565,9 +565,11 @@ async function assessmentDocx(tenderId) {
                 const cols = Math.max(...rows.map((r) => r.length));
                 // Like the note's B2 / B4 tables: "Option" / "Ref." column narrow, centred and bold; in an
                 // Option table the amounts (Value, OR executed quantity) are bold too
-                const head0 = String(rows[0][0] || '').replace(/\.$/, '').toLowerCase();
+                // ("Sl. No." — an item table from the tender: Sl. No. | Description | Quantity …)
+                const head0 = String(rows[0][0] || '').replace(/\.?\s*no\.?$/i, '').replace(/\.$/, '').toLowerCase();
                 const keyed = ['option', 'ref', 'sl', 'clause'].includes(head0);
-                const widths = keyed ? (cols === 2 ? [12, 88] : cols === 3 ? [12, 58, 30] : cols === 4 ? [10, 44, 23, 23] : null) : null;
+                const widths = head0 === 'sl' ? (cols === 3 ? [10, 68, 22] : cols === 4 ? [8, 50, 18, 24] : null)
+                    : keyed ? (cols === 2 ? [12, 88] : cols === 3 ? [12, 58, 30] : cols === 4 ? [10, 44, 23, 23] : null) : null;
                 out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: rows.map((r, ri) => new TableRow({ tableHeader: ri === 0, cantSplit: true, children:
                     Array.from({ length: cols }, (_, ci) => {
                         const strong = ri === 0 || (keyed && ci === 0) || (head0 === 'option' && ci >= 2);
@@ -598,6 +600,10 @@ async function assessmentDocx(tenderId) {
 
     /* Part A as the full text table (scopeTable.js): Ref. | Item | Details, or Sl. | Scope item; every word of the box */
     function scopeTable(value) {
+        // an item table in the scope ("Sl. No. | Description | Quantity …" rows, read from the tender): printed
+        // as that table, the text before and after it as Part A's usual table / text
+        const segs = require('./scopeTable').splitTables(value);
+        if (segs.some((g) => g.table)) return segs.flatMap((g) => (g.table ? textBlock(g.text) : scopeTable(g.text)));
         const p = require('./scopeTable').parseScope(value, { short: false });
         if (!p) return textBlock(value);
         const out = [];
