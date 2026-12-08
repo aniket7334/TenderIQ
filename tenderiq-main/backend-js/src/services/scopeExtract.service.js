@@ -114,11 +114,14 @@ function findSection(fullText, { heading = HEADING, start = /^S/, maxChars = MAX
         const line = lines[i].replace(/\s+/g, ' ').trim();
         const m = line.match(heading);
         if (!m || line.length > 120) continue;
-        const num = m[1] || null;
+        // the clause number printed on its own line above the heading ("5.12" / "SCOPE OF WORK:")
+        let above = '';
+        for (let k = i - 1; k >= Math.max(0, i - 3); k--) { const p = lines[k].replace(/\s+/g, ' ').trim(); if (p) { above = p; break; } }
+        const num = m[1] || ((above.match(/^(\d{1,2}(?:\.\d{1,2}){1,2})\.?$/) || [])[1]) || null;
         // A heading, not a sentence that wraps onto a new line starting with "scope of work …":
         // it starts with a capital (or a number), and what follows "Scope of work" is nothing, a
         // label mark (":" "-" "(" "/" "&"), or more heading words in capitals / under a number
-        const afterNum = num ? line.slice(line.indexOf(num) + num.length).replace(/^[\s.)]+/, '') : line;
+        const afterNum = num && line.includes(num) ? line.slice(line.indexOf(num) + num.length).replace(/^[\s.)]+/, '') : line;
         if (!start.test(afterNum)) continue;
         const tail = (m[2] || '').trim();
         const headingTail = !tail
@@ -154,6 +157,13 @@ function findSection(fullText, { heading = HEADING, start = /^S/, maxChars = MAX
             if (body.join(' ').length > 200) {
                 const h = s.match(/^(\d+(?:\.\d+)*)\s*[.)]\s+([A-Z][A-Za-z ,&/()-]{2,60})$/);
                 if (num && h && h[1].split('.').length === level && h[1] !== num) break;
+                // the next clause of the same level printed as a number alone on its line ("5.13"),
+                // or as "5.13 Drawings and Its Approval" without a dot after the number
+                // ("3.0 Pre-qualification" is section 3: its 3.1, 3.2 … are inside it; the next one is 4.0 / 4)
+                const lone = s.match(/^(\d{1,2}(?:\.\d{1,2}){1,2})\.?$/) || s.match(/^(\d{1,2}(?:\.\d{1,2}){1,2})\s+[A-Z][A-Za-z ,&/()-]{2,60}$/);
+                const top = num ? num.replace(/\.0$/, '') : null;
+                const lnum = lone ? lone[1].replace(/\.0$/, '') : null;
+                if (top && lnum && lnum.split('.').length === top.split('.').length && lnum !== top && !lnum.startsWith(`${top}.`)) break;
                 if (!num && /^[A-Z][A-Z0-9 &/(),-]{6,50}$/.test(s) && !/^SCOPE/.test(s)) break;
                 if (!num && h && h[1].split('.').length === 1 && body.join(' ').length > 600) break;
             }

@@ -265,6 +265,14 @@ async function getAssessment(tenderId) {
     if (scopeSource && scopeSource.status === 'found' && scopeSource.text) {
         auto.scope = scopeSource.text;
         auto.scope_source = `The tender's “${scopeSource.file_name}” PDF${scopeSource.heading ? `, section “${scopeSource.heading.replace(/[:\s]+$/, '')}”` : ''}${scopeSource.truncated ? ' (first part — the full scope continues in that file)' : ''}`;
+    } else if (scopeSource && scopeSource.status) {
+        // The files were tried and no scope came out of them: the listing's title (or a piece of it,
+        // "…Power Substa") is not a scope of work — the field stays empty and says why (scope_note)
+        const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const sc = norm(auto.scope);
+        const titles = [src.t.title, src.t.name_of_work].map(norm).filter(Boolean);
+        // (also the listing's short labels — "Type: NIT, E-tender" — anything under 200 characters)
+        if (!sc || sc.length < 200 || titles.some((tt) => tt.includes(sc) || sc.includes(tt))) auto.scope = '';
     }
     // Everything else the tender's own documents state (tenderReader.service.js): key facts and Parts B / C
     const reading = await require('./tenderReader.service').cachedReading(tenderId).catch(() => null);
@@ -324,6 +332,9 @@ async function getAssessment(tenderId) {
         source: { name: src.t.source_name, reference_no: src.t.reference_no, title: src.t.title },
         // Where section D came from: status found | scanned | not_found | no_pdf | unreachable (null = not read yet)
         scope_source: scopeSource ? { ...scopeSource, text: undefined } : null,
+        // Why the scope of work could not be read from the tender — shown in the field on the page and
+        // printed in its place in the Word / PDF instead of a bare "To be filled" (8 Dec 2026)
+        scope_note: scopeNote(scopeSource, reading),
         // Which of the tender's files were read, and which file each fact came from
         reading: reading ? { read_at: reading.read_at, files: reading.files, scanned: reading.scanned, fact_source: reading.fact_source } : null,
     };
@@ -420,6 +431,35 @@ async function openOnePageAtATime(buffer) {
         .replace(/(<w:settings\b[^>]*>)/, '$1<w:view w:val="print"/><w:zoom w:val="bestFit" w:percent="100"/>');
     zip.file('word/settings.xml', xml);
     return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+}
+
+/** The plain reason the scope was not read (null when it was, or nothing has been tried yet). */
+function scopeNote(s, reading) {
+    if (!s || s.status === 'found') return null;
+    // PDFs actually read from inside the ZIP files (not just picked)
+    const zipRead = reading && reading.files ? reading.files.filter((f) => f.in_zip).length : 0;
+    const zipNote = reading && reading.zips && reading.zips.length
+        ? ` The ZIP file${reading.zips.length === 1 ? '' : 's'} (${reading.zips.map((z) => `“${z.name}”`).join(', ')}) ${reading.zips.length === 1 ? 'was' : 'were'} opened and ${zipRead} PDF${zipRead === 1 ? '' : 's'} inside read.`
+        : '';
+    // files the portal did not send (slow or down) — the scope may be in one of them
+    const missed = (reading && reading.unreachable
+        ? ` ${reading.unreachable} of the tender's file${reading.unreachable === 1 ? '' : 's'} could not be downloaded from the portal just now (it may be slow) — use Read again later.`
+        : '')
+        // and PDFs that were downloaded but would not open
+        + (reading && reading.damaged && reading.damaged.length
+            ? ` ${reading.damaged.map((n) => `“${n.split(' › ').pop()}”`).join(', ')} could not be opened (damaged file).`
+            : '');
+    if (s.status === 'scanned') {
+        return `Not read automatically: the tender's “${s.file_name}” PDF is a scanned picture${s.pages ? ` (${s.pages} page${s.pages === 1 ? '' : 's'})` : ''}, so its text cannot be read.${zipNote}${missed} Open the file and type the scope here${s.file_url ? `: ${s.file_url}` : '.'}`;
+    }
+    if (s.status === 'not_found') {
+        return s.tried && s.tried.length
+            ? `Not read automatically: no “Scope of work” section was found in the tender's files (checked: ${s.tried.slice(0, 5).join(', ')}).${zipNote}${missed} Type the scope from the tender documents.`
+            : `Not read automatically: the tender's files do not include a scope document${s.skipped && s.skipped.length ? ` (only: ${s.skipped.slice(0, 5).join(', ')})` : ''}. Type the scope from the tender documents.`;
+    }
+    if (s.status === 'no_pdf') return 'Not read automatically: this tender has no file TenderIQ can open (the portal asks for a captcha, or publishes no files). Type the scope from the tender documents.';
+    if (s.status === 'unreachable') return "Not read automatically: the tender's portal could not be reached when its files were read. Use Read again on the Assessment page, or type the scope from the tender documents.";
+    return null;
 }
 
 async function assessmentDocx(tenderId) {
@@ -617,6 +657,12 @@ async function assessmentDocx(tenderId) {
                     const ls = String(v[f.key]).split('\n');
                     if (/^Source:\s/.test(ls[0])) children.push(para(ls.shift(), { italics: true, color: GREY, size: 19 }));
                     children.push(...scopeTable(ls.join('\n')));
+                    continue;
+                }
+                if (f.key === 'scope' && empty(v[f.key]) && a.scope_note) {
+                    // why it could not be read, in the amber "to be filled" box (the link stays a plain address)
+                    children.push(new Paragraph({ spacing: { before: 60, after: 60 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: FILL_BG },
+                        children: [...runs('To be filled — ', { bold: true, italics: true, color: FILL_TX }), ...runs(a.scope_note, { italics: true, color: FILL_TX })] }));
                     continue;
                 }
                 children.push(...(f.key === 'scope' && !empty(v[f.key]) ? scopeTable(v[f.key]) : sourceFirst(v[f.key])));

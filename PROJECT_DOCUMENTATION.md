@@ -1289,3 +1289,22 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
       | Mumbai EM-02 | 2.3 s | 5.4 s |
 
       The Assessment page of a cleared tender filled in 2.5 s.
+176. **ZIP files read, honest notes when the scope can't be read, and more exact sections:**
+    - **ZIP files:** 18 open tenders have their documents in a ZIP (Deendayal and others). The full read (in the background) now downloads the ZIP (up to 60 MB, 4 minutes — some portals are slow) and opens it with `jszip`. It reads up to 4 of the PDFs inside, the useful ones first (tender / NIT / schedules; not drawings or "Sheet 1 / Release" files), named "ZIP › file.pdf". The quick read leaves ZIPs out, so it stays fast.
+        - Tested on Deendayal: HD-27/26 (`tender.pdf` 159 p + Schedules A and B), 07-RD/2026 (`E TENDER.pdf` 133 p + Schedule B), CME/Electrical/2681 (188 p), 06-TD/2026 (tender ZIP and corrigendum ZIP).
+        - The reading keeps a `zips` list (each ZIP, the PDFs in it, the ones read), `in_zip` on files read from a ZIP, and `damaged` (PDFs that were downloaded but would not open).
+    - **Why the scope is empty, in the field itself:** when the scope could not be read, the sheet has `scope_note` — the plain reason:
+        - a scanned picture, with the file's address;
+        - no "Scope of work" section in the files checked;
+        - no file the portal lets us open;
+        - the portal could not be reached;
+        - plus what happened to ZIPs, files that could not be downloaded, and damaged files.
+      It is shown in the empty scope box on the page and printed in the scope's place in the Word / PDF view ("To be filled — Not read automatically: …"), instead of a bare "To be filled".
+    - **No title in place of a scope:** when the files were tried and gave no scope, the listing's title (or a cut piece of it, "…33 Kv Power Substa") or short listing labels ("Type: NIT, E-tender", under 200 characters) are no longer put in the scope box.
+    - **More exact sections:**
+        - a real "Scope of work" heading is preferred over "Description of the works" (Deendayal's bid form starts with that line, long before clause 5.12 "SCOPE OF WORK");
+        - a clause number printed alone on the line above the heading ("5.12" / "SCOPE OF WORK:") is used;
+        - the section ends at the next clause of the same level printed alone or without a dot ("5.13"); with "X.0" numbering, "3.0" ends at "4.0", not at its own 3.1.
+        - Results: HD-27 scope = clause 5.12 word for word (7 work elements, no longer the bid form); DCI dredgers "2.0 Scope of Work" = its 2 sentences (before, it ran into the qualification criteria); Mumbai EM-02 qualification = clause 3.3.2 only (before, it ran into 3.3.3 and 3.4).
+    - **Reading saved even when one PDF in a ZIP is damaged:** a tender counts as "unreachable" only when nothing at all could be read.
+    - **Scanned PDFs — not yet read:** reading text from page images (OCR, with the free open-source Tesseract engine) needs a new package (`tesseract.js`), which could not be installed in this session. The 6 open tenders with a scanned scope show the reason and a link to the file. The scanned files checked are JPEG page images (GeM 8307146, 2800 × 4000 px) and compressed bitmaps (GeM 8183497), both of which Tesseract can read.

@@ -23,6 +23,31 @@ const inFlight = new Map();
 const progress = new Map();
 const setProgress = (id, p) => progress.set(id, { ...(progress.get(id) || {}), state: 'reading', ...p, at: Date.now() });
 
+/* ZIP files of tender documents (8 Dec 2026) */
+const isZip = (d) => /\.zip(?:[?#]|$)/i.test(d.file_path || '') || /\.zip\b/i.test(d.file_name || '') || /zip/i.test(d.file_type || '');
+async function downloadZip(url) {
+    const res = await require('axios').get(url, {
+        responseType: 'arraybuffer', timeout: 240000, maxContentLength: 60 * 1024 * 1024, // (some portals send ZIPs very slowly)
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; TenderIQ document reader)', Accept: 'application/zip,application/octet-stream,*/*' },
+    });
+    const buf = Buffer.from(res.data);
+    if (buf.slice(0, 2).toString() !== 'PK') throw new Error('not a ZIP file');
+    return buf;
+}
+/** The PDFs inside a ZIP: all their names, and the `max` most useful ones (tender / NIT first, no drawings) with their bytes. */
+async function pdfsInZip(buf, max) {
+    const zip = await require('jszip').loadAsync(buf);
+    const entries = Object.values(zip.files).filter((f) => !f.dir && /\.pdf$/i.test(f.name) && !/__MACOSX/i.test(f.name));
+    const base = (f) => f.name.split('/').pop();
+    const all = entries.map(base);
+    const useful = entries.filter((f) => !S.SKIP.test(base(f)) && !/\bsheet\s*\d|release\b|\bdwg\b|\blayout\b/i.test(base(f)))
+        .sort((a, b) => readingRank({ file_name: base(b) }) - readingRank({ file_name: base(a) }) || (/tender|nit|notice|scope|bid/i.test(base(b)) ? 1 : 0) - (/tender|nit|notice|scope|bid/i.test(base(a)) ? 1 : 0))
+        .slice(0, max);
+    const picked = [];
+    for (const f of useful) picked.push({ name: base(f), buf: await f.async('nodebuffer') });
+    return { all, picked };
+}
+
 /** The reader's state for a tender: { state: 'reading' | 'failed' | 'idle', step, done, total, error } */
 function readStatus(tenderId) {
     if (inFlight.has(`${tenderId}#quick`)) return { state: 'reading', ...(progress.get(tenderId) || {}) };
@@ -338,6 +363,7 @@ function readPortals(text) {
 /* ------------------------------------------------------------------ */
 
 const H = (words) => new RegExp(`^(?:(\\d+(?:\\.\\d+)*)\\s*[.)]?\\s*|\\(?[ivx]{1,4}\\)\\s*|[A-Z][.)]\\s+)?(?:${words})\\b(.*)$`, 'i');
+const SCOPE_STRICT_H = H('(?:brief\\s+)?scope\\s+of\\s+(?:the\\s+)?(?:work|works|supply|services|contract|assignment)s?');
 const SCOPE_H = H('(?:brief\\s+)?scope\\s+of\\s+(?:the\\s+)?(?:work|works|supply|services|contract|assignment)s?|this\\s+work\\s+(?:essentially\\s+)?comprises(?:\\s+of)?(?:\\s+the\\s+following)?|(?:brief\\s+)?description\\s+of\\s+(?:the\\s+)?works?|nature\\s+of\\s+(?:the\\s+)?work');
 const SITE_H = H('site\\s+conditions?|site\\s+information|(?:location|details)\\s+of\\s+(?:the\\s+)?site');
 const QUAL_H = H('(?:minimum\\s+)?(?:pre[\\s-]*)?(?:qualification|qualifying|eligibility)\\s+(?:criteria|requirements?|conditions)(?:\\s+(?:of|for)\\s+(?:the\\s+)?(?:bidders?|tenderers?))?(?:\\s*\\((?:mqc|pqc|mec|pqr|qr)\\))?|minimum\\s+eligibility\\s+criteria|eligibility\\s+criteria');
@@ -422,7 +448,10 @@ function sectionsFrom(files) {
     };
     const parts = {};
     // A — scope (+ site conditions)
-    const scope = find(SCOPE_H, /^[A-Z]/, 5000, (f) => (/scope|sow/i.test(f.name) ? 3 : /technical/i.test(f.name) ? 2 : 1));
+    // A real "Scope of work" heading first; "Description of the works" / "Nature of work" only when there is
+    // none (Deendayal's bid form starts "Description of the works: …" long before clause 5.12 "SCOPE OF WORK")
+    const preferScope = (f) => (/scope|sow/i.test(f.name) ? 3 : /technical/i.test(f.name) ? 2 : 1);
+    const scope = find(SCOPE_STRICT_H, /^[A-Z]/, 5000, preferScope) || find(SCOPE_H, /^[A-Z]/, 5000, preferScope);
     if (scope) {
         const a = shape(scope.text, 'A');
         parts.scope = { text: a.text, file_name: scope.file.name, file_url: scope.file.url, heading: scope.heading, truncated: scope.truncated };
@@ -626,33 +655,50 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
             await require('./tenderDocuments.service').getDocumentsBundle(tenderId).catch(() => {});
         }
         const [docs] = await pool.query('SELECT file_name, file_path, file_type FROM tender_documents WHERE tender_id = ?', [tenderId]);
-        const candidates = docs.filter((d) => d.file_path && S.isPdf(d) && !S.SKIP.test(d.file_name || ''))
+        // PDFs, and ZIP files (Deendayal and others put the tender's PDFs in a ZIP: they are unpacked and read)
+        // (ZIPs are big and some portals are slow: they are opened only in the full read, in the background)
+        const candidates = docs.filter((d) => d.file_path && (S.isPdf(d) || (!quick && isZip(d))) && !S.SKIP.test(d.file_name || ''))
             .sort((a, b) => readingRank(b) - readingRank(a)).slice(0, quick ? 3 : MAX_FILES);
         const files = [];
         const scanned = [];
+        const zips = []; // ZIP files and what was in them (for the page's note)
+        const damaged = []; // PDFs that were downloaded but would not open
         let unreachable = 0;
         // All files are downloaded at the same time (the slow part on the server is the network,
         // especially GeM through the relay); each is then read one after the other (memory)
         const nameOf = (d) => clean(d.file_name || 'Tender document').replace(/^Tender (?:document|notice) — /i, '').slice(0, 90) || 'Tender document';
         setProgress(tenderId, { step: `Downloading ${candidates.length} file${candidates.length === 1 ? '' : 's'}`, done: 0, total: candidates.length });
         let downloaded = 0;
-        const bufs = await Promise.allSettled(candidates.map((d) => S.download(d.file_path).then((b) => {
+        const bufs = await Promise.allSettled(candidates.map((d) => (isZip(d) ? downloadZip(d.file_path) : S.download(d.file_path)).then((b) => {
             downloaded++;
             setProgress(tenderId, { step: `Downloaded ${downloaded} of ${candidates.length} file${candidates.length === 1 ? '' : 's'}`, done: downloaded, total: candidates.length });
             return b;
         })));
+        // One list of PDFs to read: a ZIP gives its own PDFs (the most useful first, not drawings)
+        const items = [];
         for (let k = 0; k < candidates.length; k++) {
             const d = candidates[k];
             const name = nameOf(d);
             if (bufs[k].status === 'rejected') { unreachable++; console.log(`[Reader] ${t.reference_no}: ${name}: ${bufs[k].reason && bufs[k].reason.message}`); continue; }
-            setProgress(tenderId, { step: `Reading “${name.slice(0, 50)}” (${k + 1} of ${candidates.length})`, done: k, total: candidates.length });
+            if (!isZip(d)) { items.push({ name, url: d.file_path, buf: bufs[k].value }); continue; }
             try {
-                const pdf = await require('pdf-parse')(bufs[k].value, { max: quick ? 40 : MAX_PAGES });
-                bufs[k] = null; // free the file as soon as it is read
-                const text = pdf.text || '';
-                if (text.replace(/\s/g, '').length < 100 * Math.max(1, Math.min(pdf.numpages || 1, 3))) { scanned.push({ name, url: d.file_path, pages: pdf.numpages }); continue; }
-                files.push({ name, url: d.file_path, pages: pdf.numpages, text });
+                const inside = await pdfsInZip(bufs[k].value, quick ? 2 : 4);
+                zips.push({ name, url: d.file_path, pdfs: inside.all, read: inside.picked.map((x) => x.name) });
+                for (const x of inside.picked) items.push({ name: `${name.replace(/\.zip$/i, '')} › ${x.name}`, url: d.file_path, buf: x.buf, inZip: true });
             } catch (e) { unreachable++; console.log(`[Reader] ${t.reference_no}: ${name}: ${e.message}`); }
+            bufs[k] = null;
+        }
+        const limit = quick ? 3 : MAX_FILES + 2;
+        for (let k = 0; k < Math.min(items.length, limit); k++) {
+            const it = items[k];
+            setProgress(tenderId, { step: `Reading “${it.name.slice(0, 50)}” (${k + 1} of ${Math.min(items.length, limit)})`, done: k, total: Math.min(items.length, limit) });
+            try {
+                const pdf = await require('pdf-parse')(it.buf, { max: quick ? 40 : MAX_PAGES });
+                it.buf = null; // free the file as soon as it is read
+                const text = pdf.text || '';
+                if (text.replace(/\s/g, '').length < 100 * Math.max(1, Math.min(pdf.numpages || 1, 3))) { scanned.push({ name: it.name, url: it.url, pages: pdf.numpages }); continue; }
+                files.push({ name: it.name, url: it.url, pages: pdf.numpages, text, ...(it.inZip ? { in_zip: true } : {}) });
+            } catch (e) { damaged.push(it.name); console.log(`[Reader] ${t.reference_no}: ${it.name}: ${e.message}`); }
         }
         setProgress(tenderId, { step: 'Sorting the scope, key facts and criteria', done: candidates.length, total: candidates.length });
 
@@ -708,8 +754,10 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
         const reading = {
             read_at: new Date().toISOString(),
             ...(quick ? { partial: true } : {}),
-            files: files.map((f) => ({ name: f.name, url: f.url, pages: f.pages })),
+            files: files.map((f) => ({ name: f.name, url: f.url, pages: f.pages, ...(f.in_zip ? { in_zip: true } : {}) })),
             scanned, unreachable, facts, fact_source: factSource, parts,
+            ...(zips.length ? { zips } : {}),
+            ...(damaged.length ? { damaged } : {}),
             ...(gemOriginal ? { gem_original: gemOriginal } : {}),
             // the page headers left out — also taken out of text saved in a sheet before (assessment.service.js)
             ...(runningLines.size ? { running_lines: [...runningLines].slice(0, 30) } : {}),
@@ -719,7 +767,9 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
         if (parts.scope) Object.assign(scopeResult, { status: 'found', ...parts.scope });
         else if (scanned.length) Object.assign(scopeResult, { status: 'scanned', file_name: scanned[0].name, file_url: scanned[0].url, pages: scanned[0].pages });
         else if (!candidates.length) Object.assign(scopeResult, docs.length ? { status: 'not_found', tried: [], skipped: docs.map((d) => clean(d.file_name)).slice(0, 6) } : { status: 'no_pdf' });
-        else if (unreachable === candidates.length) scopeResult.status = 'unreachable';
+        // "unreachable" only when nothing at all could be read (a damaged PDF inside a ZIP of
+        // several does not make the whole tender unreachable)
+        else if (!files.length && !scanned.length && unreachable) scopeResult.status = 'unreachable';
         else scopeResult.status = 'not_found';
         await S.save(tenderId, scopeResult);
         if (scopeResult.status !== 'unreachable') {

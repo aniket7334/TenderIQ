@@ -293,7 +293,9 @@ export default function TenderAssessmentPage() {
                   ) : (
                     <textarea disabled={!canEdit} value={v} onChange={(e) => set(f.key, e.target.value)} rows={f.key === 'scope' ? 14 : big ? 9 : 2}
                       placeholder={big ? ({
-                        scope: 'To be filled — detailed scope (work, site, equipment, disposal, monitoring) from the tender’s scope of work',
+                        scope: data.scope_note
+                          ? `To be filled — ${data.scope_note}`
+                          : 'To be filled — detailed scope (work, site, equipment, disposal, monitoring) from the tender’s scope of work',
                         qualification: 'To be filled — similar work, turnover, consortium, equipment / specification, other conditions',
                         commercial: 'Optional — payment terms, incentive / disincentive, compensation, price variation',
                       }[f.key] || 'To be filled') : (f.optional ? 'Optional' : 'To be filled')}
@@ -616,6 +618,7 @@ export function TenderAssessmentPrint() {
             <h2>{s.title}</h2>
             {s.key === 'scope' && !blank(v.scope_source) && <p className="src">Source: {v.scope_source}.</p>}
             {texts.length ? texts.filter((f) => !(f.optional && blank(v[f.key]))).map((f) => {
+              if (f.key === 'scope' && blank(v[f.key]) && data.scope_note) return <div key={f.key} className="fillbox"><b>To be filled — </b>{data.scope_note}</div>;
               if (f.key === 'scope') return <ScopeTable key={f.key} text={v[f.key]} Fallback={Marked} short={false} />;
               if (f.key === 'site_conditions') {
                 // like A7 in the note: "A7. Site conditions", then Item | Details, the source line above it
