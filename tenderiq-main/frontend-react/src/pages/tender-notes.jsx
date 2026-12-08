@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import AssessmentSheets from '@/components/assessment-sheets';
@@ -8,6 +9,8 @@ import AssessmentSheets from '@/components/assessment-sheets';
  * The older "Generate Note" notes and their list were removed on 8 Dec 2026.
  */
 export default function TenderNotesPage() {
+  // arriving from an Assessment page's Save / Save as final: that sheet is highlighted
+  const savedTenderId = useLocation().state?.savedTenderId || null;
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sheetCount, setSheetCount] = useState(null);
@@ -51,7 +54,7 @@ export default function TenderNotesPage() {
       </div>
 
       {/* Saved Tender Assessment Sheets (from a tender's Assessment page) */}
-      <AssessmentSheets search={search} status={statusFilter} onCount={setSheetCount} />
+      <AssessmentSheets search={search} status={statusFilter} onCount={setSheetCount} highlight={savedTenderId} />
     </div>
   );
 }

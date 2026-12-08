@@ -167,7 +167,11 @@ export default function TenderAssessmentPage() {
       setSaving(true);
       const { data: d } = await api.put(`/tenders/${id}/assessment`, { values, status });
       setData(d);
-      toast.success(status === 'final' ? 'Saved and marked final — find it in Tender Notes' : 'Saved — find it in Tender Notes', { id: 'assessment' });
+      if (status === 'draft') { toast.success('Back to draft', { id: 'assessment' }); return; }
+      // Save / Save as final → the Tender Notes tab, with this sheet highlighted (8 Dec 2026)
+      setDirty(false);
+      toast.success(status === 'final' ? 'Saved and marked final' : 'Saved', { id: 'assessment' });
+      navigate('/tender-notes', { state: { savedTenderId: id } });
     } catch {
       // the API helper reports errors
     } finally {

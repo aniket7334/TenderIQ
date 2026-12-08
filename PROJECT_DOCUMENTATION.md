@@ -1331,3 +1331,9 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
         - A scope cut at its length limit is never cut inside a row.
     - **Printing** (Word and the page's print view): a scope holding such a table is printed in pieces — the text before it, the item table (Sl. No. narrow, centred and bold; the header repeated on every page), then the rest as the usual Part A table ("A1 | Other Terms | 1) … 8), NOTE").
     - **Checked:** TA-2026-010 — all 85 items with their quantities (the PDF checked line by line), Word rendered by Microsoft Word (7 pages), print view 85 rows + delivery line + A1. 14 other tenders read again: their scope text is exactly the same as before.
+179. **Save / Save as final open the Tender Notes tab:**
+    - On a tender's Assessment page, after **Save** or **Save as final** succeeds, the page goes to **Tender Notes** (`/tender-notes`). The sheet just saved is at its place in the list with a green bar on the left and a "Just saved" label, scrolled into view.
+    - **Back to draft** (on a final sheet) stays on the Assessment page.
+    - The page has no unsaved changes when it leaves (the save just finished), so the browser does not ask "Leave site?".
+    - Files: `frontend-react/src/pages/tender-assessment.jsx` (save → navigate with `state.savedTenderId`), `pages/tender-notes.jsx` and `components/assessment-sheets.jsx` (the highlight).
+    - Checked locally: TA-2026-010 → Save → Tender Notes, the sheet at the top marked "Just saved", v4.

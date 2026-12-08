@@ -9,7 +9,7 @@ import { downloadWord } from '@/pages/tender-assessment';
  * Each row: open the sheet, download Word, or open the PDF print view.
  * `search` and `status` follow the page's own search box and status filter.
  */
-export default function AssessmentSheets({ search = '', status = '', onCount }) {
+export default function AssessmentSheets({ search = '', status = '', onCount, highlight = null }) {
   const navigate = useNavigate();
   const [items, setItems] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -54,8 +54,9 @@ export default function AssessmentSheets({ search = '', status = '', onCount }) 
         <ul className="divide-y divide-gray-100">
           {items.map((a) => (
             <li key={a.id}
+              ref={highlight === a.tender_id ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
               onClick={() => navigate(`/tenders/${a.tender_id}/assessment`)}
-              className="group flex cursor-pointer flex-col gap-3 px-4 py-3.5 transition-colors hover:bg-brand-50/60 sm:flex-row sm:items-center sm:px-6">
+              className={`group flex cursor-pointer flex-col gap-3 px-4 py-3.5 transition-colors hover:bg-brand-50/60 sm:flex-row sm:items-center sm:px-6 ${highlight === a.tender_id ? 'border-l-4 border-emerald-500 bg-emerald-50/60' : ''}`}>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-md bg-brand-50 px-2 py-0.5 font-mono text-xs font-semibold text-brand-700">{a.sheet_no}</span>
@@ -65,6 +66,7 @@ export default function AssessmentSheets({ search = '', status = '', onCount }) 
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700"><Clock className="h-3 w-3" />Draft</span>
                   )}
                   <span className="text-xs text-gray-400">v{a.version}</span>
+                  {highlight === a.tender_id && <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">Just saved</span>}
                 </div>
                 <p className="mt-1 truncate text-sm font-semibold text-gray-900 group-hover:text-brand-700" title={a.tender_title}>{a.tender_title}</p>
                 <p className="mt-0.5 truncate text-xs text-gray-500">
