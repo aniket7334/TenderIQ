@@ -104,6 +104,14 @@ class EtendersAdapter extends baseAdapter_1.BaseAdapter {
                 console.error(`[${this.portalName}] ${this.lastError}`);
                 return [];
             }
+            // NIC's new websites (10 Dec 2026: CPPP, eTenders, NTPC, Coal India, state portals): the old list page
+            // answers "Your session in the client area has expired" even in a fresh session, and the new list needs
+            // a CAPTCHA (never bypassed). Reported, so the run is "failed" and the admins are told — not "0 tenders"
+            if (/session in the client area has expired|Click here to Re-Login/i.test(html.slice(0, 8000))) {
+                this.lastError = 'PORTAL_CHANGED: the old tender list answers "Your session has expired" — the portal moved to a new website whose list needs a CAPTCHA';
+                console.error(`[${this.portalName}] ${this.lastError}`);
+                return [];
+            }
             this.nextPage = new RegExp(`TablePages\\.linkPage[^"']*sp=${page + 1}["'&]`).test(html) ? page + 1 : null;
             const $ = cheerio.load(html);
             const tenders = [];

@@ -62,6 +62,7 @@ const currencyNormalizer_1 = require("../normalizers/currencyNormalizer");
 class CpppAdapter extends baseAdapter_1.BaseAdapter {
     sessionCookies = '';
     async fetchListings(page = 1) {
+        if (page === 1) this.lastError = null;
         try {
             console.log(`[CPPP] Fetching page ${page} from eprocure.gov.in...`);
             const response = await axios_1.default.get('https://eprocure.gov.in/cppp/latestactivetendersnew/cpppdata', {
@@ -120,7 +121,13 @@ class CpppAdapter extends baseAdapter_1.BaseAdapter {
             return tenders;
         }
         catch (err) {
-            console.error(`[CPPP] Scraper error: ${err.message}`);
+            // Not "0 tenders, completed" any more: the run is marked failed and the admins are told
+            // (10 Dec 2026: this page answers 404 since CPPP moved to its new website)
+            this.lastError = err.response ? `HTTP ${err.response.status}` : (err.code || err.message);
+            if (err.response && err.response.status === 404) {
+                this.lastError = 'PORTAL_CHANGED: HTTP 404 — CPPP moved to a new website (eprocure.gov.in/nggepnic) whose tender list needs a CAPTCHA';
+            }
+            console.error(`[CPPP] Scraper error: ${this.lastError}`);
             return [];
         }
     }

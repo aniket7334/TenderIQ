@@ -40,6 +40,7 @@ function explain(error) {
     // the portal's own notices: nothing to fix on our side, it comes back by itself
     if (/^MAINTENANCE:/.test(e)) return 'is under maintenance (the portal shows its own "Portal under maintenance" notice) — it will work again when the maintenance ends';
     if (/PORTAL DOWN/.test(e)) return 'is down on its side (it answers every page, even its home page, with "Problem in accessing the portal") — it will work again when the portal is back';
+    if (/^PORTAL_CHANGED:/.test(e)) return 'moved to a new website: its tender list now needs a CAPTCHA, which TenderIQ does not bypass — it cannot be read automatically until the portal offers a public list again';
     if (/Cloudflare/i.test(e)) return 'refuses automated readers (Cloudflare bot check)';
     if (/GeM relay unreachable/i.test(e)) return 'cannot be reached: the GeM relay (Vercel, Mumbai) does not answer — check that the Vercel site is up and GEM_PROXY_URL / GEM_PROXY_KEY match on Render and Vercel';
     if (/India relay unreachable/i.test(e)) return 'cannot be reached: the India relay (Vercel, Mumbai) does not answer — check that the Vercel site is up and GEM_PROXY_URL / GEM_PROXY_KEY match on Render and Vercel';
@@ -63,6 +64,7 @@ function shortLabel(error) {
     const e = String(error || '');
     if (/^MAINTENANCE:/.test(e)) return 'Portal under maintenance';
     if (/PORTAL DOWN/.test(e)) return 'Portal down on its side';
+    if (/^PORTAL_CHANGED:/.test(e)) return 'New website (CAPTCHA)';
     if (/Cloudflare/i.test(e)) return 'Blocked by bot check';
     if (/GeM relay/i.test(e)) return 'GeM relay problem';
     if (/India relay/i.test(e)) return 'India relay problem';
