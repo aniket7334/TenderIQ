@@ -642,13 +642,14 @@ async function assessmentDocx(tenderId) {
     // A field's own sub-heading ("B2. Similar work experience"), like the note
     const subHeading = (t) => new Paragraph({ spacing: { before: 240, after: 120 }, keepNext: true, children: runs(t, { bold: true, color: NAVY, size: 23 }) });
     // A source line written by the reader ("Source: NIT, “2. Minimum Eligibility Criteria”.") is printed small and grey
-    const sourceFirst = (value) => {
+    const sourceFirst = (value, { hideSource = false } = {}) => {
         // every "Source:" line (a field can hold two clauses, each with its own source)
+        // (Part B prints only the criteria from the tender — its "Source:" lines are left out, also in sheets saved earlier)
         const out = [];
         let buf = [];
         const flush = () => { if (buf.length) out.push(...textBlock(buf.join('\n'))); buf = []; };
         for (const l of String(value).split('\n')) {
-            if (/^Source:\s/.test(l.trim())) { flush(); out.push(para(l.trim(), { italics: true, color: GREY, size: 19 })); } else buf.push(l);
+            if (/^Source:\s/.test(l.trim())) { flush(); if (!hideSource) out.push(para(l.trim(), { italics: true, color: GREY, size: 19 })); } else buf.push(l);
         }
         flush();
         return out.length ? out : textBlock(value);
@@ -694,7 +695,7 @@ async function assessmentDocx(tenderId) {
                 if (uniq.length === 1) bodies.forEach((b, i) => { bodies[i] = b.replace(/^(\s*[•●▪\-*–]\s+)Clause\s+[\d.]+\s+—\s+/gm, '$1'); });
                 const suffix = g.num === legacy || !uniq.length ? '' : uniq.length === 1 ? ` — Clause ${uniq[0]}` : ` — Clauses ${uniq[0]} to ${uniq[uniq.length - 1]}`;
                 if (g.num !== legacy) children.push(subHeading(`${g.title}${suffix}`));
-                g.fields.forEach((f, i) => { children.push(...(empty(v[f.key]) ? (g.fields.length > 1 ? [] : textBlock('')) : sourceFirst(bodies[i]))); });
+                g.fields.forEach((f, i) => { children.push(...(empty(v[f.key]) ? (g.fields.length > 1 ? [] : textBlock('')) : sourceFirst(bodies[i], { hideSource: s.key === 'qualification' }))); });
             }
         } else if (texts.length) {
             for (const f of texts) {
@@ -779,8 +780,8 @@ function applyReading(auto, reading, src) {
     }
     // Part B sorted like the note: the documents' own sentences (and the similar-work options as a table)
     const q = p.qual || {};
-    const qsrc = q.source ? `Source: ${q.source}.\n` : '';
-    if (q.experience) auto.qual_experience = `${qsrc}${q.experience}${auto.qual_experience && /Years of past experience/.test(auto.qual_experience) ? `\n${auto.qual_experience}` : ''}`;
+    // (B2 shows only the experience criteria from the tender — no "Source: …" line, 14 Dec 2026)
+    if (q.experience) auto.qual_experience = `${q.experience}${auto.qual_experience && /Years of past experience/.test(auto.qual_experience) && !/Years of past experience/.test(q.experience) ? `\n${auto.qual_experience}` : ''}`;
     if (q.turnover) auto.qual_turnover = q.turnover;
     if (q.consortium) auto.qual_consortium = q.consortium;
     if (q.other) auto.qual_other = auto.qual_other && /Documents the bidder/.test(auto.qual_other) ? `${q.other}\n${auto.qual_other}` : q.other;

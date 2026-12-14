@@ -440,7 +440,8 @@ function shape(text, letter, startAt = 1) {
     return { text: out.filter((l) => !/^•\s*$/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(), count: n };
 }
 
-function sectionsFrom(files) {
+// qualExtra: text read for the qualification criteria only (GeM's bid document), never for the scope or terms
+function sectionsFrom(files, { qualExtra = '' } = {}) {
     const find = (heading, start, maxChars, prefer) => {
         const order = prefer ? [...files].sort((a, b) => prefer(b) - prefer(a)) : files;
         for (const f of order) {
@@ -465,13 +466,19 @@ function sectionsFrom(files) {
     if (site) parts.site = { text: `Source: ${site.file.name}, “${site.heading.replace(/[:\s]+$/, '').slice(0, 70)}”.\n${shape(site.text, 'S', 1).text}` };
     // B — qualification criteria: the full section, and sorted like the note (B1 consortium, B2 similar work …)
     const qual = find(QUAL_H, /^[A-Z]/, 6000, (f) => (/nit|notice|tender document/i.test(f.name) ? 2 : 1));
-    const allText = files.map((f) => f.text).join('\n').slice(0, 600000);
+    const allText = [...files.map((f) => f.text), qualExtra].filter(Boolean).join('\n').slice(0, 600000);
     if (qual) {
         parts.qualification = { text: `Source: the tender's “${qual.file.name}”, section “${qual.heading.replace(/[:\s]+$/, '')}”.\n${shape(qual.text, 'B').text}`, file_name: qual.file.name };
     }
     // (the section's own number — "11. PRE-QUALIFICATION CRITERIA" → 11 — for criteria printed without one)
     const qualNum = qual ? ((qual.heading.match(/^\s*(\d{1,2}(?:\.\d{1,2}){0,2})[.)]?\s/) || [])[1] || null) : null;
     parts.qual = sortQualification(qual ? qual.text : '', allText, qual ? `${qual.file.name}, “${qual.heading.replace(/[:\s]+$/, '').slice(0, 70)}”` : null, qualNum);
+    if (!qual && parts.qual.experience && !parts.qual.source) {
+        // (no qualification section: say where the experience clause was found)
+        const probe = /(?:three|two|one)\s+similar\s+completed/i;
+        const f = files.find((x) => probe.test(clean(x.text)));
+        parts.qual.source = f ? f.name : qualExtra && probe.test(clean(qualExtra)) ? 'GeM bid document, “Past Experience of Similar Services”' : null;
+    }
     // C — commercial mechanism, each kind on its own (payment, penalty / incentive, price variation, security)
     const blocks = [];
     const byKind = {};
@@ -596,10 +603,30 @@ function sortQualification(qualText, allText, source, headNum) {
     }
 
     // similar work experience
-    const flat = clean(q);
-    const OPT = /\b(?:at\s+least\s+)?(three|two|one|3|2|1)\s+(?:nos?\.?\s+)?similar\s+(?:completed\s+)?works?\s*(?:\(s\))?\s*,?\s*(?:each\s+)?(?:of\s+)?(?:costing|value|having\s+(?:a\s+)?(?:value|cost)|of\s+(?:value|cost))\s+(?:of\s+)?not\s+less\s+than\s+(?:the\s+amount\s+equal\s+(?:(?:to|of)\s+)?|an?\s+amount\s+of\s+)?((?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d+)?\s*(?:\/-)?\s*(?:lakhs?|lacs?|crores?|cr\.?)?)(?:\s*\(?(?:excluding|exclusive\s+of|including|inclusive\s+of)\s+gst\)?)?/gi;
+    // (works, services or supplies; the value in rupees, or — GeM's standard clause — a share of the estimated
+    // cost: "Three similar completed services costing not less than the amount equal to 40% (forty percent) of
+    // the estimated cost", kept as the tender states it, never turned into a guessed amount)
+    const OPT = /\b(?:at\s+least\s+)?(three|two|one|3|2|1)\s+(?:nos?\.?\s+)?similar\s+(?:completed\s+)?(works?|services?|supplies|supply\s+orders?|orders?)\s*(?:\(s\))?\s*,?\s*(?:each\s+)?(?:of\s+)?(?:costing|value|having\s+(?:a\s+)?(?:value|cost)|of\s+(?:value|cost))\s+(?:of\s+)?not\s+less\s+than\s+(?:the\s+amount\s+equal\s+(?:(?:to|of)\s+)?|an?\s+amount\s+of\s+)?((?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d+)?\s*(?:\/-)?\s*(?:lakhs?|lacs?|crores?|cr\.?)?|\d{1,3}\s*%\s*(?:\([a-z\s-]*\))?\s*of\s+the\s+(?:\d+\s*\/\s*\d+\s+)?estimated\s+(?:bid\s+)?(?:cost|value))(?:\s*\(?(?:excluding|exclusive\s+of|including|inclusive\s+of)\s+gst\)?)?/gi;
     const rows = [];
     let m;
+    // Where to look: the qualification section; when it has no options (or there is none — GeM), the whole tender
+    // around its experience clause ("Past Experience of Similar Services: …", GeM's bid document included)
+    let flat = clean(q);
+    let expSents = sents;
+    OPT.lastIndex = 0;
+    if (!OPT.test(flat)) {
+        const fa = clean(all);
+        // (the first place that is followed by the options — not GeM's summary row "Past Experience of Similar
+        // Services required: Yes" near the top of its bid document)
+        for (const hit of fa.matchAll(/past\s+experience\s+of\s+similar|executed\s*\/\s*completed\s+similar|(?:three|two|one)\s+similar\s+completed\s+(?:works?|services?|supplies)/gi)) {
+            // (from the start of the sentence that leads to the options, not from the middle of a word)
+            const from = Math.max(0, hit.index - 600, fa.lastIndexOf('. ', Math.max(0, hit.index - 250)) + 2);
+            const piece = fa.slice(from, hit.index + 2000);
+            OPT.lastIndex = 0;
+            if (OPT.test(piece)) { flat = piece; expSents = sentencesOf(piece); break; }
+        }
+    }
+    OPT.lastIndex = 0;
     // (and the quantity the tender accepts instead of the value, when it gives one: "… or 0.752 Million Cubic Metre")
     // (… "(or) an area of 5,600 sft" — a quantity, an area or a length)
     const QTY = /^[\s,;]*(?:\/-)?[\s,;]*(?:\(\s*or\s*\)|\bor\b|\/)\s*(?:an?\s+(?:area|quantity|length)\s+of\s+|executed\s+(?:a\s+)?quantity\s+of\s+)?([\d.,]+\s*(?:lakh\s+|million\s+|thousand\s+)?(?:cubic\s+met(?:re|er)s?|cum\b|cu\.?\s*m\b|m3\b|m³|mt\b|metric\s+tonnes?|tonnes?|km\b|kms\b|s(?:q\.?\s*)?ft\b|sq\.?\s*f(?:ee)?t\b|square\s+(?:feet|met(?:re|er)s?)|sq\.?\s*m(?:etres?|eters?)?\b|sqm\b|m²|rmt\b|running\s+met(?:re|er)s?))/i;
@@ -607,7 +634,14 @@ function sortQualification(qualText, allText, source, headNum) {
         const n = WORDNUM[m[1].toLowerCase()];
         const each = /each/i.test(m[0]) || n !== 'One';
         const qty = (flat.slice(m.index + m[0].length, m.index + m[0].length + 120).match(QTY) || [])[1];
-        if (!rows.some((r) => r.n === n)) rows.push({ n, text: `${n} similar completed work${n === 'One' ? '' : 's'}${each && n !== 'One' ? ', each' : ''} costing not less than`, value: clean(m[2]).replace(/\s*\/-$/, '/-') + (/gst/i.test(m[0]) ? ` (${/exclud|exclusive/i.test(m[0]) ? 'excl.' : 'incl.'} GST)` : ''), ...(qty ? { qty: clean(qty) } : {}) });
+        // the tender's own label for the option ("i) Three similar …", "(b) Two …"), when it prints one
+        const label = (flat.slice(Math.max(0, m.index - 8), m.index).match(/\(?\b([ivx]{1,4}|[a-h])[.)]\s*$/i) || [])[1];
+        // work / service / supply order, as the tender says it
+        const noun = /servic/i.test(m[2]) ? 'service' : /suppl/i.test(m[2]) ? 'supply order' : /order/i.test(m[2]) ? 'order' : 'work';
+        const pct = m[3].match(/^(\d{1,3})\s*%[\s\S]*?estimated\s+((?:bid\s+)?(?:cost|value))/i);
+        const value = pct ? `${pct[1]}% of the estimated ${pct[2].toLowerCase()}`
+            : clean(m[3]).replace(/\s*\/-$/, '/-') + (/gst/i.test(m[0]) ? ` (${/exclud|exclusive/i.test(m[0]) ? 'excl.' : 'incl.'} GST)` : '');
+        if (!rows.some((r) => r.n === n)) rows.push({ n, at: m.index, noun, ...(label ? { label: label.toLowerCase() } : {}), text: `${n} similar completed ${noun}${n === 'One' ? '' : 's'}${each && n !== 'One' ? ', each' : ''} costing not less than`, value, ...(qty ? { qty: clean(qty) } : {}) });
     }
     // The same criteria printed as a table: column headers "(i) Average annual financial turnover … as
     // mentioned below | a) Three similar completed works … b) Two … c) One … (in Rs. Lakhs)", then a row
@@ -639,27 +673,54 @@ function sortQualification(qualText, allText, source, headNum) {
     const order = { Three: 0, Two: 1, One: 2 };
     rows.sort((a, b) => order[a.n] - order[b.n]);
     // the period, from the experience sentence itself (not the turnover's "during the last three years …")
-    const PERIOD_RE = /(?:during|in|within)\s+(?:the\s+)?last\s+(?:\d+|seven|five|three|ten)\s*(?:\(\s*\w+\s*\))?\s*years?[^.;:]{0,140}/i;
-    const expSentence = sents.find((s) => /similar\s+(?:completed\s+)?(?:works?|contracts?)|experience/i.test(s) && PERIOD_RE.test(s) && !/turn\s*-?\s*over/i.test(s));
+    const PERIOD_RE = /(?:during|in|within|over)\s+(?:the\s+)?last\s+(?:\d+|seven|five|three|ten)\s*(?:\(\s*\w+\s*\))?\s*years?(?:i\.e\.|[^.;:]){0,160}/i;
+    const expSentence = expSents.find((s) => /similar\s+(?:completed\s+)?(?:works?|contracts?|services?|supplies)|experience/i.test(s) && PERIOD_RE.test(s) && !/turn\s*-?\s*over/i.test(s));
     const period = ((expSentence || '').match(PERIOD_RE) || flat.slice(Math.max(0, flat.search(/similar\s+(?:works?|contracts?)/i) - 300)).match(PERIOD_RE) || [])[0];
-    const means = (flat.match(/similar\s+works?\s*(?:\(s\))?\s*(?:shall\s+)?means?\s*[:\-–]?\s*[“"']?([^”"]{10,260}?)[”"']?(?=\.\s|\s*$|”)/i) || [])[1];
+    // ("“Similar Work” Means tenderer should have supplied …" — the words may be in quotes)
+    const means = (flat.match(/similar\s+works?\s*[”"']?\s*(?:\(s\))?\s*(?:shall\s+)?means?\s*[:\-–]?\s*[“"']?([^”"]{10,260}?)[”"']?(?=\.\s|\s*$|”)/i) || [])[1];
     // explanations the tender gives with the criteria ("Explanation I: …", sub-contractor / JV experience),
     // printed in a side-bar box under the table, like the note ("> " lines)
-    const explain = sents.filter((s) => /^\s*explanation\b|sub-?\s*contractor|experience\s+(?:as|of)\s+(?:a\s+)?(?:sub-?\s*contractor|joint\s+venture|jv)|similar\s+works?\s+(?:shall\s+)?means?/i.test(s) && s.length > 30)
-        .map((s) => tidy(s)).filter((s) => !(means && clean(s).toLowerCase().includes(clean(means).toLowerCase().slice(0, 40)))).slice(0, 2);
-    const expClause = rows.length || means ? clauseInQual(sents.find((s) => /similar\s+works?/i.test(s)) || '') : null;
+    const explain = expSents.filter((s) => /^\s*explanation\b|sub-?\s*contractor|experience\s+(?:as|of)\s+(?:a\s+)?(?:sub-?\s*contractor|joint\s+venture|jv)|similar\s+works?\s*[”"']?\s+(?:shall\s+)?means?/i.test(s) && s.length > 30)
+        .map((s) => tidy(s)).filter((s) => !(means && clean(s).toLowerCase().includes(clean(means).toLowerCase().slice(0, 40))))
+        .filter((s) => { OPT.lastIndex = 0; return !OPT.test(s); }).slice(0, 2);
+    const expClause = (rows.length || means) && expSents === sents ? clauseInQual(sents.find((s) => /similar\s+(?:works?|services?|supplies)/i.test(s)) || '') : null;
     if (rows.length) {
         const lines = [];
         if (expClause) lines.push(`Clause ${expClause}`);
-        if (period) {
+        // the tender's own sentence before the options ("Experience and past performance on similar contracts during
+        // last 7 years … should be either of the following:"), when it stands alone; else the standard wording
+        OPT.lastIndex = 0;
+        const introPart = (() => {
+            if (!expSentence) return null;
+            OPT.lastIndex = 0;
+            // ("… either of the following: i." — the first option's number belongs to the option)
+            if (!OPT.test(expSentence)) return clean(expSentence).replace(/\s+\(?(?:[ivx]{1,4}|[a-h]|\d{1,2})[.)]\s*$/i, '');
+            const cut = clean(expSentence).match(/^[\s\S]{20,320}?(?:following|one\s+of|either\s+of)\s*:/i);
+            return cut ? cut[0] : null;
+        })();
+        OPT.lastIndex = 0;
+        const ownIntro = introPart && !(OPT.lastIndex = 0, OPT.test(introPart)) && /(?:following|one\s+of|either\s+of)\s*:?-?\s*$/i.test(clean(introPart))
+            && clean(introPart).length <= 320
+            // (without a heading in capitals glued in front: "(B) EXPERIENCE Experience and past …")
+            ? tidy(introPart).replace(/^(?:\(?[A-H]\)\s*)?[A-Z][A-Z &/-]{3,40}\s+(?=[A-Z][a-z])/, '').replace(/^(?:[A-Z][A-Za-z]+\s){0,2}(?:Criteria|Eligibility|Requirements?)\s*:\s*/i, '').replace(/\*\*/g, ' ').replace(/\s*:?-?\s*$/, ':') : null;
+        OPT.lastIndex = 0;
+        if (ownIntro) lines.push(ownIntro);
+        else if (period) {
             const p = clean(period).replace(/[,;:\s]+$/, '').replace(/,?\s*(?:at\s+least\s+)?(?:either|any|should\s+be\s+(?:either|any)|which\s+should\s+be\s+(?:either|any)|must\s+be\s+(?:either|any))(?:\s+of\s+the\s+following)?\s*:?-?\s*$/i, '');
-            lines.push(`Successfully completed similar works ${p}, at least one of:`);
+            lines.push(`Successfully completed similar ${(rows[0].noun || 'work')}s ${p}, at least one of:`);
         }
         const withQty = rows.some((r) => r.qty);
+        // the tender's own labels (i, ii, iii) when every option has one, else (a), (b), (c)
+        const SEQ = ['i', 'ii', 'iii', 'iv', 'v'];
+        const inOrder = [...rows].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).map((r) => r.label);
+        const ownLabels = rows.every((r) => r.label) && (inOrder.every((l, k) => l === SEQ[k]) || inOrder.every((l, k) => l === 'abcde'[k]));
         lines.push(`Option | Requirement | Value${withQty ? ' | OR executed quantity' : ''}`);
-        rows.forEach((r, i) => lines.push(`(${'abc'[i]}) | ${r.text} | ${r.value}${withQty ? ` | ${r.qty || '—'}` : ''}`));
-        if (means) lines.push(`> Similar work means: ${clean(means).replace(/[“”"]/g, '')}`);
+        (ownLabels ? [...rows].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)) : rows).forEach((r, i) => lines.push(`(${ownLabels ? r.label : 'abc'[i]}) | ${r.text} | ${r.value}${withQty ? ` | ${r.qty || '—'}` : ''}`));
+        if (means) lines.push(`> Similar work means: ${clean(means).replace(/\*\*/g, ' ').replace(/[“”"]/g, '').replace(/^[\s,;:.\-–]+/, '').replace(/\s{2,}/g, ' ')}`);
         explain.forEach((s) => lines.push(`> ${s.length > 360 ? `${s.slice(0, 360).replace(/\s+\S*$/, '')} …` : s}`));
+        // GeM's own field in its bid document ("Years of Past Experience Required for same/similar service 5 Year (s)")
+        const years = clean(all).match(/Years of Past Experience Required[\s\S]{0,120}?(\d+)\s*Year\s*\(s\)/i);
+        if (years) lines.push(`Years of past experience required: ${years[1]} Year(s)`);
         out.experience = lines.join('\n');
     } else {
         const exp = pick(/similar\s+works?|work\s+experience|experience\s+of/i, 360, 3);
@@ -691,8 +752,12 @@ function sortQualification(qualText, allText, source, headNum) {
 
     // other conditions — requirement sentences only ("shall / must / should / not less than …")
     const REQ = /\b(?:shall|must|should|required|not\s+less\s+than|minimum|valid)\b/i;
-    const otherSrc = sents.filter((s) => /net\s*worth|solvency|black\s*-?\s*list|debar|banned|suspended|\bepf\b|\besi\b|gst\s+registration|\bpan\b|iso\s*\d|licen[cs]e|class\s+(?:electrical\s+)?contractor|registration|land\s+border|\bmse\b|start-?up|failed\s+to\s+perform|terminated|work\s+orders?\s*\(?s?\)?|performance\s+certificate|audited/i.test(s)
-        && REQ.test(s) && s.length > 30 && !/turn\s*-?\s*over|similar\s+works?|chartered\s+accountant|udin/i.test(s)).slice(0, 6);
+    const otherSrc = sents.filter((s) => /net\s*worth|solvency|black\s*-?\s*list|debar|banned|suspended|\bepf\b|\besi\b|gst\s+registration|\bpan\b|iso\s*\d|licen[cs]e(?!d\s+(?:property|premises|area|land|plot|space))|class\s+(?:electrical\s+)?contractor|registration|land\s+border|\bmse\b|start-?up|failed\s+to\s+perform|terminated|work\s+orders?\s*\(?s?\)?|performance\s+certificate|audited/i.test(s)
+        // ("… to be submitted with technical bid" is a requirement too)
+        && (REQ.test(s) || /\bto\s+be\s+(?:submitted|uploaded|enclosed|furnished|produced)\b/i.test(s))
+        && s.length > 30 && !/turn\s*-?\s*over|similar\s+works?|chartered\s+accountant|udin/i.test(s)
+        // (money to pay — EMD, fees — and what happens after the award are not eligibility conditions)
+        && !/\bemd\b|earnest\s+money|licen[cs]e\s+fee|tender\s+fee|reinstate|successful\s+bidder/i.test(s)).slice(0, 6);
     const other = otherSrc.map((s) => { const t = tidy(s); return t.length > 260 ? `${t.slice(0, 260).replace(/\s+\S*$/, '')} …` : t; });
     if (other.length) out.other = other.map((s, i) => point(s, clauseInQual(s))).join('\n');
 
@@ -826,6 +891,17 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
                 files.push({ name: it.name, url: it.url, pages: pdf.numpages, text, ...(it.inZip ? { in_zip: true } : {}) });
             } catch (e) { damaged.push(it.name); console.log(`[Reader] ${t.reference_no}: ${it.name}: ${e.message}`); }
         }
+        // GeM: the bid document itself holds GeM's experience clause ("Past Experience of Similar Services: …
+        // Three similar completed services costing not less than 40% of the estimated cost …"). It is left out of
+        // the scope search (S.SKIP) but read here for the qualification criteria only (14 Dec 2026)
+        let gemBidText = '';
+        const bidDoc = t.adapter_type === 'gem' && docs.find((d) => d.file_path && /GeM bid document/i.test(d.file_name || ''));
+        if (bidDoc) {
+            try {
+                const p = await require('pdf-parse')(await S.download(bidDoc.file_path), { max: 30 });
+                gemBidText = String(p.text || '').replace(/[^\x00-\x7F₹\n]+/g, ' '); // (the Hindi half of each GeM label)
+            } catch (e) { console.log(`[Reader] ${t.reference_no}: GeM bid document: ${e.message}`); }
+        }
         setProgress(tenderId, { step: 'Sorting the scope, key facts and criteria', done: candidates.length, total: candidates.length });
 
         // Running page headers / footers ("DREDGING CORPORATION OF INDIA LIMITED", "E-TENDER" on every page):
@@ -863,7 +939,7 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
         if (portals.length) facts.portal_urls = portals;
         if (files.length || scanned.length) facts.document = [...files, ...scanned].map((f) => `${f.name}${f.pages ? ` — ${f.pages} page${f.pages === 1 ? '' : 's'}` : ''}`).join(' · ');
 
-        const parts = files.length ? sectionsFrom(files) : {};
+        const parts = files.length || gemBidText ? sectionsFrom(files, { qualExtra: gemBidText }) : {};
         // GeM reverse auction: the RA document has no EMD / value / opening date — they are in the
         // original bid document (the same tender, before the auction), read with GeM's own layout
         let gemOriginal = null;

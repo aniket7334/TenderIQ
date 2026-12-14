@@ -568,9 +568,10 @@ export function TenderAssessmentPrint() {
     return <>{out}</>;
   };
   // A first line "Source: …" written by the reader prints small and grey
-  const SourceFirst = ({ text }) => {
+  // (hideSource: Part B shows only the criteria from the tender, without its "Source:" line — like the Word file)
+  const SourceFirst = ({ text, hideSource }) => {
     const ls = String(text ?? '').split('\n');
-    if (/^Source:\s/.test(ls[0])) return <><p className="src">{ls[0]}</p><Marked text={ls.slice(1).join('\n')} /></>;
+    if (/^Source:\s/.test(ls[0])) return <>{!hideSource && <p className="src">{ls[0]}</p>}<Marked text={ls.slice(1).join('\n')} /></>;
     return <Marked text={text} />;
   };
 
@@ -680,7 +681,7 @@ export function TenderAssessmentPrint() {
                 return (
                   <React.Fragment key={g.num}>
                     {g.num !== legacy && <h3>{g.title}{suffix}</h3>}
-                    {g.fields.map((f, i) => (blank(v[f.key]) ? (g.fields.length > 1 ? null : <SourceFirst key={f.key} text="" />) : <SourceFirst key={f.key} text={shownBodies[i]} />))}
+                    {g.fields.map((f, i) => (blank(v[f.key]) ? (g.fields.length > 1 ? null : <SourceFirst key={f.key} text="" />) : <SourceFirst key={f.key} text={shownBodies[i]} hideSource={s.key === 'qualification'} />))}
                   </React.Fragment>
                 );
               })}

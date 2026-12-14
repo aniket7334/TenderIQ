@@ -211,7 +211,8 @@ async function parseGemBidPdf(buffer) {
         epbg_percent: toNumber(grab(text, /ePBG Percentage\(%\)\s*([\d.]+)/i)),
         epbg_months: toNumber(grab(text, /Duration of ePBG\s*required \(Months\)\.?\s*(\d+)/i)),
         min_turnover: grab(text, /Minimum Average Annual Turnover[^\n]*\n?(?:[^\n]*[^\x00-\x7F][^\n]*\n)?\s*([^\n]*Lakh[^\n]*|[\d,.]+\s*\(?[^\n]*)/i),
-        experience_years: grab(text, /Years of Past Experience Required[^\n]*\n?(?:[^\n]*[^\x00-\x7F][^\n]*\n)?\s*(\d+\s*Year\(s\))/i),
+        // ("3 Year(s)", also printed "5 Year (s)", after a label that may run over two lines)
+        experience_years: grab(text, /Years of Past Experience Required[\s\S]{0,160}?(\d+\s*Year\s*\(s\)|\d+\s*Years?\b)/i),
         mse_relaxation: grab(text, /MSE Relaxation for Years of\s*Experience and Turnover\s*(Yes|No)/i),
         startup_relaxation: grab(text, /Startup Relaxation for Years of\s*Experience and Turnover\s*(Yes|No)/i),
         pages: numpages,
