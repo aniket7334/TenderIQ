@@ -119,6 +119,13 @@ function startScheduler() {
             .catch((err) => console.error('[Scheduler] Deadline alerts failed:', err.message));
     });
 
+    // Daily email summary at 8:30 India time, for users who switched it on (dailyDigest.service.js)
+    cron.schedule('30 8 * * *', () => {
+        require('../services/dailyDigest.service').sendAll()
+            .then((r) => { if (r.users) console.log(`[Digest] ${r.sent} of ${r.users} daily summaries sent`); })
+            .catch((err) => console.error('[Scheduler] Daily summary failed:', err.message));
+    }, { timezone: 'Asia/Kolkata' });
+
     // Check upcoming deadlines daily at 8 AM
     cron.schedule('0 8 * * *', async () => {
         console.log('[Scheduler] Checking upcoming deadlines...');

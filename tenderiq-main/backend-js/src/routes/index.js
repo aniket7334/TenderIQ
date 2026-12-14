@@ -47,6 +47,16 @@ router.put('/letterhead', auth_1.authenticate, (0, auth_1.requireRole)('analyst'
     }
 });
 
+// GET /documents - Word files and PDFs made from assessment sheets (Documents tab), newest first
+router.get('/documents', auth_1.authenticate, async (req, res) => {
+    try {
+        res.json({ items: await require('../services/documents.service').list({ search: req.query.search, format: req.query.format }) });
+    } catch (err) {
+        console.error('Documents error:', err.message);
+        res.status(500).json({ detail: 'Internal server error' });
+    }
+});
+
 router.get('/dashboard', auth_1.authenticate, async (_req, res) => {
     try {
         const now = new Date();

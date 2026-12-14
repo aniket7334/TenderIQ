@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import toast from 'react-hot-toast';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardCheck, ExternalLink, FileDown, FileSearch, FileText, Loader2, Printer, RefreshCw, RotateCcw, Save, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardCheck, ExternalLink, FileDown, FileSearch, FileText, Loader2, Printer, RefreshCw, RotateCcw, Save, Share2, Sparkles } from 'lucide-react';
+import ShareDialog from '@/components/share-dialog';
 import api from '@/lib/api';
 import useAuth, { canEditTenders } from '@/hooks/useAuth';
 import LetterheadCard, { LetterheadPreview, useLetterhead } from '@/components/letterhead-card';
@@ -55,6 +56,7 @@ export default function TenderAssessmentPage() {
   const [values, setValues] = useState({});
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [sharing, setSharing] = useState(false); // the Share pop-up (share-dialog.jsx)
 
   useEffect(() => { if (data) { setValues(data.values); setDirty(false); } }, [data]);
 
@@ -259,7 +261,12 @@ export default function TenderAssessmentPage() {
             className={clsx('inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700', dirty && 'opacity-50')}>
             <Printer className="h-4 w-4 text-brand-500" /> PDF
           </a>
+          <button type="button" onClick={() => (dirty ? toast('Save first, then share', { icon: '💾' }) : setSharing(true))} title="Share this sheet"
+            className={clsx('inline-flex items-center gap-2 rounded-lg bg-brand-500 bg-brand-gradient px-3 py-2 text-sm font-semibold text-white', dirty && 'opacity-50')}>
+            <Share2 className="h-4 w-4" /> Share
+          </button>
         </div>
+        <ShareDialog open={sharing} onClose={() => setSharing(false)} tenderId={id} title={values.name_of_work || data.source.title} sheetNo={data.exists ? data.sheet_no : null} />
       </div>
 
       {/* company letterhead (logo / letterhead image + name) — top of every Word / PDF page */}
@@ -524,9 +531,15 @@ export function TenderAssessmentPrint() {
   const { id } = useParams();
   const { data, error } = useAssessment(id);
   const [lh] = useLetterhead();
+  const pdfRecorded = useRef(false);
   useEffect(() => {
     if (!data || !lh) return undefined;
     document.title = `Tender_Assessment_${(data.source.reference_no || data.sheet_no).replace(/[^\w.-]+/g, '-')}`;
+    // (recorded once per opening, for the Documents tab — documents.service.js)
+    if (!pdfRecorded.current) {
+      pdfRecorded.current = true;
+      api.post(`/tenders/${id}/assessment/pdf-made`, { file_name: document.title }).catch(() => {});
+    }
     const t = setTimeout(() => window.print(), 800);
     return () => clearTimeout(t);
   }, [data, lh]);

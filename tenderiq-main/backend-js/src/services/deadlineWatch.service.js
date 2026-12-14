@@ -331,6 +331,9 @@ async function tenderHistory(tenderId) {
             if (!parts.length) continue; // only the deadline (shown as "Deadline extended") or scope notes
             items.push({ id: l.id, at: l.created_at, kind: c.documents_added ? 'documents' : 'updated', by: 'portal', actor: c.source || t.source_name || 'Portal',
                 title: c.documents_added ? 'New documents on the portal' : 'Updated from the portal', parts });
+        } else if (l.action === 'corrigendum') {
+            items.push({ id: l.id, at: l.created_at, kind: 'corrigendum', by: 'portal', actor: c.source || t.source_name || 'Portal',
+                title: 'Corrigendum', parts: (c.changes || []).map((x) => ({ label: 'Change', text: x })) });
         } else if (l.action === 'deadline_earlier') {
             items.push({ id: l.id, at: l.created_at, kind: 'earlier', by: 'portal', actor: c.source || t.source_name || 'Portal',
                 title: 'Deadline brought forward', from: c.from, to: c.to });
@@ -352,4 +355,40 @@ async function tenderHistory(tenderId) {
     return items;
 }
 
-module.exports = { isRealExtension, ensureSchema, onClosingDateChange, onDeadlineEarlier, watchGem, gemContext, gemLookup, tenderHistory };
+/**
+ * Corrigendum (14 Dec 2026): the tender's own portal changed its estimated value, EMD or tender fee, or a
+ * corrigendum / addendum / amendment / revised / clarification document was added. History entry 'corrigendum'
+ * and a "Corrigendum" alert (same people as deadline changes: shouldAlert), also in the daily email summary.
+ * Closing-date changes keep their own alerts (above).
+ */
+const CORRIGENDUM_DOC = /corrigend|addend|amendment|amended|revised|revision|clarification|pre-?bid\s+(?:reply|replies|minutes)/i;
+async function onCorrigendum(tender, changes, sourceName) {
+    const money = (v) => `Rs. ${Number(v).toLocaleString('en-IN')}`;
+    const LABEL = { estimated_project_cost: 'Estimated value', emd_amount: 'EMD', tender_fee: 'Tender fee' };
+    const parts = [];
+    for (const [col, label] of Object.entries(LABEL)) {
+        const c = changes[col];
+        if (c && typeof c === 'object' && c.from && c.to) parts.push(`${label} ${money(c.from)} → ${money(c.to)}`);
+    }
+    const docs = (changes.documents_added_names || []).filter((n) => CORRIGENDUM_DOC.test(n));
+    if (docs.length) parts.push(`new document${docs.length === 1 ? '' : 's'}: ${docs.slice(0, 2).map((n) => `“${n.replace(/\s*\([^)]*\)\s*$/, '')}”`).join(', ')}${docs.length > 2 ? ` +${docs.length - 2} more` : ''}`);
+    if (!parts.length) return false;
+    await pool.query(
+        `INSERT INTO audit_logs (id, user_id, entity_type, entity_id, action, changes, ip_address, created_at)
+         VALUES (?, NULL, 'tender', ?, 'corrigendum', ?, NULL, NOW())`,
+        [uuidv4(), tender.id, JSON.stringify({ changes: parts, source: sourceName || null })]);
+    console.log(`[Corrigendum] ${tender.reference_no || tender.id}: ${parts.join('; ')} (${sourceName || 'source'})`);
+    if (!(await shouldAlert(tender.id))) return true;
+    const title = String(tender.title || tender.reference_no || 'Tender');
+    const short = title.length > 110 ? `${title.slice(0, 107)}…` : title;
+    const msg = `Corrigendum: ${parts.join('; ')} — ${short}${tender.reference_no ? ` (${tender.reference_no})` : ''}`;
+    const [users] = await pool.query('SELECT id FROM users WHERE is_active = 1');
+    for (const u of users) {
+        await pool.query(
+            'INSERT INTO alerts (id, user_id, alert_type, message, tender_id, created_at) VALUES (?, ?, ?, ?, ?, NOW())',
+            [uuidv4(), u.id, 'corrigendum', msg.slice(0, 1000), tender.id]);
+    }
+    return true;
+}
+
+module.exports = { isRealExtension, ensureSchema, onClosingDateChange, onDeadlineEarlier, onCorrigendum, CORRIGENDUM_DOC, watchGem, gemContext, gemLookup, tenderHistory };

@@ -61,6 +61,7 @@ const ALERT_STYLES = {
   deadline_reminder: { icon: AlarmClock, cls: 'bg-orange-50 text-orange-700 ring-orange-100', label: 'Your deadline alert' },
   // The portal gave more time (corrigendum / extension)
   deadline_extended: { icon: CalendarClock, cls: 'bg-violet-50 text-violet-700 ring-violet-100', label: 'Deadline extended' },
+  corrigendum: { icon: CalendarClock, cls: 'bg-amber-50 text-amber-700 ring-amber-100', label: 'Corrigendum' },
   // The tender's own portal moved the deadline earlier (less time to bid)
   deadline_earlier: { icon: CalendarClock, cls: 'bg-red-50 text-red-700 ring-red-100', label: 'Deadline brought forward' },
   // Admins only: every new account (sign-up waiting for approval / account created)
@@ -80,7 +81,7 @@ const FEED_TABS = [
   { key: 'unread', label: 'Unread' },
   { key: 'new', label: 'New tenders' },
   { key: 'closing', label: 'Closing soon' },
-  { key: 'extended', label: 'Extended' },
+  { key: 'extended', label: 'Changes' },
 ];
 
 /* ------------------------------------------------------------------ */

@@ -169,6 +169,18 @@ router.get('/settings', auth_1.authenticate, async (req, res) => {
         res.status(500).json({ detail: 'Internal server error' });
     }
 });
+// POST /digest/test - send my daily email summary now (also when there is nothing new)
+router.post('/digest/test', auth_1.authenticate, async (req, res) => {
+    try {
+        const r = await require('../services/dailyDigest.service').sendTo(req.user.id, { force: true });
+        if (!r.sent) return res.status(502).json({ detail: r.error ? `The email could not be sent: ${r.error}` : `Not sent: ${r.reason}` });
+        res.json({ ok: true, to: r.to, items: r.items, via: r.via });
+    }
+    catch (err) {
+        console.error('[Digest] test failed:', err.message);
+        res.status(500).json({ detail: 'Internal server error' });
+    }
+});
 // PATCH /settings - Update alert settings (authenticated)
 router.patch('/settings', auth_1.authenticate, async (req, res) => {
     try {
@@ -183,6 +195,7 @@ router.patch('/settings', auth_1.authenticate, async (req, res) => {
         if (req.body.notify_deadlines !== undefined) updateData.notifyDeadlines = !!req.body.notify_deadlines;
         if (req.body.keyword_matches_only !== undefined) updateData.keywordMatchesOnly = !!req.body.keyword_matches_only;
         if (req.body.alert_categories !== undefined) updateData.alertCategories = req.body.alert_categories;
+        if (req.body.daily_digest !== undefined) updateData.dailyDigest = !!req.body.daily_digest;
         const { settings, turnedOn } = await alertService.updateAlertSettings(req.user.id, updateData);
         // Closing-soon alerts: check right away so the user sees results immediately
         // (also re-check when the window or filters change while switched on)

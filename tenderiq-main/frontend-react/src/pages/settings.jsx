@@ -10,7 +10,9 @@ import {
   Hourglass,
   Layers,
   Loader2,
+  Mail,
   Monitor,
+  Send,
   Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -234,6 +236,46 @@ export default function SettingsPage() {
                 </div>
                 <span className="text-xs text-gray-500">before</span>
                 </span>
+              </div>
+            </SettingRow>
+
+            {/* The daily email summary at 8:30 IST (dailyDigest.service.js), 14 Dec 2026 */}
+            <SettingRow
+              icon={Mail}
+              title="Daily email summary"
+              description="One email each morning at 8:30 AM: corrigenda and date changes, new tenders for you, and tenders you follow that close within 3 days. Nothing new — no email."
+              control={
+                <Switch
+                  label="Daily email summary"
+                  checked={!!settings.daily_digest}
+                  disabled={!!savingKey}
+                  onChange={(v) => saveSetting({ daily_digest: v }, 'digest', v ? 'Daily email summary on' : 'Daily email summary off')}
+                />
+              }
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={savingKey === 'digest-test'}
+                  disabled={!!savingKey}
+                  onClick={async () => {
+                    setSavingKey('digest-test');
+                    try {
+                      const { data } = await api.post('/alerts/digest/test', {});
+                      toast.success(`Summary sent to ${data.to}${data.items ? ` (${data.items} item${data.items === 1 ? '' : 's'})` : ' (nothing new today)'}`);
+                    } catch (e) {
+                      toast.error(e instanceof Error ? e.message : 'Could not send the summary');
+                    } finally {
+                      setSavingKey(null);
+                    }
+                  }}
+                >
+                  <Send className="h-4 w-4" /> Send me a test now
+                </Button>
+                {settings.digest_last_sent_at && (
+                  <span className="text-xs text-gray-500">Last sent {new Date(settings.digest_last_sent_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+                )}
               </div>
             </SettingRow>
 

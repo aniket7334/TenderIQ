@@ -259,6 +259,7 @@ async function updateFromSource(tender, listing, detail = {}, { ownSource = fals
         const [have] = await pool.query('SELECT file_path FROM tender_documents WHERE tender_id = ?', [tender.id]);
         const known = new Set(have.map((d) => d.file_path));
         let added = 0;
+        const addedNames = [];
         for (const doc of docs) {
             if (!doc.url || known.has(doc.url)) continue;
             await pool.query(
@@ -266,8 +267,9 @@ async function updateFromSource(tender, listing, detail = {}, { ownSource = fals
                 [uuidv4(), tender.id, `${String(doc.name || 'Document').slice(0, 200)}${sourceName && !ownSource ? ` (${sourceName})` : ''}`.slice(0, 255), doc.url, doc.fileType || null]);
             known.add(doc.url);
             added++;
+            addedNames.push(String(doc.name || 'Document').slice(0, 160));
         }
-        if (added) changes.documents_added = added;
+        if (added) { changes.documents_added = added; changes.documents_added_names = addedNames; }
     }
     await rememberIds(tender.id, listingIds(listing, detail));
     if (Object.keys(changes).length) {
@@ -282,6 +284,11 @@ async function updateFromSource(tender, listing, detail = {}, { ownSource = fals
             ? dw.onDeadlineEarlier(tender, changes.closing_date.from, changes.closing_date.to, sourceName)
             : dw.onClosingDateChange(tender, changes.closing_date.from, changes.closing_date.to, sourceName))
             .catch((e) => console.error('[Deadlines] deadline alert failed:', e.message));
+    }
+    // Corrigendum: a changed value / EMD / fee, or a corrigendum / addendum document added → alert (deadlineWatch)
+    if (Object.keys(changes).length) {
+        await require('./deadlineWatch.service').onCorrigendum(tender, changes, sourceName)
+            .catch((e) => console.error('[Corrigendum] alert failed:', e.message));
     }
     return changes;
 }

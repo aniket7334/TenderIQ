@@ -35,7 +35,7 @@ function transport() {
 }
 
 /** The shared frame: header bar, white card, footer. */
-function frame({ preheader, title, body }) {
+function frame({ preheader, title, body, footerNote }) {
     const year = new Date().getFullYear();
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -54,7 +54,7 @@ function frame({ preheader, title, body }) {
     </td></tr>
     <tr><td style="padding:32px 32px 8px 32px;">${body}</td></tr>
     <tr><td style="padding:18px 32px 28px 32px;border-top:1px solid #E5E9F0;font-size:12px;line-height:1.6;color:#6B7686;">
-      This is an automatic message from ${esc(appName())}. Please do not reply to it.<br>
+      ${footerNote ? esc(footerNote) : `This is an automatic message from ${esc(appName())}. Please do not reply to it.`}<br>
       &copy; ${year} ${esc(appName())} &middot; Intelligent tender management
     </td></tr>
   </table>
@@ -96,7 +96,8 @@ function changedEmail({ ip }) {
 }
 
 /** Send, or (no SMTP settings) save to the local outbox. Never throws; says how it went. */
-async function deliver(to, { subject, html, text }) {
+// (also used by the daily digest and shared sheets: dailyDigest.js, shareEmail.js — with attachments, a reply-to)
+async function deliver(to, { subject, html, text, attachments, replyTo }) {
     // reserved test domains (.test / .local / .invalid / .example) can never receive mail: always the outbox
     const testAddress = /\.(test|local|invalid|example)$/i.test(String(to).trim());
     if (!configured() || testAddress) {
@@ -104,11 +105,13 @@ async function deliver(to, { subject, html, text }) {
         fs.mkdirSync(dir, { recursive: true });
         const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}_${String(to).replace(/[^\w.@-]/g, '_')}.html`);
         fs.writeFileSync(file, html);
-        console.log(`[Email] SMTP is not set up (SMTP_USER / SMTP_PASSWORD) — "${subject}" for ${to} saved to ${file}`);
+        // (attachments next to it, so a shared Word file can be checked too)
+        for (const a of attachments || []) if (a && a.filename && a.content) fs.writeFileSync(file.replace(/\.html$/, `__${String(a.filename).replace(/[^\w.-]+/g, '_')}`), a.content);
+        console.log(`[Email] ${testAddress ? 'test address (never sent)' : 'SMTP is not set up (SMTP_USER / SMTP_PASSWORD)'} — "${subject}" for ${to} saved to ${file}`);
         return { via: 'dev-outbox', file };
     }
     try {
-        const info = await transport().sendMail({ from: config.smtp.from || config.smtp.user, to, subject, html, text });
+        const info = await transport().sendMail({ from: config.smtp.from || config.smtp.user, to, subject, html, text, ...(attachments && attachments.length ? { attachments } : {}), ...(replyTo ? { replyTo } : {}) });
         console.log(`[Email] "${subject.replace(/^\d{6}/, '******')}" sent to ${to} (${info.messageId})`);
         return { via: 'smtp', messageId: info.messageId };
     }
@@ -121,4 +124,4 @@ async function deliver(to, { subject, html, text }) {
 const sendResetCode = ({ to, name, code, minutes, ip }) => deliver(to, codeEmail({ name, code, minutes, ip }));
 const sendPasswordChanged = ({ to, ip }) => deliver(to, changedEmail({ ip }));
 
-module.exports = { sendResetCode, sendPasswordChanged, codeEmail, changedEmail, configured };
+module.exports = { sendResetCode, sendPasswordChanged, codeEmail, changedEmail, configured, deliver, frame, esc, NAVY, BLUE };

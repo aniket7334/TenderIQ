@@ -65,6 +65,8 @@ const KIND = {
   earlier: { icon: CalendarClock, dot: 'bg-red-600 text-white', ring: 'border-red-200 bg-red-50/70' },
   check: { icon: RefreshCw, dot: 'bg-gray-400 text-white', ring: 'border-gray-200 bg-white' },
   documents: { icon: FileStack, dot: 'bg-sky-500 text-white', ring: 'border-sky-100 bg-sky-50/50' },
+  // a corrigendum: value / EMD / fee changed, or a corrigendum document added (deadlineWatch.onCorrigendum)
+  corrigendum: { icon: FileStack, dot: 'bg-amber-500 text-white', ring: 'border-amber-200 bg-amber-50/70' },
   updated: { icon: RefreshCw, dot: 'bg-sky-500 text-white', ring: 'border-gray-200 bg-white' },
   found: { icon: Search, dot: 'bg-emerald-500 text-white', ring: 'border-gray-200 bg-white' },
   assessment: { icon: ClipboardCheck, dot: 'bg-brand-500 text-white', ring: 'border-gray-200 bg-white' },

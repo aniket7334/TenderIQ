@@ -8,7 +8,7 @@ import SearchSuggest from './search-suggest';
 import SidebarScroll from '@/components/layout/sidebar-scroll';
 import useAuth from '@/hooks/useAuth';
 import { Link } from 'react-router-dom';
-import {
+import { Files,
   LayoutDashboard,
   Briefcase,
   FileText,
@@ -42,6 +42,7 @@ const navigation = [
       { label: 'Tenders', href: '/tenders', icon: Search },
       { label: 'Shortlisted', href: '/shortlisted', icon: Star },
       { label: 'Tender Notes', href: '/tender-notes', icon: FileText },
+      { label: 'Documents', href: '/documents', icon: Files },
       { label: 'Alerts', href: '/alerts', icon: Bell },
     ],
   },

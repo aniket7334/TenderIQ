@@ -10,6 +10,7 @@ import DashboardPage from './pages/dashboard';
 import TendersPage from './pages/tenders';
 import TenderDetailPage from './pages/tender-detail';
 import TenderNotesPage from './pages/tender-notes';
+import DocumentsPage from './pages/documents';
 import AlertsPage from './pages/alerts';
 import ShortlistedPage from './pages/shortlisted';
 import SettingsPage from './pages/settings';
@@ -95,6 +96,7 @@ export default function App() {
         <Route path="/shortlisted" element={<ShortlistedPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/tender-notes" element={<TenderNotesPage />} />
+        <Route path="/documents" element={<DocumentsPage />} />
         <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/support" element={<SupportPage />} />
         <Route path="/profile" element={<ProfilePage />} />

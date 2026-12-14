@@ -15,7 +15,7 @@ async function listAlerts(userId, params = {}) {
   if (params.type !== undefined || params.alertType !== undefined) {
     const type = params.type !== undefined ? params.type : params.alertType;
     // Groups used by the Alerts page tabs
-    const groups = { new: ['new_tender', 'new_tenders_digest'], closing: ['deadline', 'deadline_digest', 'deadline_reminder'], extended: ['deadline_extended', 'deadline_earlier'] };
+    const groups = { new: ['new_tender', 'new_tenders_digest'], closing: ['deadline', 'deadline_digest', 'deadline_reminder'], extended: ['deadline_extended', 'deadline_earlier', 'corrigendum'] };
     if (groups[type]) {
       conditions.push(`alert_type IN (${groups[type].map(() => '?').join(',')})`);
       values.push(...groups[type]);
@@ -99,6 +99,7 @@ function parseJsonArray(v) {
 }
 
 async function getAlertSettings(userId) {
+  await require('./dailyDigest.service').ensureColumns().catch(() => {});
   const [rows] = await pool.query('SELECT * FROM user_preferences WHERE user_id = ?', [userId]);
   const p = rows[0] || {};
   return {
@@ -109,6 +110,9 @@ async function getAlertSettings(userId) {
     deadline_reminder_days: p.deadline_reminder_days || 3,
     email_alerts: p.email_alerts === undefined ? true : Boolean(p.email_alerts),
     last_alert_check_at: p.last_alert_check_at || null,
+    // the daily email summary at 8:30 IST (dailyDigest.service.js) — off until the user switches it on
+    daily_digest: Boolean(p.daily_digest),
+    digest_last_sent_at: p.digest_last_sent_at || null,
   };
 }
 
@@ -134,8 +138,9 @@ async function updateAlertSettings(userId, data) {
     notifyDeadlines: 'notify_deadlines',
     keywordMatchesOnly: 'keyword_matches_only',
     alertCategories: 'alert_categories',
+    dailyDigest: 'daily_digest',
   };
-  const boolCols = ['email_alerts', 'notify_new_tenders', 'notify_deadlines', 'keyword_matches_only'];
+  const boolCols = ['email_alerts', 'notify_new_tenders', 'notify_deadlines', 'keyword_matches_only', 'daily_digest'];
   const fields = [];
   const values = [];
   for (const [key, col] of Object.entries(map)) {

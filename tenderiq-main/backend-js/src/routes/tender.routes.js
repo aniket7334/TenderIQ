@@ -397,6 +397,9 @@ router.put('/:tender_id/assessment', auth_1.authenticate, (0, auth_1.requireRole
 router.get('/:tender_id/assessment/docx', auth_1.authenticate, async (req, res) => {
     try {
         const { buffer, fileName } = await assessmentService.assessmentDocx(req.params.tender_id);
+        // the Documents tab lists every Word file made (not the copy fetched to share it from this device)
+        if (req.query.purpose !== 'share') require('../services/documents.service').record(req.params.tender_id, req.user, { format: 'word', fileName });
+        else require('../services/documents.service').record(req.params.tender_id, req.user, { format: 'word', fileName, action: 'share', sharedWith: 'this device\'s share menu' });
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
         res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
         res.send(buffer);
@@ -405,6 +408,23 @@ router.get('/:tender_id/assessment/docx', auth_1.authenticate, async (req, res) 
         if (err instanceof errorHandler_1.AppError) return res.status(err.statusCode).json({ detail: err.message });
         console.error('[Assessment] Word file failed:', err.message);
         res.status(500).json({ detail: 'Could not make the Word file' });
+    }
+});
+// POST /:tender_id/assessment/pdf-made - the print view was opened to save a PDF (Documents tab)
+router.post('/:tender_id/assessment/pdf-made', auth_1.authenticate, async (req, res) => {
+    const name = String(req.body?.file_name || '').slice(0, 200);
+    await require('../services/documents.service').record(req.params.tender_id, req.user, { format: 'pdf', fileName: name ? `${name}.pdf` : null });
+    res.json({ ok: true });
+});
+// POST /:tender_id/assessment/share-email - email the sheet's Word file to 1–5 people { to, message }
+router.post('/:tender_id/assessment/share-email', auth_1.authenticate, async (req, res) => {
+    try {
+        res.json(await require('../services/documents.service').shareByEmail(req.params.tender_id, req.user, req.body || {}));
+    }
+    catch (err) {
+        if (err instanceof errorHandler_1.AppError) return res.status(err.statusCode).json({ detail: err.message });
+        console.error('[Documents] share failed:', err.message);
+        res.status(500).json({ detail: 'Could not share the sheet' });
     }
 });
 router.patch('/:tender_id', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
