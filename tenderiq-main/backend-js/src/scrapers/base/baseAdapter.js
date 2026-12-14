@@ -19,7 +19,8 @@ class BaseAdapter {
         });
     }
     async downloadDocument(url) {
-        const response = await this.client.get(url, { responseType: 'arraybuffer' });
+        // capped like the other downloads (security review, 14 Dec 2026)
+        const response = await this.client.get(url, { responseType: 'arraybuffer', maxContentLength: 30 * 1024 * 1024, maxBodyLength: 30 * 1024 * 1024 });
         return Buffer.from(response.data);
     }
 }

@@ -309,6 +309,9 @@ router.get('/:tender_id', auth_1.authenticate, async (req, res) => {
 // Fetch from source: check this tender on its own portal now (button), or when opened (auto: only if
 // not checked for 6 hours). Every signed-in user; it only reads the portal.
 router.post('/:tender_id/refresh', auth_1.authenticate, async (req, res) => {
+    // The automatic check (auto: true, at most every few hours) is for everyone; the button — a portal request
+    // at most once a minute a tender — is for analysts, managers and admins (security review, 14 Dec 2026)
+    if (!req.body?.auto && !['analyst', 'manager', 'admin'].includes(req.user?.role)) return res.status(403).json({ detail: 'Only analysts, managers and admins can check a tender on its portal. It is checked automatically every few hours.' });
     if (live.sourceForId(req.params.tender_id)) return res.json({ skipped: 'live', changes: {}, summary: [] });
     try {
         const { refreshTender } = require('../services/tenderRefresh.service');
@@ -351,6 +354,8 @@ const sendReading = (res, r) => {
     return res.status(202).json({ reading: true, progress: r.status });
 };
 router.post('/:tender_id/assessment/scope', auth_1.authenticate, async (req, res) => {
+    // "Read again" (force: download and read every file again) is for analysts, managers and admins (14 Dec 2026)
+    if (req.body?.force && !['analyst', 'manager', 'admin'].includes(req.user?.role)) return res.status(403).json({ detail: 'Only analysts, managers and admins can read the tender files again.' });
     try {
         sendReading(res, await assessmentService.startReading(req.params.tender_id, { force: !!req.body?.force }));
     }
@@ -417,7 +422,8 @@ router.post('/:tender_id/assessment/pdf-made', auth_1.authenticate, async (req, 
     res.json({ ok: true });
 });
 // POST /:tender_id/assessment/share-email - email the sheet's Word file to 1–5 people { to, message }
-router.post('/:tender_id/assessment/share-email', auth_1.authenticate, async (req, res) => {
+// (analysts, managers and admins only; at most 20 recipients a person a day — documents.service.js. Security review, 14 Dec 2026)
+router.post('/:tender_id/assessment/share-email', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
     try {
         res.json(await require('../services/documents.service').shareByEmail(req.params.tender_id, req.user, req.body || {}));
     }

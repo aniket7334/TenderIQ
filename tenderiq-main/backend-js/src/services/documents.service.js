@@ -74,6 +74,7 @@ async function list({ search = '', format = '', limit = 200 } = {}) {
     return rows;
 }
 
+const DAILY_RECIPIENTS = 20; // per person, last 24 hours (security review, 14 Dec 2026: stops spam through the company mailbox)
 const EMAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[a-z]{2,}$/i;
 
 /** Email the sheet's Word file to 1–5 people. */
@@ -84,6 +85,15 @@ async function shareByEmail(tenderId, user, { to, message }) {
     const bad = list.filter((x) => !EMAIL.test(x));
     if (bad.length) throw new AppError(`Not a valid email address: ${bad.join(', ')}`, 422);
     const note = String(message || '').trim().slice(0, 1000);
+    await ensureTable();
+    const [sent] = await pool.query(
+        "SELECT shared_with FROM generated_documents WHERE user_id = ? AND action = 'share' AND shared_with LIKE '%@%' AND created_at > NOW() - INTERVAL 1 DAY",
+        [user.id]);
+    const used = sent.reduce((n, r) => n + String(r.shared_with).split(',').filter((x) => x.includes('@')).length, 0);
+    if (used + list.length > DAILY_RECIPIENTS) {
+        const left = Math.max(0, DAILY_RECIPIENTS - used);
+        throw new AppError(left ? `You can email ${left} more ${left === 1 ? 'person' : 'people'} today (at most ${DAILY_RECIPIENTS} a day).` : `You have shared with ${DAILY_RECIPIENTS} people today — the daily limit. Try again tomorrow, or use WhatsApp / Copy link.`, 429);
+    }
 
     const A = require('./assessment.service');
     const { buffer, fileName } = await A.assessmentDocx(tenderId);

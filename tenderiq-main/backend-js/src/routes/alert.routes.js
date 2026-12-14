@@ -54,6 +54,7 @@ router.get('/', auth_1.authenticate, async (req, res) => {
         if (req.query.page_size !== undefined) {
             params.pageSize = parseInt(req.query.page_size, 10);
         }
+        params.viewer = req.user.role === 'viewer'; // viewers: tender alerts only
         const result = await alertService.listAlerts(req.user.id, params);
         res.json(result);
     }
@@ -66,7 +67,7 @@ router.get('/', auth_1.authenticate, async (req, res) => {
 // GET /unread-count - For the header bell (polled every minute)
 router.get('/unread-count', auth_1.authenticate, async (req, res) => {
     try {
-        res.json({ unread: await alertService.getUnreadCount(req.user.id) });
+        res.json({ unread: await alertService.getUnreadCount(req.user.id, { viewer: req.user.role === 'viewer' }) });
     }
     catch (err) {
         res.status(500).json({ detail: 'Internal server error' });
@@ -74,7 +75,7 @@ router.get('/unread-count', auth_1.authenticate, async (req, res) => {
 });
 // GET /system - Unread system problems for the admin pop-up (source not working / working again,
 // server memory high, server restarted after a crash). Newest first, at most 10.
-router.get('/system', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (req, res) => {
+router.get('/system', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
     try {
         const { pool } = require('../db');
         const types = require('../services/sourceHealth.service').SYSTEM_ALERT_TYPES;
@@ -103,7 +104,7 @@ router.get('/today', auth_1.authenticate, async (req, res) => {
 router.patch('/:alert_id/read', auth_1.authenticate, async (req, res) => {
     try {
         const alertId = req.params.alert_id;
-        const alert = await alertService.markRead(alertId);
+        const alert = await alertService.markRead(alertId, req.user.id);
         if (!alert) return res.status(404).json({ detail: 'Alert not found' });
         res.json(alert);
     }
@@ -117,7 +118,7 @@ router.patch('/:alert_id/read', auth_1.authenticate, async (req, res) => {
 router.post('/:alert_id/read', auth_1.authenticate, async (req, res) => {
     try {
         const alertId = req.params.alert_id;
-        const alert = await alertService.markRead(alertId);
+        const alert = await alertService.markRead(alertId, req.user.id);
         if (!alert) return res.status(404).json({ detail: 'Alert not found' });
         res.json(alert);
     }

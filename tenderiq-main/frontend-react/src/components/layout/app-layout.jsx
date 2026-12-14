@@ -487,7 +487,8 @@ export default function AppLayout({ children }) {
         {/* Page content */}
         <main className="flex-1 overflow-y-auto p-4 lg:px-8 lg:py-7">{children}</main>
         {/* Admins: pop-up when a source stops working, memory is high or the server restarted */}
-        <SystemAlertPopup isAdmin={user?.role === 'admin'} />
+        {/* source alerts: analysts, managers and admins (not viewers); server alerts reach admins only */}
+        <SystemAlertPopup isAdmin={['analyst', 'manager', 'admin'].includes(user?.role)} canOpenSources={user?.role === 'admin'} />
         {/* Everyone: their deadline alerts, every day from the chosen days before the bid deadline */}
         <DeadlineAlertPopup />
       </div>

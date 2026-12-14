@@ -184,18 +184,36 @@ class GemAdapter extends baseAdapter_1.BaseAdapter {
             return [];
         }
     }
+    /**
+     * GeM now and then drops a connection (ECONNRESET / socket hang up / timeout) — a whole run used to fail on
+     * one such drop, and two in a row showed the source as "Not working". Try again twice, 3 s and 8 s later
+     * (14 Dec 2026). HTTP answers (403, 500 …) are not retried here.
+     */
+    async withRetry(what, fn) {
+        const waits = [3000, 8000];
+        for (let i = 0; ; i++) {
+            try { return await fn(); }
+            catch (err) {
+                const code = err.code || '';
+                const dropped = !err.response && (/ECONNRESET|ETIMEDOUT|ECONNABORTED|EPIPE|EAI_AGAIN|ECONNREFUSED/.test(code) || /socket hang up|timeout/i.test(err.message || ''));
+                if (!dropped || i >= waits.length) throw err;
+                console.log(`[GeM] ${what}: connection dropped (${code || err.message}) — trying again in ${waits[i] / 1000} s`);
+                await new Promise((r) => setTimeout(r, waits[i]));
+            }
+        }
+    }
     /** GeM session cookies + CSRF token, reused for 10 minutes across pages. */
     async getSession(forceRefresh = false) {
         if (!forceRefresh && this.session && Date.now() - this.session.at < 10 * 60 * 1000)
             return this.session;
-        const sessionRes = await gemHttp.get('https://bidplus.gem.gov.in/all-bids', {
+        const sessionRes = await this.withRetry('session', () => gemHttp.get('https://bidplus.gem.gov.in/all-bids', {
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
                 'Accept': 'text/html,application/xhtml+xml',
             },
             timeout: 15000,
             maxRedirects: 5,
-        });
+        }));
         const cookies = (sessionRes.headers['set-cookie'] || [])
             .map((c) => c.split(';')[0]).join('; ');
         const $ = cheerio.load(sessionRes.data);
@@ -221,7 +239,7 @@ class GemAdapter extends baseAdapter_1.BaseAdapter {
                 }),
                 ...(csrfToken ? { csrf_bd_gem_nk: csrfToken } : {}),
             });
-            const post = (ck) => gemHttp.post('https://bidplus.gem.gov.in/all-bids-data', payload.toString(), {
+            const post = (ck) => this.withRetry(`search page ${page}`, () => gemHttp.post('https://bidplus.gem.gov.in/all-bids-data', payload.toString(), {
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
@@ -232,7 +250,7 @@ class GemAdapter extends baseAdapter_1.BaseAdapter {
                     ...(ck ? { Cookie: ck } : {}),
                 },
                 timeout: 20000,
-            });
+            }));
             let response;
             try {
                 response = await post(cookies);

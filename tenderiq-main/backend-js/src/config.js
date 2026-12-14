@@ -19,13 +19,27 @@ function parseOrigins(raw) {
     // "https://site.app/" and "https://site.app" must both match the browser's Origin
     return list.map((o) => String(o).trim().replace(/\/+$/, '')).filter(Boolean);
 }
+/**
+ * The key that signs logins. The live server (NODE_ENV=production) refuses to start without a real one: the
+ * fallback below is published in the code, and anyone could sign an Admin login with it (security review, 14 Dec 2026).
+ * Render generates JWT_SECRET_KEY (render.yaml: generateValue). Local development may use the fallback.
+ */
+function jwtSecret() {
+    const s = process.env.JWT_SECRET_KEY || '';
+    const weak = !s || s.length < 32 || /change-this|secret|your-|example/i.test(s);
+    if (weak && process.env.NODE_ENV === 'production') {
+        throw new Error('JWT_SECRET_KEY is missing or too weak (at least 32 random characters). Set it in the server environment — the server will not start without it.');
+    }
+    if (weak) console.warn('[Security] JWT_SECRET_KEY is missing or weak — fine for local development only.');
+    return s || 'change-this-to-a-secure-random-string';
+}
 exports.config = {
     database: {
         // Set DATABASE_URL in .env — never hard-code real credentials here.
         url: process.env.DATABASE_URL || 'mysql://root:@localhost:3306/tenderiq',
     },
     jwt: {
-        secret: process.env.JWT_SECRET_KEY || 'change-this-to-a-secure-random-string',
+        secret: jwtSecret(),
         algorithm: process.env.JWT_ALGORITHM || 'HS256',
         accessTokenExpireMinutes: parseInt(process.env.JWT_ACCESS_TOKEN_EXPIRE_MINUTES || '30'),
         refreshTokenExpireDays: parseInt(process.env.JWT_REFRESH_TOKEN_EXPIRE_DAYS || '7'),

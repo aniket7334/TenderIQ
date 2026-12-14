@@ -11,6 +11,11 @@ async function listAlerts(userId, params = {}) {
 
   const conditions = ['user_id = ?'];
   const values = [userId];
+  // Viewers see only tender alerts (no source / server alerts), 14 Dec 2026
+  if (params.viewer) {
+    conditions.push('alert_type NOT IN (?)');
+    values.push(require('./sourceHealth.service').SYSTEM_ALERT_TYPES);
+  }
 
   if (params.type !== undefined || params.alertType !== undefined) {
     const type = params.type !== undefined ? params.type : params.alertType;
@@ -70,14 +75,18 @@ async function listAlerts(userId, params = {}) {
   };
 }
 
-async function markRead(alertId) {
+/** Mark one of the user's own alerts read (security review, 14 Dec 2026: before, any user could mark anyone's). */
+async function markRead(alertId, userId) {
   const [existing] = await pool.query(
-    'SELECT id FROM alerts WHERE id = ?',
-    [alertId]
+    'SELECT id FROM alerts WHERE id = ? AND user_id = ?',
+    [alertId, userId]
   );
+  // Someone else's alert answers the same as one that does not exist
   if (existing.length === 0) throw new AppError('Alert not found', 404);
 
-  await pool.query('UPDATE alerts SET is_read = ? WHERE id = ?', [true, alertId]);
+  await pool.query('UPDATE alerts SET is_read = ? WHERE id = ? AND user_id = ?', [true, alertId, userId]);
+  const [[alert]] = await pool.query('SELECT * FROM alerts WHERE id = ?', [alertId]);
+  return alert;
 }
 
 async function markAllRead(userId) {
@@ -168,8 +177,10 @@ async function updateAlertSettings(userId, data) {
   };
 }
 
-async function getUnreadCount(userId) {
-  const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM alerts WHERE user_id = ? AND is_read = 0', [userId]);
+async function getUnreadCount(userId, { viewer = false } = {}) {
+  const [[{ n }]] = viewer
+    ? await pool.query('SELECT COUNT(*) AS n FROM alerts WHERE user_id = ? AND is_read = 0 AND alert_type NOT IN (?)', [userId, require('./sourceHealth.service').SYSTEM_ALERT_TYPES])
+    : await pool.query('SELECT COUNT(*) AS n FROM alerts WHERE user_id = ? AND is_read = 0', [userId]);
   return Number(n);
 }
 

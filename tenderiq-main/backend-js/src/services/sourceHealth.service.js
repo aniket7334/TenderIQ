@@ -81,8 +81,13 @@ function shortLabel(error) {
     return 'Error';
 }
 
-async function alertAdmins(type, message) {
-    const [admins] = await pool.query("SELECT id FROM users WHERE role = 'admin' AND is_active = 1");
+/**
+ * A system alert to the people who look after the sources. roles: who gets it — admins only by default (server
+ * memory / restart); source alerts also go to managers and analysts, never to viewers (user's request, 14 Dec 2026:
+ * viewers see only tender alerts).
+ */
+async function alertAdmins(type, message, roles = ['admin']) {
+    const [admins] = await pool.query('SELECT id FROM users WHERE role IN (?) AND is_active = 1', [roles]);
     for (const a of admins) {
         await pool.execute(
             'INSERT INTO alerts (id, user_id, alert_type, message, tender_id, created_at) VALUES (?, ?, ?, ?, NULL, NOW())',
@@ -105,7 +110,7 @@ async function recordRun(source, { found = 0, error = null } = {}) {
         if (!error) {
             if (h && h.notified_at) {
                 const since = h.failing_since ? new Date(h.failing_since).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : 'earlier';
-                await alertAdmins('source_recovered', `Source working again: ${source.name} — read ${found} tender${found === 1 ? '' : 's'} (it was not working since ${since} IST).`);
+                await alertAdmins('source_recovered', `Source working again: ${source.name} — read ${found} tender${found === 1 ? '' : 's'} (it was not working since ${since} IST).`, SOURCE_ALERT_ROLES);
                 console.log(`[Sources] ${source.name} is working again — admins told`);
             }
             await pool.query(
@@ -129,7 +134,7 @@ async function recordRun(source, { found = 0, error = null } = {}) {
             const plain = explain(err);
             const msg = `Source not working: ${source.name} ${plain}. ${failures} runs in a row failed — no new tenders from it until this is fixed. `
                 + `Technical detail: ${err.replace(/^EMPTY:\s*/, '')}. TenderIQ keeps trying every hour and will tell you when it works again.`;
-            const n = await alertAdmins('source_failed', msg);
+            const n = await alertAdmins('source_failed', msg, SOURCE_ALERT_ROLES);
             await pool.query('UPDATE source_health SET notified_at = NOW() WHERE source_id = ?', [source.id]);
             console.warn(`[Sources] ${source.name} not working (${err}) — ${n} admin(s) told`);
         }
@@ -165,7 +170,10 @@ function recordLive(region, key, name, result) {
     return recordRun({ id: `live:${region}:${key}`.slice(0, 36), name: `${name} (live source)` }, result);
 }
 
-/** Alert types shown to admins as a pop-up (system problems, not tender news). */
+/** Who gets source alerts (not viewers). */
+const SOURCE_ALERT_ROLES = ['admin', 'manager', 'analyst'];
+
+/** Alert types shown as a pop-up (system problems, not tender news) — never to viewers. */
 const SYSTEM_ALERT_TYPES = ['source_failed', 'source_recovered', 'memory_high', 'server_restarted'];
 
-module.exports = { recordRun, recordLive, healthBySource, explain, ensureTable, alertAdmins, FAIL_THRESHOLD, SYSTEM_ALERT_TYPES };
+module.exports = { recordRun, recordLive, healthBySource, explain, ensureTable, alertAdmins, FAIL_THRESHOLD, SYSTEM_ALERT_TYPES, SOURCE_ALERT_ROLES };

@@ -77,8 +77,16 @@ router.post('/', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (r
 });
 // POST /scrape-all - Trigger scrape all (every signed-in role: the "Scrape Now" button on the Dashboard and Tenders page; a run already going is joined, never doubled)
 // NOTE: Must be defined before /:source_id routes to avoid "scrape-all" matching as a source_id
-router.post('/scrape-all', auth_1.authenticate, async (req, res) => {
+// (analysts, managers and admins; not again within 5 minutes of the last run finishing — security review, 14 Dec 2026:
+// each run reads every source and loads the small live server)
+router.post('/scrape-all', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
     try {
+        const last = await (0, scrapeTasks_1.getScrapeAllStatus)().catch(() => null);
+        const gapMs = last && !last.running && last.finishedAt ? Date.now() - new Date(last.finishedAt).getTime() : Infinity;
+        if (gapMs < 5 * 60 * 1000) {
+            const wait = Math.ceil((5 * 60 * 1000 - gapMs) / 60000);
+            return res.status(429).json({ detail: `All sources were just fetched. Try again in ${wait} minute${wait === 1 ? '' : 's'}.` });
+        }
         // Fire and forget - start scraping in background. The Refresh button sends { quick: true }:
         // only the newest pages of each source, every website in parallel, live regions too.
         (0, scrapeTasks_1.scrapeAllSources)({ quick: !!(req.body && req.body.quick) })

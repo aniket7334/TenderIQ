@@ -71,6 +71,9 @@ async function registerUser(email, password, fullName) {
 
 /** Sign in: checks the password, then approval, then opens a session. */
 async function loginUser(email, password, req) {
+    // 5 wrong passwords in 15 minutes lock the address for 15 minutes (loginGuard.service.js, 14 Dec 2026)
+    const guard = require('./loginGuard.service');
+    await guard.assertNotLocked(email);
     const [rows] = await pool.execute(
         'SELECT id, user_code, email, password_hash, full_name, role, avatar_url, is_active, is_email_verified, signup_status, created_at FROM users WHERE email = ?',
         [email]
@@ -78,13 +81,16 @@ async function loginUser(email, password, req) {
     const user = rows[0];
 
     if (!user || !user.password_hash) {
+        await guard.recordFailure(email);
         throw new AppError('Invalid email or password', 401);
     }
 
     const valid = await bcrypt.compare(password, user.password_hash);
     if (!valid) {
+        await guard.recordFailure(email);
         throw new AppError('Invalid email or password', 401);
     }
+    await guard.clear(email);
 
     // Only after a correct password, so these don't reveal anything to guessers
     if (user.signup_status === 'pending') {

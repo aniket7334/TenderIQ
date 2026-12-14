@@ -129,6 +129,11 @@ async function resetPassword(resetToken, password, ip) {
     if (!row) throw new AppError('This reset has expired. Please start again and ask for a new code.', 400);
     const passwordHash = await bcrypt.hash(String(password), 12);
     await pool.query('UPDATE users SET password_hash = ?, updated_at = NOW() WHERE id = ?', [passwordHash, row.user_id]);
+    // a new password unlocks the account (loginGuard.service.js)
+    {
+        const [[u]] = await pool.query('SELECT email FROM users WHERE id = ?', [row.user_id]);
+        if (u) await require('./loginGuard.service').clear(u.email).catch(() => {});
+    }
     await pool.query('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL', [row.user_id]);
     await account.revokeAllSessions(row.user_id); // signed out everywhere
     audit.logAction(row.user_id, 'auth', row.user_id, 'password_reset_done', null, ip).catch(() => {});

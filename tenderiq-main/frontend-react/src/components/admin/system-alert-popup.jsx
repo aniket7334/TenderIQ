@@ -53,7 +53,7 @@ function parts(message) {
   };
 }
 
-export default function SystemAlertPopup({ isAdmin }) {
+export default function SystemAlertPopup({ isAdmin, canOpenSources = true }) {
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -103,7 +103,8 @@ export default function SystemAlertPopup({ isAdmin }) {
 
   const problems = items.filter((a) => a.alert_type !== 'source_recovered');
   const onlyGood = problems.length === 0;
-  const hasSource = items.some((a) => /^source_/.test(a.alert_type));
+  // Admin → Sources is admin-only: analysts and managers open the Alerts page
+  const hasSource = canOpenSources && items.some((a) => /^source_/.test(a.alert_type));
   const HeadIcon = onlyGood ? CheckCircle2 : AlertTriangle;
 
   return (
@@ -120,7 +121,7 @@ export default function SystemAlertPopup({ isAdmin }) {
               : problems.length === 1 ? 'TenderIQ needs your attention' : `${problems.length} problems need your attention`}
           </h2>
           <p className="mt-0.5 text-sm text-gray-500">
-            {onlyGood ? 'A problem reported earlier is fixed.' : 'Only admins see this. It is also saved on the Alerts page.'}
+            {onlyGood ? 'A problem reported earlier is fixed.' : 'Only analysts, managers and admins see this. It is also saved on the Alerts page.'}
           </p>
         </div>
         <button type="button" onClick={later} aria-label="Close"

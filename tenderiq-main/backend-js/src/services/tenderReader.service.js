@@ -34,17 +34,34 @@ async function downloadZip(url) {
     if (buf.slice(0, 2).toString() !== 'PK') throw new Error('not a ZIP file');
     return buf;
 }
+// ZIP bomb guard (security review, 14 Dec 2026): a small ZIP from a portal can unpack into gigabytes and crash the
+// live server (≈340 MB of memory). Sizes come from the ZIP's own directory, checked before anything is unpacked.
+const ZIP_MAX_ENTRIES = 2000;
+const ZIP_MAX_PDF_BYTES = 30 * 1024 * 1024;   // one PDF inside
+const ZIP_MAX_TOTAL_BYTES = 60 * 1024 * 1024; // all PDFs taken from one ZIP
+const unpackedSize = (f) => Number(f && f._data && f._data.uncompressedSize) || 0;
+
 /** The PDFs inside a ZIP: all their names, and the `max` most useful ones (tender / NIT first, no drawings) with their bytes. */
 async function pdfsInZip(buf, max) {
     const zip = await require('jszip').loadAsync(buf);
-    const entries = Object.values(zip.files).filter((f) => !f.dir && /\.pdf$/i.test(f.name) && !/__MACOSX/i.test(f.name));
+    const files = Object.values(zip.files);
+    if (files.length > ZIP_MAX_ENTRIES) throw new Error(`ZIP has ${files.length} entries — too many to open safely (limit ${ZIP_MAX_ENTRIES})`);
+    const entries = files.filter((f) => !f.dir && /\.pdf$/i.test(f.name) && !/__MACOSX/i.test(f.name));
     const base = (f) => f.name.split('/').pop();
     const all = entries.map(base);
     const useful = entries.filter((f) => !S.SKIP.test(base(f)) && !/\bsheet\s*\d|release\b|\bdwg\b|\blayout\b/i.test(base(f)))
         .sort((a, b) => readingRank({ file_name: base(b) }) - readingRank({ file_name: base(a) }) || (/tender|nit|notice|scope|bid/i.test(base(b)) ? 1 : 0) - (/tender|nit|notice|scope|bid/i.test(base(a)) ? 1 : 0))
         .slice(0, max);
     const picked = [];
-    for (const f of useful) picked.push({ name: base(f), buf: await f.async('nodebuffer') });
+    let total = 0;
+    for (const f of useful) {
+        const size = unpackedSize(f);
+        if (size > ZIP_MAX_PDF_BYTES) { console.log(`[Reader] skipped "${base(f)}" in a ZIP: ${Math.round(size / 1048576)} MB unpacked (limit ${ZIP_MAX_PDF_BYTES / 1048576} MB)`); continue; }
+        if (total + size > ZIP_MAX_TOTAL_BYTES) { console.log(`[Reader] stopped taking PDFs from a ZIP at ${Math.round(total / 1048576)} MB (limit ${ZIP_MAX_TOTAL_BYTES / 1048576} MB)`); break; }
+        const data = await f.async('nodebuffer');
+        total += data.length;
+        picked.push({ name: base(f), buf: data });
+    }
     return { all, picked };
 }
 
@@ -993,4 +1010,4 @@ async function cachedReading(tenderId) {
     try { return t && t.tender_reading ? JSON.parse(t.tender_reading) : null; } catch { return null; }
 }
 
-module.exports = { readTender, readStatus, readAhead, warmUp, cachedReading, readFact, FACTS, shape, sectionsFrom, sortQualification, sentencesOf, ensureColumn };
+module.exports = { readTender, readStatus, readAhead, warmUp, cachedReading, readFact, FACTS, shape, sectionsFrom, sortQualification, sentencesOf, ensureColumn, pdfsInZip };

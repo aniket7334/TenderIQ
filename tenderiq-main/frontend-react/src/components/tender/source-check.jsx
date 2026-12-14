@@ -3,6 +3,7 @@ import { RefreshCw, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
+import useAuth, { canEditTenders } from '@/hooks/useAuth';
 
 /*
  * "Fetch from source" for a stored tender (5 Dec 2026).
@@ -23,6 +24,8 @@ export function SourceCheckButton({ tender, onUpdated }) {
   const [failed, setFailed] = useState(null);
   const autoDone = useRef(null);
   const portal = shortName(tender?.source_name);
+  // The button is for analysts, managers and admins; viewers still get the automatic check (14 Dec 2026)
+  const canCheck = canEditTenders(useAuth((s) => s.user));
 
   useEffect(() => { setCheckedAt(tender?.source_checked_at || null); }, [tender?.id, tender?.source_checked_at]);
 
@@ -62,6 +65,7 @@ export function SourceCheckButton({ tender, onUpdated }) {
   }, [tender?.id, tender?.is_live, tender?.source_checked_at, run]);
 
   if (!tender || tender.is_live || !tender.source_name) return null;
+  if (!canCheck) return <SourceCheckBridge checking={checking} checkedAt={checkedAt} failed={failed} portal={portal} tenderId={tender.id} />;
 
   return (
     <button type="button" onClick={() => run(false)} disabled={!!checking}
@@ -95,6 +99,7 @@ export function SourceCheckStatus({ tender }) {
     return () => { window.removeEventListener(EVT, on); clearInterval(t); };
   }, [tender?.id]);
   if (!tender || tender.is_live || !tender.source_name) return null;
+  if (!canCheck) return <SourceCheckBridge checking={checking} checkedAt={checkedAt} failed={failed} portal={portal} tenderId={tender.id} />;
   if (s.checking) {
     return (
       <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-brand-600">
