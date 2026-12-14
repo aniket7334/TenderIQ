@@ -291,18 +291,18 @@ export default function TenderAssessmentPage() {
                     </span>
                   </div>
                   {f.kind === 'short' ? (
-                    <input disabled={!canEdit} value={v} onChange={(e) => set(f.key, e.target.value)} placeholder={f.optional ? 'Optional — left out of the Word / PDF when empty' : 'To be filled'}
+                    <input disabled={!canEdit} value={v} onChange={(e) => set(f.key, e.target.value)} placeholder={f.optional ? 'Optional — left out of the Word / PDF when empty' : 'Not available in the documents — fill manually'}
                       className={clsx('w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:text-gray-700',
                         amber ? 'border-amber-200 bg-amber-50/70 placeholder:italic placeholder:text-amber-600' : 'border-gray-200 bg-white placeholder:text-gray-400 focus:border-brand-400')} />
                   ) : (
                     <textarea disabled={!canEdit} value={v} onChange={(e) => set(f.key, e.target.value)} rows={f.key === 'scope' ? 14 : big ? 9 : 2}
                       placeholder={big ? ({
                         scope: data.scope_note
-                          ? `To be filled — ${data.scope_note}`
+                          ? `Not available in the documents — fill manually. ${data.scope_note}`
                           : 'To be filled — detailed scope (work, site, equipment, disposal, monitoring) from the tender’s scope of work',
                         qualification: 'To be filled — similar work, turnover, consortium, equipment / specification, other conditions',
                         commercial: 'Optional — payment terms, incentive / disincentive, compensation, price variation',
-                      }[f.key] || 'To be filled') : (f.optional ? 'Optional' : 'To be filled')}
+                      }[f.key] || 'Not available in the documents — fill manually') : (f.optional ? 'Optional' : 'Not available in the documents — fill manually')}
                       className={clsx('w-full rounded-lg border px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:text-gray-700',
                         amber ? 'border-amber-200 bg-amber-50/70 placeholder:italic placeholder:text-amber-600' : 'border-gray-200 bg-white placeholder:text-gray-400 focus:border-brand-400')} />
                   )}
@@ -540,7 +540,7 @@ export function TenderAssessmentPrint() {
 
   // The same simple marks as the Word file: "A1. …" sub-heading, "• …" bullet, "a | b" table, "NOTE …" note
   const Marked = ({ text }) => {
-    if (blank(text)) return <div className="fillbox">To be filled</div>;
+    if (blank(text)) return <div className="fillbox">Not available in the documents — fill manually</div>;
     const ls = String(text).replace(/\r/g, '').split('\n');
     const out = [];
     for (let i = 0; i < ls.length; i++) {
@@ -561,7 +561,7 @@ export function TenderAssessmentPrint() {
       } else if (/^\s*>\s/.test(l)) out.push(<p key={i} className="quote">{l.replace(/^\s*>\s/, '')}</p>);
       else if (/^\s*([A-Z]\d{1,2}\.|\d+(?:\.\d+)+\.?)\s+\S/.test(l) && l.trim().length <= 110) out.push(<h3 key={i}>{l.trim()}</h3>);
       else if (/^\s*[•●▪\-*–]\s+/.test(l)) out.push(<ul key={i}><li>{l.replace(/^\s*[•●▪\-*–]\s+/, '')}</li></ul>);
-      else if (/^Source:\s/.test(l.trim())) out.push(<p key={i} className="src">{l.trim()}</p>);
+      else if (/^Source:\s/.test(l.trim())) continue; // (no source lines in the document)
       else if (/^\s*(NOTE\b|!\s)/.test(l)) out.push(<div key={i} className="note">{l.replace(/^\s*!\s/, '').replace(/^\s*NOTE\s+/, '')}</div>);
       else out.push(<p key={i}>{l.trim()}</p>);
     }
@@ -571,15 +571,12 @@ export function TenderAssessmentPrint() {
   // (hideSource: Part B shows only the criteria from the tender, without its "Source:" line — like the Word file)
   const SourceFirst = ({ text, hideSource }) => {
     const ls = String(text ?? '').split('\n');
-    if (/^Source:\s/.test(ls[0])) return <>{!hideSource && <p className="src">{ls[0]}</p>}<Marked text={ls.slice(1).join('\n')} /></>;
+    if (/^Source:\s/.test(ls[0])) return <Marked text={ls.slice(1).join('\n')} />; // (no source lines in the document — hideSource kept for callers)
     return <Marked text={text} />;
   };
 
-  // The footer of every PDF page, like the Word file: "<tender name, cut at a whole word> | Page N". Printed in the
-  // page margin (@page margin box): Chrome then leaves out its own date / page title / web address on the PDF
-  const fullName = String(v.name_of_work || data.source.title || '').replace(/\s+/g, ' ').trim();
-  const shortName = fullName.length > 80 ? `${fullName.slice(0, 80).replace(/\s+\S*$/, '')} …` : fullName;
-  const cssText = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ')}"`;
+  // No footer on the PDF pages (14 Dec 2026). The page-margin boxes (@page) stay, empty: with them Chrome leaves
+  // out its own date / page title / web address on the PDF
   return (
     <div className="ta-print">
       <style>{`
@@ -587,7 +584,7 @@ export function TenderAssessmentPrint() {
           size: A4; margin: 16mm 17mm 15mm;
           @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; }
           @bottom-left { content: ""; } @bottom-right { content: ""; }
-          @bottom-center { content: ${cssText(`${shortName}  |  Page `)} counter(page); font-family: Calibri, Carlito, 'Segoe UI', Arial, sans-serif; font-size: 8pt; color: #808080; }
+          @bottom-center { content: ""; }
         }
         body { background: #fff !important; }
         .ta-print { font-family: Calibri, Carlito, 'Segoe UI', Arial, sans-serif; color: #000; font-size: 10.5pt; line-height: 1.4; max-width: 760px; margin: 0 auto; padding: 24px; }
@@ -636,7 +633,7 @@ export function TenderAssessmentPrint() {
 
       <table className="facts"><tbody>
         {facts.fields.filter((f) => !(f.optional && blank(v[f.key]))).map((f) => (
-          <tr key={f.key}><th>{f.label}</th>{blank(v[f.key]) ? <td className="fill">To be filled</td> : <td>{lines(v[f.key]).map((l, i) => <React.Fragment key={i}>{i ? <br /> : null}{l}</React.Fragment>)}</td>}</tr>
+          <tr key={f.key}><th>{f.label}</th>{blank(v[f.key]) ? <td className="fill">Not available in the documents — fill manually</td> : <td>{lines(v[f.key]).map((l, i) => <React.Fragment key={i}>{i ? <br /> : null}{l}</React.Fragment>)}</td>}</tr>
         ))}
       </tbody></table>
 
@@ -691,9 +688,8 @@ export function TenderAssessmentPrint() {
         return (
           <div key={s.key}>
             <h2>{s.title}</h2>
-            {s.key === 'scope' && !blank(v.scope_source) && <p className="src">Source: {v.scope_source}.</p>}
             {texts.length ? texts.filter((f) => !(f.optional && blank(v[f.key]))).map((f) => {
-              if (f.key === 'scope' && blank(v[f.key]) && data.scope_note) return <div key={f.key} className="fillbox"><b>To be filled — </b>{data.scope_note}</div>;
+              if (f.key === 'scope' && blank(v[f.key]) && data.scope_note) return <div key={f.key} className="fillbox">Not available in the documents — fill manually</div>;
               if (f.key === 'scope') return <ScopeTable key={f.key} text={v[f.key]} Fallback={Marked} short={false} />;
               if (f.key === 'site_conditions') {
                 // like A7 in the note: "A7. Site conditions", then Item | Details, the source line above it
@@ -704,7 +700,6 @@ export function TenderAssessmentPrint() {
                 return (
                   <React.Fragment key={f.key}>
                     <h3>{nA ? `A${nA + 1}. Site conditions` : 'Site conditions'}</h3>
-                    {src && <p className="src">{src}</p>}
                     <ScopeTable text={ls.join('\n')} Fallback={Marked} short={false} />
                   </React.Fragment>
                 );
@@ -713,14 +708,13 @@ export function TenderAssessmentPrint() {
             }) : (
               <table className="facts"><tbody>
                 {s.fields.filter((f) => !(f.optional && blank(v[f.key]))).map((f) => (
-                  <tr key={f.key}><th>{f.label}</th>{blank(v[f.key]) ? <td className="fill">To be filled</td> : <td>{lines(v[f.key]).map((l, i) => <React.Fragment key={i}>{i ? <br /> : null}{l}</React.Fragment>)}</td>}</tr>
+                  <tr key={f.key}><th>{f.label}</th>{blank(v[f.key]) ? <td className="fill">Not available in the documents — fill manually</td> : <td>{lines(v[f.key]).map((l, i) => <React.Fragment key={i}>{i ? <br /> : null}{l}</React.Fragment>)}</td>}</tr>
                 ))}
               </tbody></table>
             )}
           </div>
         );
       })}
-      <div className="foot">Sheet {data.sheet_no} · Prepared on {v.prepared_on} · {data.status === 'final' ? 'FINAL' : 'Draft'} · Source: {data.source.name}{data.source.reference_no ? ` (${data.source.reference_no})` : ''}. Check every value against the official tender documents before bidding.</div>
     </div>
   );
 }

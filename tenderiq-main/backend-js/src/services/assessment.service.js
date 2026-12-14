@@ -306,7 +306,11 @@ async function getAssessment(tenderId) {
     const fromTender = saved._auto_fp || {};
     for (const s of SECTIONS) {
         for (const [k] of s.fields) {
-            const keepSaved = k in saved && !blank(saved[k])
+            // (an old automatic scope saved before 8 Dec — the tender's title plus "Tender files: …", not a scope —
+            // gives way to the scope now read from the tender, in sheets saved earlier too; 14 Dec 2026)
+            const oldTitleScope = k === 'scope' && !blank(saved[k]) && !blank(auto[k]) && /\nTender files:\s/.test(saved[k])
+                && String(saved[k]).split('\n').filter((l) => l.trim()).length <= 3;
+            const keepSaved = k in saved && !blank(saved[k]) && !oldTitleScope
                 && !(fromTender[k] && fromTender[k] === fingerprint(saved[k]) && !blank(auto[k]) && fingerprint(auto[k]) !== fromTender[k]);
             values[k] = keepSaved ? saved[k] : (auto[k] ?? '');
         }
@@ -467,6 +471,11 @@ function scopeNote(s, reading) {
     return null;
 }
 
+// The Word / PDF (14 Dec 2026, user's request): an item with nothing from the tender says this, and no
+// "Source:" lines are printed (the page still shows them, and the reason when the scope could not be read)
+const NOT_AVAILABLE = 'Not available in the documents — fill manually';
+const SHOW_SOURCES = false;
+
 async function assessmentDocx(tenderId) {
     const {
         Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType,
@@ -540,7 +549,7 @@ async function assessmentDocx(tenderId) {
     /* ---------- key facts ---------- */
     const factRow = (label, value) => new TableRow({ cantSplit: true, children: [
         cell([new Paragraph({ spacing: { line: 264 }, children: runs(label, { bold: true }) })], { width: { size: 27, type: WidthType.PERCENTAGE }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LABEL } }),
-        cell([new Paragraph({ spacing: { line: 264 }, children: empty(value) ? runs('To be filled', { italics: true, color: FILL_TX }) : runs(value) })],
+        cell([new Paragraph({ spacing: { line: 264 }, children: empty(value) ? runs(NOT_AVAILABLE, { italics: true, color: FILL_TX }) : runs(value) })],
             { width: { size: 73, type: WidthType.PERCENTAGE }, ...(empty(value) ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: FILL_BG } } : {}) }),
     ] });
     const factsSection = a.sections.find((s) => s.key === 'facts');
@@ -552,7 +561,7 @@ async function assessmentDocx(tenderId) {
     const BULLET = /^\s*[•●▪\-*–]\s+/;
     const NOTE = /^\s*(NOTE\b|!\s)/;
     function textBlock(value) {
-        if (empty(value)) return [new Paragraph({ spacing: { before: 60, after: 60 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: FILL_BG }, children: runs('To be filled', { italics: true, color: FILL_TX }) })];
+        if (empty(value)) return [new Paragraph({ spacing: { before: 60, after: 60 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: FILL_BG }, children: runs(NOT_AVAILABLE, { italics: true, color: FILL_TX }) })];
         const out = [];
         const lines = String(value).replace(/\r/g, '').split('\n');
         for (let i = 0; i < lines.length; i++) {
@@ -643,13 +652,14 @@ async function assessmentDocx(tenderId) {
     const subHeading = (t) => new Paragraph({ spacing: { before: 240, after: 120 }, keepNext: true, children: runs(t, { bold: true, color: NAVY, size: 23 }) });
     // A source line written by the reader ("Source: NIT, “2. Minimum Eligibility Criteria”.") is printed small and grey
     const sourceFirst = (value, { hideSource = false } = {}) => {
+        // (SHOW_SOURCES false: no "Source:" line is printed anywhere — user's request, 14 Dec 2026)
         // every "Source:" line (a field can hold two clauses, each with its own source)
         // (Part B prints only the criteria from the tender — its "Source:" lines are left out, also in sheets saved earlier)
         const out = [];
         let buf = [];
         const flush = () => { if (buf.length) out.push(...textBlock(buf.join('\n'))); buf = []; };
         for (const l of String(value).split('\n')) {
-            if (/^Source:\s/.test(l.trim())) { flush(); if (!hideSource) out.push(para(l.trim(), { italics: true, color: GREY, size: 19 })); } else buf.push(l);
+            if (/^Source:\s/.test(l.trim())) { flush(); if (!hideSource && SHOW_SOURCES) out.push(para(l.trim(), { italics: true, color: GREY, size: 19 })); } else buf.push(l);
         }
         flush();
         return out.length ? out : textBlock(value);
@@ -659,7 +669,7 @@ async function assessmentDocx(tenderId) {
         const texts = s.fields.filter((f) => f.kind === 'text');
         if (texts.length && texts.every((f) => f.optional && empty(v[f.key])) && s.fields.every((f) => f.kind === 'text' || empty(v[f.key]))) continue; // empty optional part
         children.push(partHeading(s.title));
-        if (s.key === 'scope' && !empty(v.scope_source)) children.push(para(`Source: ${v.scope_source}.`, { italics: true, color: GREY, size: 19 }));
+        if (SHOW_SOURCES && s.key === 'scope' && !empty(v.scope_source)) children.push(para(`Source: ${v.scope_source}.`, { italics: true, color: GREY, size: 19 }));
         if (s.key === 'qualification' || s.key === 'commercial') {
             // Sorted sub-parts (B1 … B6 / C1 … C6); the full text only when none of them is filled
             const legacy = s.key === 'qualification' ? 'qualification' : 'commercial';
@@ -706,14 +716,14 @@ async function assessmentDocx(tenderId) {
                     const nA = sp && sp.rows ? sp.rows.filter((r) => /^A\d/.test(r.ref)).length : 0;
                     children.push(subHeading(nA ? `A${nA + 1}. Site conditions` : 'Site conditions'));
                     const ls = String(v[f.key]).split('\n');
-                    if (/^Source:\s/.test(ls[0])) children.push(para(ls.shift(), { italics: true, color: GREY, size: 19 }));
+                    if (/^Source:\s/.test(ls[0])) { const src = ls.shift(); if (SHOW_SOURCES) children.push(para(src, { italics: true, color: GREY, size: 19 })); }
                     children.push(...scopeTable(ls.join('\n')));
                     continue;
                 }
                 if (f.key === 'scope' && empty(v[f.key]) && a.scope_note) {
                     // why it could not be read, in the amber "to be filled" box (the link stays a plain address)
                     children.push(new Paragraph({ spacing: { before: 60, after: 60 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: FILL_BG },
-                        children: [...runs('To be filled — ', { bold: true, italics: true, color: FILL_TX }), ...runs(a.scope_note, { italics: true, color: FILL_TX })] }));
+                        children: runs(NOT_AVAILABLE, { italics: true, color: FILL_TX }) }));
                     continue;
                 }
                 children.push(...(f.key === 'scope' && !empty(v[f.key]) ? scopeTable(v[f.key]) : sourceFirst(v[f.key])));
@@ -723,22 +733,14 @@ async function assessmentDocx(tenderId) {
             children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: fs.map((f) => factRow(f.label, v[f.key])) }));
         }
     }
-    children.push(new Paragraph({ spacing: { before: 280 }, children: runs(
-        `Sheet ${a.sheet_no}  ·  Prepared on ${v.prepared_on || ''}${a.status === 'final' ? '  ·  FINAL' : '  ·  Draft'}  ·  Source: ${a.source.name || ''}${a.source.reference_no ? ` (${a.source.reference_no})` : ''}. Check every value against the official tender documents before bidding.`,
-        { color: LIGHTGREY, size: 16 }) }));
+    // (no closing "Sheet … · Prepared on … · Source: … Check every value …" line — user's request, 14 Dec 2026)
 
-    const fullName = String(v.name_of_work || a.source.title || '').replace(/\s+/g, ' ').trim();
-    // (cut at a whole word, with …)
-    const shortName = fullName.length > 80 ? `${fullName.slice(0, 80).replace(/\s+\S*$/, '')} …` : fullName;
     const doc = new Document({
         creator: company || 'TenderIQ', title: `Tender Assessment ${a.sheet_no}`,
         styles: { default: { document: { run: { font: FONT, size: SIZE } } } },
         sections: [{
             properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1000, right: 1000, bottom: 900, left: 1000, header: 500, footer: 500 } } },
-            footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [
-                new TextRun({ text: `${shortName}  |  Page `, color: LIGHTGREY, size: 16, font: FONT }),
-                new TextRun({ children: [PageNumber.CURRENT], color: LIGHTGREY, size: 16, font: FONT }),
-            ] })] }) },
+            // (no footer on the pages — user's request, 14 Dec 2026)
             children,
         }],
     });
