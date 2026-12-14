@@ -143,7 +143,6 @@ D:\tenderiq-main\                      ← git repository root
     │   ├── tailwind.config.js         ← classic navy / warm grey palette
     │   └── vercel.json                ← SPA rewrites, caching, functions region bom1
     ├── docs\                          ← original PRD.md and ARCHITECTURE.md
-    ├── frontend\                      ← older Next.js frontend (not used)
     └── tenderintro\                   ← intro / marketing material (not used by the app)
 ```
 
@@ -1383,3 +1382,4 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
     - **Not yet tested:** delivery to a real inbox — needs the SMTP settings in `backend-js/.env` (the user's Gmail App password). Not pushed to the live site.
     - **Real email tested (14 Dec 2026):** with the user's Gmail App password in `backend-js/.env`, Gmail accepted the login and a code was delivered to the user's inbox (audit: `password_reset_code_sent`, via smtp). The app password may be pasted with Google's spaces; they are removed before use. Addresses on reserved test domains (`.test`, `.local`, `.invalid`, `.example`) are never sent out — they always go to the local outbox.
     - **Signed in straight after the reset:** "Save new password" now signs the person in with the new password (the normal sign-in: approval check, new session, audit "login") and opens the **dashboard** with "Password changed — you are signed in". Before, the success screen's Sign in button only opened the sign-in page, so the password had to be typed again (reported by the user). If the automatic sign-in fails, the "Password changed" screen with its Sign in button is shown as before. Checked in the browser: reset → `/dashboard`, signed in.
+185. **Old Next.js website folder removed (`tenderiq-main/frontend/`, 14 Dec 2026):** the first, unused Next.js version of the website (58 files, last changed 24 Nov 2026) was deleted by the user. Checked first: nothing uses it — Vercel builds from `tenderiq-main/frontend-react`, Render from `tenderiq-main/backend-js` (`render.yaml` `rootDir`); no script, Docker or config file refers to it; the website still builds and the local site and API answer normally. The repository structure (section 4) no longer lists it. It stays in the git history if ever needed.
