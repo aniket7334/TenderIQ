@@ -50,7 +50,7 @@ const strengthRules = [
 const strengthLabels = ['Too weak', 'Weak', 'Fair', 'Good', 'Strong'];
 const strengthColors = ['bg-gray-200', 'bg-red-500', 'bg-amber-500', 'bg-brand-500', 'bg-emerald-500'];
 
-function PasswordStrength({ value }) {
+export function PasswordStrength({ value }) {
   const score = value ? strengthRules.filter((r) => r.test(value)).length : 0;
   return (
     <div className="mt-2.5" aria-live="polite">

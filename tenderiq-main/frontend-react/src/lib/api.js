@@ -47,7 +47,7 @@ api.interceptors.response.use(
     const config = error.config || {};
     const status = error.response?.status;
     const url = String(config.url || '');
-    const isAuthCall = /\/auth\/(login|register|refresh|logout)/.test(url);
+    const isAuthCall = /\/auth\/(login|register|refresh|logout|forgot-password)/.test(url);
 
     // Access cookie expired → renew it quietly from the refresh cookie, then retry once
     if (status === 401 && !config._retried && !isAuthCall && !config._isRefresh) {

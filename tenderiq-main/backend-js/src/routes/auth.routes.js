@@ -168,6 +168,27 @@ router.get('/me', auth_1.authenticate, async (req, res) => {
         res.status(500).json({ detail: 'Internal server error' });
     }
 });
+// Forgot password with a 6-digit code by email (passwordReset.service.js). Public; rate-limited in index.js.
+const reset = require('../services/passwordReset.service');
+const resetError = (res, err) => {
+    if (err instanceof errorHandler_1.AppError) return res.status(err.statusCode).json({ detail: err.message });
+    console.error('[Password reset]', err.message);
+    return res.status(500).json({ detail: 'Something went wrong. Please try again.' });
+};
+// POST /forgot-password - email a code (the answer is the same whether or not the account exists)
+router.post('/forgot-password', async (req, res) => {
+    const email = String(req.body?.email || '').trim();
+    if (!zod_1.z.string().email().safeParse(email).success) return res.status(422).json({ detail: 'Enter a valid email address.' });
+    try { res.json(await reset.requestCode(email, req.ip)); } catch (err) { resetError(res, err); }
+});
+// POST /forgot-password/verify - check the code → a one-time reset token
+router.post('/forgot-password/verify', async (req, res) => {
+    try { res.json(await reset.verifyCode(req.body?.email, req.body?.code, req.ip)); } catch (err) { resetError(res, err); }
+});
+// POST /forgot-password/reset - the new password (signs the account out everywhere)
+router.post('/forgot-password/reset', async (req, res) => {
+    try { res.json(await reset.resetPassword(req.body?.reset_token, req.body?.password, req.ip)); } catch (err) { resetError(res, err); }
+});
 router.post('/oauth/:provider', async (_req, res) => {
     res.status(501).json({ detail: 'OAuth not implemented' });
 });

@@ -45,6 +45,8 @@ app.use((err, _req, res, next) => {
 // ─── Rate limits ────────────────────────────────────────
 // Sign-in / sign-up: 30 attempts per 15 minutes per IP (plus a lockout per email, see auth routes)
 app.use(['/api/v1/auth/login', '/api/v1/auth/register'], security.rateLimit({ windowMs: 15 * 60 * 1000, max: 30, keyPrefix: 'auth', message: 'Too many sign-in attempts from this network. Please wait 15 minutes and try again.' }));
+// Forgot password (code emails, code checks): 30 per 15 minutes per IP, on top of the per-account limits
+app.use('/api/v1/auth/forgot-password', security.rateLimit({ windowMs: 15 * 60 * 1000, max: 30, keyPrefix: 'reset', message: 'Too many password-reset attempts from this network. Please wait 15 minutes and try again.' }));
 // Everything else: 600 requests per minute per IP (normal use stays far below)
 app.use('/api/v1', security.rateLimit({ windowMs: 60 * 1000, max: 600, keyPrefix: 'api' }));
 
