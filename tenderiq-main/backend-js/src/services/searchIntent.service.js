@@ -116,7 +116,7 @@ function parse(text, { dbSources = [], wbCountries = [] } = {}) {
     // CPPP: JNPA, Mumbai Port, Chennai …; "etenders"; "gem"). The word typed is found first, then
     // every source it applies to is used — "CPPP" covers all the CPPP organisation sources.
     if (!out.region && dbSources.length) {
-        const PORTAL_WORDS = { cppp: ['cppp', 'cppp_org'], etenders: ['etenders'], gem: ['gem'], ireps: ['ireps'], kppp: ['kppp'] };
+        const PORTAL_WORDS = { cppp: ['cppp', 'cppp_org', 'gem_cppp'], etenders: ['etenders'], gem: ['gem'], ireps: ['ireps'], kppp: ['kppp'] };
         const wordsOf = (s) => {
             const name = norm(s.name);
             const words = new Set([name, name.replace(/\s*\(.*\)\s*/g, ' ').trim()]);

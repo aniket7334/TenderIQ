@@ -14,6 +14,7 @@ const { GmbAdapter } = require("./gmbAdapter");
 const { KpppAdapter } = require("./kpppAdapter");
 const { ApeprocAdapter } = require("./apeprocAdapter");
 const { PortSitesAdapter } = require("./portSitesAdapter");
+const { GemCpppAdapter } = require("./gemCpppAdapter");
 const registry = new Map();
 registry.set('generic', genericListingAdapter_1.GenericListingAdapter);
 registry.set('gem', gemAdapter_1.GemAdapter);
@@ -38,6 +39,8 @@ registry.set('kppp', KpppAdapter);
 registry.set('apeproc', ApeprocAdapter);
 // Ports' / agencies' own websites (DCI, Paradip, New Mangalore, Kamarajar) — a route besides CPPP
 registry.set('port_site', PortSitesAdapter);
+// CPPP tenders as listed on GeM (gem.gov.in/cppp) — public, no CAPTCHA (CPPP's own lists need one)
+registry.set('gem_cppp', GemCpppAdapter);
 function getAdapter(adapterType, baseUrl, config) {
     const Ctor = registry.get(adapterType) || genericListingAdapter_1.GenericListingAdapter;
     return new Ctor(baseUrl, config);

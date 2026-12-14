@@ -24,6 +24,8 @@ const HOSTS = new Set([
     'kppp.karnataka.gov.in', 'tender.apeprocurement.gov.in',
     'gmbports.org', 'www.gmbports.org', 'dredge-india.com', 'paradipport.gov.in', 'www.paradipport.gov.in',
     'newmangaloreport.gov.in', 'www.kamarajarport.in', 'kamarajarport.in',
+    // CPPP tenders listed on GeM (gemCpppAdapter.js, gem.gov.in/cppp)
+    'gem.gov.in',
 ]);
 
 let installed = false;

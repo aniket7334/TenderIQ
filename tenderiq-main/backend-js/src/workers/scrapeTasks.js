@@ -507,6 +507,18 @@ const BUILT_IN_SOURCES = [
         config: { host, allOrgs: true, keywordsOnly: true, maxPages: 25, label, state: label === 'Maharashtra' ? 'Maharashtra' : '' },
     })),
     {
+        // CPPP's own lists (eprocure.gov.in) need a CAPTCHA since Dec 2026; GeM publishes CPPP tenders
+        // on a public page (gem.gov.in/cppp, allowed by its robots.txt). Mostly Railways / NTPC /
+        // defence, so only company-keyword matches are kept. 14 Dec 2026.
+        migration: 'source_gem_cppp_2026_12',
+        name: 'CPPP via GeM (gem.gov.in/cppp)',
+        base_url: 'https://gem.gov.in',
+        adapter_type: 'gem_cppp',
+        scrape_interval_minutes: 360,
+        priority: 6,
+        config: { keywordsOnly: true, website: 'https://gem.gov.in/cppp', tenders_page: 'https://gem.gov.in/cppp' },
+    },
+    {
         migration: 'source_mumbai_port_2026_11',
         name: 'Mumbai Port Authority',
         base_url: 'https://mumbaiport.gov.in',
