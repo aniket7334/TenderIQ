@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
 import {
   AlertTriangle,
@@ -16,7 +16,11 @@ import {
   RefreshCw,
   ScrollText,
   ShieldCheck,
+  Download,
+  Eye,
+  X,
 } from 'lucide-react';
+import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { formatDate } from '@/lib/utils';
 
@@ -137,7 +141,7 @@ function TenderIdCopy({ id }) {
   );
 }
 
-function DocumentRow({ doc }) {
+function DocumentRow({ doc, onView }) {
   const t = typeStyle(doc.file_type);
   const Icon = t.icon;
   return (
@@ -153,17 +157,108 @@ function DocumentRow({ doc }) {
           {doc.file_url && <span className="truncate">· {hostOf(doc.file_url)}</span>}
         </p>
       </div>
+      {doc.file_url && onView && (
+        <button type="button" onClick={() => onView(doc)}
+          title="Open the file here in TenderIQ"
+          className="inline-flex flex-shrink-0 items-center gap-1.5 rounded-lg bg-brand-500 bg-brand-gradient px-3 py-1.5 text-xs font-semibold text-white">
+          <Eye className="h-3.5 w-3.5" /> View
+        </button>
+      )}
       {doc.file_url && (
         <a
           href={doc.file_url}
           target="_blank"
           rel="noopener noreferrer"
+          title="Open the file on the portal it came from"
           className="inline-flex flex-shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
         >
-          Open <ExternalLink className="h-3.5 w-3.5" />
+          Portal <ExternalLink className="h-3.5 w-3.5" />
         </a>
       )}
     </li>
+  );
+}
+
+/*
+ * View a tender document inside TenderIQ (15 Dec 2026): the server fetches the stored file
+ * (GET /tenders/:id/documents/:doc/file) and the PDF opens here; other files (ZIP, Word) download.
+ * When the portal does not hand the file over (expired link, sign-in, CAPTCHA) the reason is shown with the portal link.
+ */
+function DocumentViewer({ tenderId, doc, onClose }) {
+  const [state, setState] = useState({ loading: true, url: null, error: null, downloaded: null });
+  useEffect(() => {
+    let url = null;
+    let gone = false;
+    (async () => {
+      try {
+        const base = String(api.defaults.baseURL || '/api/v1').replace(/\/+$/, '');
+        const res = await fetch(`${base}/tenders/${tenderId}/documents/${doc.id}/file`, { credentials: 'include' });
+        if (!res.ok) {
+          let detail = '';
+          try { detail = (await res.json()).detail; } catch { /* not JSON */ }
+          throw new Error(detail || `Could not open the file (HTTP ${res.status})`);
+        }
+        const blob = await res.blob();
+        url = URL.createObjectURL(blob);
+        if (gone) return;
+        if (blob.type === 'application/pdf') { setState({ loading: false, url, error: null, downloaded: null }); return; }
+        // not a PDF (ZIP, Word …): download it
+        const name = (res.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || doc.file_name || 'document';
+        const a = document.createElement('a');
+        a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        setState({ loading: false, url: null, error: null, downloaded: name });
+      } catch (err) {
+        if (!gone) setState({ loading: false, url: null, error: err.message || 'Could not open the file', downloaded: null });
+      }
+    })();
+    return () => { gone = true; if (url) setTimeout(() => URL.revokeObjectURL(url), 1000); };
+  }, [tenderId, doc.id, doc.file_name]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={doc.file_name}>
+      <div className="flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+        <div className="flex items-center gap-3 border-b border-gray-200 px-4 py-3">
+          <FileText className="h-5 w-5 flex-shrink-0 text-brand-500" />
+          <p className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900" title={doc.file_name}>{doc.file_name}</p>
+          {state.url && (
+            <a href={state.url} download={doc.file_name} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-brand-300 hover:text-brand-700">
+              <Download className="h-3.5 w-3.5" /> Download
+            </a>
+          )}
+          <a href={doc.file_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-brand-300 hover:text-brand-700">
+            Portal <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100" aria-label="Close"><X className="h-5 w-5" /></button>
+        </div>
+        <div className="relative flex-1 bg-gray-100">
+          {state.loading && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-gray-600">
+              <Loader2 className="h-6 w-6 animate-spin text-brand-500" /> Getting the file from {hostOf(doc.file_url)}…
+            </div>
+          )}
+          {state.url && <iframe title={doc.file_name} src={state.url} className="h-full w-full border-0" />}
+          {state.downloaded && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-sm text-gray-700">
+              <Download className="h-6 w-6 text-brand-500" /> This file is not a PDF, so it was downloaded: <b>{state.downloaded}</b>
+            </div>
+          )}
+          {state.error && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+              <AlertTriangle className="h-7 w-7 text-amber-500" />
+              <p className="max-w-lg text-sm text-gray-700">{state.error}</p>
+              <a href={doc.file_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg bg-brand-500 bg-brand-gradient px-4 py-2 text-sm font-semibold text-white">
+                Open on the portal <ExternalLink className="h-4 w-4" />
+              </a>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -177,7 +272,8 @@ function Term({ label, value }) {
   );
 }
 
-export default function DocumentsPanel({ bundle, loading, refreshing, onRefresh }) {
+export default function DocumentsPanel({ tenderId, bundle, loading, refreshing, onRefresh }) {
+  const [viewing, setViewing] = useState(null);
   if (loading && !bundle) {
     return (
       <div className="flex flex-col items-center justify-center rounded-xl border border-gray-200 bg-white py-16 text-center shadow-sm">
@@ -369,7 +465,7 @@ export default function DocumentsPanel({ bundle, loading, refreshing, onRefresh 
               </div>
               <ul className="divide-y divide-gray-100">
                 {g.docs.map((doc) => (
-                  <DocumentRow key={doc.id} doc={doc} />
+                  <DocumentRow key={doc.id} doc={doc} onView={tenderId ? setViewing : null} />
                 ))}
               </ul>
             </div>
@@ -386,6 +482,7 @@ export default function DocumentsPanel({ bundle, loading, refreshing, onRefresh 
           </div>
         )}
       </section>
+      {viewing && <DocumentViewer tenderId={tenderId} doc={viewing} onClose={() => setViewing(null)} />}
     </div>
   );
 }

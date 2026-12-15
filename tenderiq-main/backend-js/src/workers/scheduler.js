@@ -125,6 +125,11 @@ function startScheduler() {
     const retention = () => require('../services/dataRetention.service').run()
         .catch((err) => console.error('[Retention] clean-up failed:', err.message));
     cron.schedule('10 3 * * *', retention, { timezone: 'Asia/Kolkata' });
+    // One entry per tender: merge open tenders two sources stored separately (crossSource.mergeDuplicates, 15 Dec 2026)
+    cron.schedule('25 3 * * *', () => {
+        require('../services/crossSource.service').mergeDuplicates()
+            .catch((err) => console.error('[Sources] nightly duplicate merge failed:', err.message));
+    }, { timezone: 'Asia/Kolkata' });
     setTimeout(retention, 5 * 60 * 1000).unref?.();
 
     // Daily email summary at 8:30 India time, for users who switched it on (dailyDigest.service.js)

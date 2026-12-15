@@ -99,7 +99,6 @@ export function SourceCheckStatus({ tender }) {
     return () => { window.removeEventListener(EVT, on); clearInterval(t); };
   }, [tender?.id]);
   if (!tender || tender.is_live || !tender.source_name) return null;
-  if (!canCheck) return <SourceCheckBridge checking={checking} checkedAt={checkedAt} failed={failed} portal={portal} tenderId={tender.id} />;
   if (s.checking) {
     return (
       <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-brand-600">

@@ -143,4 +143,31 @@ async function shareByEmail(tenderId, user, { to, message }) {
     return { sent: results.length - failed.length, failed: failed.length, to: list, via: results[0].via };
 }
 
-module.exports = { ensureTable, record, list, shareByEmail };
+/**
+ * The print view was opened to save a PDF (security review, 15 Dec 2026): only for a tender that exists, at most one
+ * record per person per sheet per minute (reloading the print view, or a script, adds no more rows), and the file name
+ * is cleaned to plain characters. Returns { recorded: true | false, reason }.
+ */
+// Requests arriving at the same moment for the same person and sheet: only the first is handled (the check and the
+// save are two steps, so without this several could pass the check together). One server process — enough here.
+const pdfInFlight = new Set();
+async function recordPdf(tenderId, user, fileName) {
+    await ensureTable();
+    const [[t]] = await pool.query('SELECT id FROM tenders WHERE id = ?', [String(tenderId || '').slice(0, 36)]);
+    if (!t) throw new AppError('Tender not found', 404);
+    const key = `${user.id}|${t.id}`;
+    if (pdfInFlight.has(key)) return { recorded: false, reason: 'already being recorded' };
+    pdfInFlight.add(key);
+    try { return await recordPdfOnce(t, user, fileName); } finally { pdfInFlight.delete(key); }
+}
+async function recordPdfOnce(t, user, fileName) {
+    const [[recent]] = await pool.query(
+        "SELECT id FROM generated_documents WHERE tender_id = ? AND user_id = ? AND format = 'pdf' AND created_at > NOW() - INTERVAL 1 MINUTE LIMIT 1",
+        [t.id, user.id]);
+    if (recent) return { recorded: false, reason: 'already recorded in the last minute' };
+    const clean = String(fileName || '').replace(/[^A-Za-z0-9 ._()&-]+/g, '_').replace(/_+/g, '_').trim().slice(0, 150);
+    await record(t.id, user, { format: 'pdf', fileName: clean ? `${clean.replace(/\.pdf$/i, '')}.pdf` : null });
+    return { recorded: true };
+}
+
+module.exports = { ensureTable, record, recordPdf, list, shareByEmail };

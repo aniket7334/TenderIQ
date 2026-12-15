@@ -49,6 +49,13 @@ const normBuyer = (s) => String(s || '').toLowerCase()
 /*  Schema + one-time clean-ups                                         */
 /* ------------------------------------------------------------------ */
 let ready = false;
+let schemaPromise = null;
+/** ensureSchema, run once even when several scrapes ask at the same time. */
+function ensureSchemaOnce() {
+    if (!schemaPromise) schemaPromise = ensureSchema().catch((e) => { schemaPromise = null; throw e; });
+    return schemaPromise;
+}
+
 async function ensureSchema() {
     await pool.query(`CREATE TABLE IF NOT EXISTS tender_identifiers (
         ident VARCHAR(120) NOT NULL,
@@ -74,6 +81,11 @@ async function ensureSchema() {
     await runOnce('identifiers_backfill_2026_11', backfillIdentifiers);
     await runOnce('cleanup_header_rows_2026_11', removeHeaderRows);
     ready = true;
+    // One time (15 Dec 2026): merge tenders already stored twice by two sources (needs `ready`)
+    setTimeout(() => runOnce('merge_duplicates_2026_12', async () => {
+        const r = await mergeDuplicates();
+        return `${r.merged.length} merged, ${r.skipped.length} left (both have an assessment sheet)`;
+    }).catch((e) => console.error('[Sources] duplicate merge failed:', e.message)), 30 * 1000).unref?.();
 }
 
 async function runOnce(id, fn) {
@@ -133,14 +145,23 @@ const SELECT_TENDER = `SELECT t.id, t.source_id, t.reference_no, t.title, t.clie
  * @returns {Promise<{ tender: object, how: 'reference'|'official id'|'title, buyer and closing day' } | null>}
  */
 async function findSame(listing, sourceId) {
+    // The matching tables must be ready: a scrape right after the server starts (or from a script) used to skip
+    // rules 2 and 3 here and store a second copy of a tender another source already had (15 Dec 2026)
+    if (!ready) await ensureSchemaOnce().catch((e) => console.error('[Sources] cross-source set-up failed:', e.message));
     // 1. The same source's own reference (how every source deduplicated before)
     if (listing.referenceNo) {
         const [[t]] = await pool.query(`${SELECT_TENDER} WHERE t.reference_no = ? AND t.source_id = ? LIMIT 1`, [listing.referenceNo, sourceId]);
         if (t) return { tender: t, how: 'reference' };
+        // … or a copy of this source's that was merged into another entry (mergeDuplicates): it stays merged
+        if (ready) {
+            const [[m]] = await pool.query(
+                `${SELECT_TENDER} JOIN tender_aliases al ON al.tender_id = t.id WHERE al.source_id = ? AND al.reference_no = ? LIMIT 1`,
+                [sourceId, listing.referenceNo]);
+            if (m) return { tender: m, how: 'reference' };
+        }
     }
-    if (!ready) return null;
     // 2. An official ID shared with a stored tender (any source)
-    const ids = listingIds(listing);
+    const ids = ready ? listingIds(listing) : [];
     if (ids.length) {
         const [[t]] = await pool.query(
             `${SELECT_TENDER} JOIN tender_identifiers i ON i.tender_id = t.id WHERE i.ident IN (?) ORDER BY t.created_at LIMIT 1`, [ids]);
@@ -388,8 +409,117 @@ async function whereToApply(tender) {
     return links.sort((a, b) => (a.role === b.role ? 0 : a.role === 'apply' ? -1 : 1));
 }
 
+/* ------------------------------------------------------------------ */
+/*  One entry per tender: merge copies stored by two sources (15 Dec 2026) */
+/* ------------------------------------------------------------------ */
+/**
+ * Open tenders stored twice by different sources — the same work title, the same buyer and closing within a day
+ * (the rule findSame uses) — are merged into the OLDEST entry: the newer copy's documents, links, comments, notes,
+ * tags, reminders, alerts and document records move over, its source is remembered as "also published on"
+ * (tender_aliases, with its reference, so it is never stored again), empty facts are filled in, then the copy is
+ * removed. Two copies that BOTH have an assessment sheet are not merged (team work on both) — reported instead.
+ * Runs once at start-up (migration merge_duplicates_2026_12) and every night (scheduler). dryRun: list only.
+ */
+async function mergeDuplicates({ dryRun = false } = {}) {
+    await ensureSchemaOnce();
+    const [rows] = await pool.query(
+        `SELECT t.id, t.source_id, t.reference_no, t.title, t.client_name, t.submission_end_date, t.created_at, t.source_url,
+                (SELECT COUNT(*) FROM tender_assessments a WHERE a.tender_id = t.id) AS has_sheet
+           FROM tenders t WHERE t.submission_end_date > NOW() - INTERVAL 1 DAY`);
+    const groups = new Map();
+    for (const r of rows) {
+        const k = normTitle(r.title).slice(0, 90);
+        if (k.length < 25 || !normBuyer(r.client_name)) continue;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(r);
+    }
+    const merged = [];
+    const skipped = [];
+    for (const list of groups.values()) {
+        if (list.length < 2) continue;
+        list.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+        const gone = new Set();
+        for (let i = 0; i < list.length; i++) {
+            const keep = list[i];
+            if (gone.has(keep.id)) continue;
+            for (let j = i + 1; j < list.length; j++) {
+                const dup = list[j];
+                if (gone.has(dup.id) || dup.source_id === keep.source_id) continue;
+                const a = normBuyer(keep.client_name);
+                const b = normBuyer(dup.client_name);
+                if (!(a.includes(b) || b.includes(a))) continue;
+                if (Math.abs(new Date(keep.submission_end_date) - new Date(dup.submission_end_date)) > 24 * 3600e3) continue;
+                if (Number(keep.has_sheet) && Number(dup.has_sheet)) {
+                    skipped.push({ keep: keep.id, dup: dup.id, title: keep.title, why: 'both have an assessment sheet' });
+                    continue;
+                }
+                if (!dryRun) await mergeInto(keep, dup);
+                gone.add(dup.id);
+                merged.push({ keep: keep.id, keep_ref: keep.reference_no, dup: dup.id, dup_ref: dup.reference_no, title: keep.title });
+            }
+        }
+    }
+    if (merged.length && !dryRun) console.log(`[Sources] merged ${merged.length} tender(s) stored twice by two sources`);
+    return { merged, skipped };
+}
+
+async function mergeInto(keep, dup) {
+    const conn = await pool.getConnection();
+    try {
+        await conn.beginTransaction();
+        const move = async (sql, params) => {
+            try { await conn.query(sql, params); }
+            catch (e) { if (!/doesn't exist|ER_NO_SUCH_TABLE|Unknown column/i.test(e.message)) throw e; }
+        };
+        // One-per-tender rows (only one copy can have a sheet — see mergeDuplicates), then the rest
+        await move('UPDATE IGNORE tender_assessments SET tender_id = ? WHERE tender_id = ?', [keep.id, dup.id]);
+        await move('UPDATE IGNORE tender_reminders SET tender_id = ? WHERE tender_id = ?', [keep.id, dup.id]);
+        // Tags the kept entry does not have yet (the same tag on both would show twice)
+        await move(
+            `DELETE d FROM tender_tags d JOIN tender_tags k ON k.tender_id = ? AND LOWER(k.tag_name) = LOWER(d.tag_name) WHERE d.tender_id = ?`,
+            [keep.id, dup.id]);
+        for (const t of ['tender_comments', 'tender_notes', 'tender_tags', 'alerts', 'generated_documents', 'corrigenda']) {
+            await move(`UPDATE ${t} SET tender_id = ? WHERE tender_id = ?`, [keep.id, dup.id]);
+        }
+        // Documents the kept entry does not have yet (by address)
+        const [have] = await conn.query('SELECT file_path FROM tender_documents WHERE tender_id = ?', [keep.id]);
+        const paths = new Set(have.map((d) => d.file_path));
+        const [docs] = await conn.query('SELECT id, file_path FROM tender_documents WHERE tender_id = ?', [dup.id]);
+        for (const d of docs) if (!paths.has(d.file_path)) await conn.query('UPDATE tender_documents SET tender_id = ? WHERE id = ?', [keep.id, d.id]);
+        await move('INSERT IGNORE INTO tender_identifiers (ident, tender_id) SELECT ident, ? FROM tender_identifiers WHERE tender_id = ?', [keep.id, dup.id]);
+        // The copy's own "also published on" links, then the copy's source itself (with its reference)
+        await move('UPDATE IGNORE tender_aliases SET tender_id = ? WHERE tender_id = ? AND source_id <> ?', [keep.id, dup.id, keep.source_id]);
+        await conn.query(
+            `INSERT INTO tender_aliases (id, tender_id, source_id, reference_no, source_url, closing_date, first_seen_at, last_seen_at)
+             VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())
+             ON DUPLICATE KEY UPDATE reference_no = VALUES(reference_no), source_url = VALUES(source_url), last_seen_at = NOW()`,
+            [uuidv4(), keep.id, dup.source_id, dup.reference_no, dup.source_url, dup.submission_end_date]);
+        // Empty facts on the kept entry filled in from the copy; a star on either stays
+        await conn.query(
+            `UPDATE tenders k JOIN tenders d ON d.id = ?
+                SET k.estimated_project_cost = COALESCE(k.estimated_project_cost, d.estimated_project_cost),
+                    k.emd_amount = COALESCE(k.emd_amount, d.emd_amount),
+                    k.tender_fee = COALESCE(k.tender_fee, d.tender_fee),
+                    k.scope_of_work = COALESCE(NULLIF(k.scope_of_work, ''), d.scope_of_work),
+                    k.is_shortlisted = GREATEST(COALESCE(k.is_shortlisted, 0), COALESCE(d.is_shortlisted, 0)),
+                    k.updated_at = NOW()
+              WHERE k.id = ?`, [dup.id, keep.id]);
+        for (const t of ['tender_documents', 'tender_identifiers', 'tender_aliases', 'tender_assessments', 'tender_reminders']) {
+            await move(`DELETE FROM ${t} WHERE tender_id = ?`, [dup.id]);
+        }
+        await conn.query('DELETE FROM tenders WHERE id = ?', [dup.id]);
+        await conn.commit();
+    } catch (e) {
+        await conn.rollback().catch(() => {});
+        throw e;
+    } finally { conn.release(); }
+    require('./audit.service').logAction(null, 'tender', keep.id, 'merged_duplicate',
+        { removed_copy: dup.id, copy_reference: dup.reference_no, copy_source: dup.source_id }, null).catch(() => {});
+}
+
 module.exports = {
-    whereToApply,
-    ensureSchema, isReady: () => ready, officialIds, listingIds, findSame, recordAlias, rememberIds,
+    whereToApply, mergeDuplicates,
+    // ensureSchema is shared by the scheduler and findSame: run once (ensureSchemaOnce)
+    ensureSchema: ensureSchemaOnce, isReady: () => ready, officialIds, listingIds, findSame, recordAlias, rememberIds,
     updateFromSource, aliasesFor, normTitle,
 };

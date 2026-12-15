@@ -57,6 +57,20 @@ router.get('/documents', auth_1.authenticate, async (req, res) => {
     }
 });
 
+// GET /users - Active team members for the tender page's "Assigned Owner" picker: name and role only (no emails)
+router.get('/users', auth_1.authenticate, async (_req, res) => {
+    try {
+        const [rows] = await pool.query(
+            `SELECT id, full_name, role FROM users
+              WHERE is_active = 1 AND COALESCE(signup_status, 'approved') NOT IN ('pending', 'rejected', 'deleted')
+              ORDER BY full_name`);
+        res.json({ items: rows });
+    } catch (err) {
+        console.error('Users list error:', err.message);
+        res.status(500).json({ detail: 'Internal server error' });
+    }
+});
+
 router.get('/dashboard', auth_1.authenticate, async (_req, res) => {
     try {
         const now = new Date();

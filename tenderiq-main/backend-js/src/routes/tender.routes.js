@@ -416,10 +416,16 @@ router.get('/:tender_id/assessment/docx', auth_1.authenticate, async (req, res) 
     }
 });
 // POST /:tender_id/assessment/pdf-made - the print view was opened to save a PDF (Documents tab)
+// (only for a tender that exists; at most one record per person per sheet per minute — documents.recordPdf, 15 Dec 2026)
 router.post('/:tender_id/assessment/pdf-made', auth_1.authenticate, async (req, res) => {
-    const name = String(req.body?.file_name || '').slice(0, 200);
-    await require('../services/documents.service').record(req.params.tender_id, req.user, { format: 'pdf', fileName: name ? `${name}.pdf` : null });
-    res.json({ ok: true });
+    try {
+        res.json({ ok: true, ...(await require('../services/documents.service').recordPdf(req.params.tender_id, req.user, req.body?.file_name)) });
+    }
+    catch (err) {
+        if (err instanceof errorHandler_1.AppError) return res.status(err.statusCode).json({ detail: err.message });
+        console.error('[Documents] PDF record failed:', err.message);
+        res.status(500).json({ detail: 'Internal server error' });
+    }
 });
 // POST /:tender_id/assessment/share-email - email the sheet's Word file to 1–5 people { to, message }
 // (analysts, managers and admins only; at most 20 recipients a person a day — documents.service.js. Security review, 14 Dec 2026)
@@ -436,6 +442,12 @@ router.post('/:tender_id/assessment/share-email', auth_1.authenticate, (0, auth_
 router.patch('/:tender_id', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
     try {
         const tenderId = req.params.tender_id;
+        // The owner must be an active TenderIQ user (or none) — 15 Dec 2026
+        if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'assigned_to') && req.body.assigned_to) {
+            const { pool } = require('../db');
+            const [[owner]] = await pool.query("SELECT id FROM users WHERE id = ? AND is_active = 1 AND COALESCE(signup_status, 'approved') NOT IN ('pending', 'rejected', 'deleted')", [String(req.body.assigned_to)]);
+            if (!owner) throw new errorHandler_1.AppError('That person is not an active TenderIQ user.', 422);
+        }
         const updated = await tenderService.updateTender(tenderId, req.body);
         await auditService.logAction(req.user.id, 'tender', tenderId, 'update', req.body, req.ip);
         res.json(updated);
@@ -507,10 +519,26 @@ router.post('/:tender_id/tags/:tag_name/delete', auth_1.authenticate, (0, auth_1
         res.status(500).json({ detail: 'Internal server error' });
     }
 });
-// POST /:tender_id/comments - Add comment
+// GET /:tender_id/comments - The tender's comments, oldest first, with who wrote them (15 Dec 2026: this route was
+// missing, so the tender page never showed comments)
+router.get('/:tender_id/comments', auth_1.authenticate, async (req, res) => {
+    try {
+        const { pool } = require('../db');
+        const [rows] = await pool.query(
+            `SELECT c.id, c.comment AS content, c.created_at, c.user_id, u.full_name AS created_by_name
+               FROM tender_comments c LEFT JOIN users u ON u.id = c.user_id
+              WHERE c.tender_id = ? ORDER BY c.created_at ASC LIMIT 500`, [req.params.tender_id]);
+        res.json({ items: rows });
+    }
+    catch (err) {
+        console.error('[Comments] list failed:', err.message);
+        res.status(500).json({ detail: 'Internal server error' });
+    }
+});
+// POST /:tender_id/comments - Add comment ({ comment } or { content } — the page sends content)
 router.post('/:tender_id/comments', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (req, res) => {
     try {
-        const { comment } = req.body;
+        const comment = String(req.body?.comment ?? req.body?.content ?? '').trim().slice(0, 4000);
         if (!comment) {
             throw new errorHandler_1.AppError('comment is required', 422);
         }
@@ -522,6 +550,22 @@ router.post('/:tender_id/comments', auth_1.authenticate, (0, auth_1.requireRole)
         if (err instanceof errorHandler_1.AppError)
             return res.status(err.statusCode).json({ detail: err.message });
         res.status(500).json({ detail: 'Internal server error' });
+    }
+});
+// GET /:tender_id/documents/:doc_id/file - One of the tender's stored documents, to view inside TenderIQ (15 Dec 2026).
+// PDFs are sent to show in the page (inline); other files (ZIP, Word) as a download. tenderDocuments.documentFile
+router.get('/:tender_id/documents/:doc_id/file', auth_1.authenticate, async (req, res) => {
+    try {
+        const f = await require('../services/tenderDocuments.service').documentFile(req.params.tender_id, req.params.doc_id);
+        res.setHeader('Content-Type', f.contentType);
+        res.setHeader('Content-Disposition', `${f.inline ? 'inline' : 'attachment'}; filename="${f.fileName}"`);
+        res.setHeader('Cache-Control', 'private, max-age=600');
+        res.send(f.buffer);
+    }
+    catch (err) {
+        if (err instanceof errorHandler_1.AppError) return res.status(err.statusCode).json({ detail: err.message });
+        console.error('[Documents] view failed:', err.message);
+        res.status(500).json({ detail: 'Could not get the document' });
     }
 });
 // GET /:tender_id/documents - List documents

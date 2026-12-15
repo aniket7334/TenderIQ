@@ -683,6 +683,7 @@ export default function TenderDetailPage() {
 
           {activeTab === 'documents' && (
             <DocumentsPanel
+              tenderId={id}
               bundle={docBundle}
               loading={docsLoading}
               refreshing={docsRefreshing}
@@ -771,10 +772,12 @@ export default function TenderDetailPage() {
             </h3>
             <select
               value={tender.assigned_to || ''}
+              disabled={!canEdit}
+              title={canEdit ? 'Who in the team handles this tender' : 'Only analysts, managers and admins can change the owner'}
               onChange={(e) =>
-                handleAssignOwner(e.target.value ? Number(e.target.value) : null)
+                handleAssignOwner(e.target.value || null)
               }
-              className="mt-3 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+              className="mt-3 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:bg-gray-50 disabled:text-gray-600"
             >
               <option value="">Unassigned</option>
               {users.map((u) => (
@@ -806,6 +809,8 @@ export default function TenderDetailPage() {
                 </div>
               ))}
             </div>
+            {/* adding comments: analysts, managers and admins (the server allows only them) */}
+            {canEdit && (
             <div className="mt-3 flex gap-2">
               <Input
                 placeholder="Write a comment..."
@@ -824,6 +829,7 @@ export default function TenderDetailPage() {
                 <Send className="h-4 w-4" />
               </Button>
             </div>
+            )}
           </div>
         </div>
         )}

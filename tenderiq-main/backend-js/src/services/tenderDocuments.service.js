@@ -252,7 +252,12 @@ async function fetchGemDocuments(tender) {
     const conn = await pool.getConnection();
     try {
         await conn.beginTransaction();
-        // Replace previously fetched source documents; keep anything users uploaded
+        // Replace previously fetched source documents; keep anything users uploaded. A file at the same address keeps
+        // its ID (15 Dec 2026): a Documents tab already open during the daily re-fetch would otherwise point at IDs
+        // that no longer exist ("Document not found" in the viewer).
+        const [oldDocs] = await conn.execute("SELECT id, file_path FROM tender_documents WHERE tender_id = ? AND storage_key = 'source'", [tender.id]);
+        const keepId = new Map(oldDocs.map((d) => [d.file_path, d.id]));
+        const idFor = (path) => { const id = keepId.get(path); keepId.delete(path); return id || uuidv4(); };
         await conn.execute("DELETE FROM tender_documents WHERE tender_id = ? AND storage_key = 'source'", [tender.id]);
         const bidLabel = `GeM bid document${parsed.details.bid_number ? ` — ${parsed.details.bid_number}` : ''}`;
         // ocr_status 'done'/'skipped' so the LLM extraction worker doesn't
@@ -260,13 +265,13 @@ async function fetchGemDocuments(tender) {
         await conn.execute(
             `INSERT INTO tender_documents (id, tender_id, file_name, file_path, file_type, file_size, storage_key, is_primary, ocr_status, extracted_text, created_at)
              VALUES (?, ?, ?, ?, 'pdf', ?, 'source', 1, 'done', ?, NOW())`,
-            [uuidv4(), tender.id, bidLabel, docUrl, buffer.length, parsed.text]
+            [idFor(docUrl), tender.id, bidLabel, docUrl, buffer.length, parsed.text]
         );
         for (const a of parsed.attachments) {
             await conn.execute(
                 `INSERT INTO tender_documents (id, tender_id, file_name, file_path, file_type, storage_key, is_primary, ocr_status, created_at)
                  VALUES (?, ?, ?, ?, ?, 'source', 0, 'skipped', NOW())`,
-                [uuidv4(), tender.id, a.label.slice(0, 255), a.url, (a.type || 'file').slice(0, 50)]
+                [idFor(a.url), tender.id, a.label.slice(0, 255), a.url, (a.type || 'file').slice(0, 50)]
             );
         }
         const docDetails = { ...parsed.details, required_documents: parsed.required_documents, attachment_kinds: Object.fromEntries(parsed.attachments.map((a) => [a.url, a.kind])) };
@@ -382,4 +387,54 @@ async function getDocumentsBundle(tenderId, { refresh = false } = {}) {
     };
 }
 
-module.exports = { getDocumentsBundle, parseGemBidPdf, gemDocumentUrl, fixGemRaLinks };
+/* ------------------------------------------------------------------ */
+/*  View a tender's document inside TenderIQ (15 Dec 2026)               */
+/* ------------------------------------------------------------------ */
+// Only a document already stored for the tender is fetched — its saved address, never one a user sends — so this
+// cannot be used to make the server fetch other sites. GeM files go through gemHttp (the GeM relay on the live
+// server), other Indian portals through axios (the India relay, indiaRelay.js). At most 2 at a time and 20 MB each:
+// the live server has little memory.
+const VIEW_MAX_BYTES = 20 * 1024 * 1024;
+let viewing = 0;
+const fileNameOf = (doc, ext) => {
+    const base = String(doc.file_name || 'document').replace(/[^A-Za-z0-9 ._()&-]+/g, '_').replace(/_+/g, '_').trim().slice(0, 120) || 'document';
+    return ext && !base.toLowerCase().endsWith(`.${ext}`) ? `${base}.${ext}` : base;
+};
+
+/** → { buffer, contentType, fileName, inline } or an AppError with a reason the page can show. */
+async function documentFile(tenderId, docId) {
+    const [[doc]] = await pool.query('SELECT id, tender_id, file_name, file_path, file_type FROM tender_documents WHERE id = ? AND tender_id = ?', [docId, tenderId]);
+    if (!doc) throw new AppError('Document not found', 404);
+    let url;
+    try { url = new URL(String(doc.file_path || '')); } catch { url = null; }
+    if (!url || !/^https?:$/.test(url.protocol)) throw new AppError('This document has no web address to open.', 404);
+    if (viewing >= 2) throw new AppError('Two documents are already loading — try again in a moment.', 429);
+    viewing++;
+    try {
+        const isGem = /(^|\.)gem\.gov\.in$/i.test(url.hostname);
+        const opts = {
+            responseType: 'arraybuffer', timeout: 90000, maxContentLength: VIEW_MAX_BYTES, maxRedirects: 5, validateStatus: () => true,
+            headers: { 'User-Agent': UA, Accept: 'application/pdf,application/octet-stream,*/*' },
+        };
+        let res;
+        try { res = isGem ? await gemHttp.get(url.href, opts) : await axios.get(url.href, opts); }
+        catch (err) {
+            if (/maxContentLength/i.test(err.message)) throw new AppError(`The file is larger than ${VIEW_MAX_BYTES / 1048576} MB — open it on the portal.`, 413);
+            throw new AppError(`The portal did not answer (${err.code || err.message}). Open it on the portal instead.`, 502);
+        }
+        if (res.status >= 400) throw new AppError(`The portal answered HTTP ${res.status} for this file. Open it on the portal instead.`, 502);
+        const buffer = Buffer.from(res.data || []);
+        if (!buffer.length) throw new AppError('The portal sent an empty file. Open it on the portal instead.', 502);
+        const head = buffer.slice(0, 5).toString('latin1');
+        if (head === '%PDF-') return { buffer, contentType: 'application/pdf', fileName: fileNameOf(doc, 'pdf'), inline: true };
+        const type = String(res.headers?.['content-type'] || '').split(';')[0].trim().toLowerCase();
+        // A web page instead of the file: usually an expired portal session or a login / CAPTCHA page
+        if (/text\/html/.test(type) || /^\s*<(!doctype|html)/i.test(buffer.slice(0, 200).toString('utf8'))) {
+            throw new AppError('The portal sent a web page instead of the file (its link needs a visit or sign-in on the portal). Open it on the portal instead.', 502);
+        }
+        const ext = (doc.file_type || (url.pathname.match(/\.([a-z0-9]{2,5})$/i) || [])[1] || '').toLowerCase();
+        return { buffer, contentType: type || 'application/octet-stream', fileName: fileNameOf(doc, ext), inline: false };
+    } finally { viewing--; }
+}
+
+module.exports = { getDocumentsBundle, parseGemBidPdf, gemDocumentUrl, fixGemRaLinks, documentFile };
