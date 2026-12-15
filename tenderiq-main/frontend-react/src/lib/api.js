@@ -20,7 +20,8 @@ const api = axios.create({
   timeout: 30000,
 });
 
-const AUTH_PAGES = ['/login', '/register'];
+// Public pages: never sent to /login when a request answers 401 (privacy / terms readable signed out, 15 Dec 2026)
+const AUTH_PAGES = ['/login', '/register', '/forgot-password', '/privacy', '/terms'];
 
 function goToLogin() {
   localStorage.removeItem('tenderiq_user');

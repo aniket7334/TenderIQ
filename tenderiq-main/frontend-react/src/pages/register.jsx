@@ -236,8 +236,8 @@ export default function RegisterPage() {
               {...register('acceptTerms')}
             />
             <span>
-              I agree to the <span className="font-medium text-gray-900">Terms of Service</span> and{' '}
-              <span className="font-medium text-gray-900">Privacy Policy</span>.
+              I agree to the <Link to="/terms" target="_blank" rel="noopener" className="font-medium text-brand-600 hover:underline">Terms of Service</Link> and{' '}
+              <Link to="/privacy" target="_blank" rel="noopener" className="font-medium text-brand-600 hover:underline">Privacy Policy</Link>.
             </span>
           </label>
           {errors.acceptTerms && (

@@ -157,6 +157,38 @@ router.post('/logout', async (req, res) => {
     cookies.clearAuthCookies(res, req);
     res.json({ ok: true });
 });
+// The user's own account (Profile → Security and data), 15 Dec 2026 — myAccount.service.js
+const myAccount = require('../services/myAccount.service');
+const sendErr = (res, err, what) => {
+    if (err instanceof errorHandler_1.AppError) return res.status(err.statusCode).json({ detail: err.message });
+    console.error(`[Account] ${what} failed:`, err.message);
+    res.status(500).json({ detail: 'Internal server error' });
+};
+// POST /change-password { current_password, new_password } — other sign-ins are ended
+router.post('/change-password', auth_1.authenticate, async (req, res) => {
+    try { res.json(await myAccount.changePassword(req.user, { currentPassword: req.body?.current_password, newPassword: req.body?.new_password }, req.ip)); }
+    catch (err) { sendErr(res, err, 'change password'); }
+});
+// GET /my-data — everything kept about the signed-in user, as a JSON file
+router.get('/my-data', auth_1.authenticate, async (req, res) => {
+    try {
+        const data = await myAccount.exportMyData(req.user, req.ip);
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="TenderIQ_my_data_${new Date().toISOString().slice(0, 10)}.json"`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.send(JSON.stringify(data, null, 2));
+    }
+    catch (err) { sendErr(res, err, 'download my data'); }
+});
+// POST /delete-account { password, confirm: "DELETE" } — personal data removed, account closed, signed out
+router.post('/delete-account', auth_1.authenticate, async (req, res) => {
+    try {
+        await myAccount.deleteMyAccount(req.user, { password: req.body?.password, confirm: req.body?.confirm }, req.ip);
+        cookies.clearAuthCookies(res, req);
+        res.json({ ok: true });
+    }
+    catch (err) { sendErr(res, err, 'delete account'); }
+});
 router.get('/me', auth_1.authenticate, async (req, res) => {
     try {
         const user = await authService.getUserById(req.user.id);

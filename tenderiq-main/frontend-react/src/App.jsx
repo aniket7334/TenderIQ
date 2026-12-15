@@ -11,6 +11,7 @@ import TendersPage from './pages/tenders';
 import TenderDetailPage from './pages/tender-detail';
 import TenderNotesPage from './pages/tender-notes';
 import DocumentsPage from './pages/documents';
+import { PrivacyPage, TermsPage } from './pages/legal';
 import AlertsPage from './pages/alerts';
 import ShortlistedPage from './pages/shortlisted';
 import SettingsPage from './pages/settings';
@@ -86,6 +87,9 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      {/* public: Privacy Policy and Terms of Service (15 Dec 2026) */}
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
       <Route path="/tenders/:id/assessment/print" element={<SignedInOnly><TenderAssessmentPrint /></SignedInOnly>} />
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<DashboardPage />} />

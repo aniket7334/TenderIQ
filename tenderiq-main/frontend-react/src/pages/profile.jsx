@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Bell } from 'lucide-react';
 import ProfileCard from '@/components/profile/profile-card';
+import AccountSecurity from '@/components/profile/account-security';
 import useAuth from '@/hooks/useAuth';
 
 /* Profile — opened from the account menu (avatar, top right): the profile card (2 Dec 2026). */
@@ -32,6 +33,9 @@ export default function ProfilePage() {
         </span>
         <ArrowRight className="h-4 w-4 text-gray-400" />
       </Link>
+
+      {/* change password, download my data, delete my account (15 Dec 2026) */}
+      <AccountSecurity user={user} />
     </div>
   );
 }

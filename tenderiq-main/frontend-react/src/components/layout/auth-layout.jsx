@@ -276,7 +276,9 @@ export default function AuthLayout({ title, subtitle, children, footer }) {
           {footer && <div className="mt-8">{footer}</div>}
 
           <p className="mt-10 text-center text-xs text-gray-400">
-            © {new Date().getFullYear()} TenderIQ · Intelligent tender management
+            © {new Date().getFullYear()} TenderIQ · Intelligent tender management ·{' '}
+            <Link to="/privacy" className="hover:text-brand-600 hover:underline">Privacy</Link> ·{' '}
+            <Link to="/terms" className="hover:text-brand-600 hover:underline">Terms</Link>
           </p>
         </div>
       </main>

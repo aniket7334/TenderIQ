@@ -280,8 +280,10 @@ router.patch('/users/:user_id', async (req, res) => {
             throw new errorHandler_1.AppError(`Invalid role. Must be one of: ${validRoles.join(', ')}`, 400);
         }
         const userId = req.params.user_id;
-        const [existing] = await pool.execute('SELECT id FROM users WHERE id = ?', [userId]);
+        const [existing] = await pool.execute('SELECT id, signup_status FROM users WHERE id = ?', [userId]);
         if (!existing.length) throw new errorHandler_1.AppError('User not found', 404);
+        // An account its owner deleted stays closed (Profile → Delete my account, 15 Dec 2026)
+        if (existing[0].signup_status === 'deleted') throw new errorHandler_1.AppError('This account was deleted by its owner and cannot be changed.', 409);
 
         if (email) {
             const [dup] = await pool.execute('SELECT id FROM users WHERE email = ? AND id != ?', [email, userId]);
@@ -338,6 +340,8 @@ router.post('/users/:user_id/approve', async (req, res) => {
         const role = req.body?.role || 'viewer';
         if (!['viewer', 'analyst', 'manager', 'admin'].includes(role))
             throw new errorHandler_1.AppError('Invalid role', 400);
+        const [[gone]] = await pool.query("SELECT id FROM users WHERE id = ? AND signup_status = 'deleted'", [req.params.user_id]);
+        if (gone) throw new errorHandler_1.AppError('This account was deleted by its owner and cannot be changed.', 409);
         const [r] = await pool.execute(
             "UPDATE users SET signup_status = 'approved', is_active = 1, role = ?, updated_at = NOW() WHERE id = ?",
             [role, req.params.user_id]
@@ -375,12 +379,16 @@ router.patch('/users/:user_id/role', async (req, res) => {
     try {
         const { role, is_active } = req.body;
         const validRoles = ['viewer', 'analyst', 'manager', 'admin'];
+        const [[gone]] = await pool.query("SELECT id FROM users WHERE id = ? AND signup_status = 'deleted'", [req.params.user_id]);
+        if (gone) throw new errorHandler_1.AppError('This account was deleted by its owner and cannot be changed.', 409);
         if (role !== undefined && !validRoles.includes(role)) {
             throw new errorHandler_1.AppError(`Invalid role. Must be one of: ${validRoles.join(', ')}`, 400);
         }
         const userId = req.params.user_id;
-        const [existing] = await pool.execute('SELECT id FROM users WHERE id = ?', [userId]);
+        const [existing] = await pool.execute('SELECT id, signup_status FROM users WHERE id = ?', [userId]);
         if (!existing.length) throw new errorHandler_1.AppError('User not found', 404);
+        // An account its owner deleted stays closed (Profile → Delete my account, 15 Dec 2026)
+        if (existing[0].signup_status === 'deleted') throw new errorHandler_1.AppError('This account was deleted by its owner and cannot be changed.', 409);
 
         const sets = [];
         const vals = [];
@@ -418,8 +426,10 @@ router.post('/users/:user_id/update', async (req, res) => {
             throw new errorHandler_1.AppError(`Invalid role. Must be one of: ${validRoles.join(', ')}`, 400);
         }
         const userId = req.params.user_id;
-        const [existing] = await pool.execute('SELECT id FROM users WHERE id = ?', [userId]);
+        const [existing] = await pool.execute('SELECT id, signup_status FROM users WHERE id = ?', [userId]);
         if (!existing.length) throw new errorHandler_1.AppError('User not found', 404);
+        // An account its owner deleted stays closed (Profile → Delete my account, 15 Dec 2026)
+        if (existing[0].signup_status === 'deleted') throw new errorHandler_1.AppError('This account was deleted by its owner and cannot be changed.', 409);
         const sets = [];
         const vals = [];
         if (role !== undefined) { sets.push('role = ?'); vals.push(role); }
