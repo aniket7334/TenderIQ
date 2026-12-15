@@ -105,7 +105,7 @@ export default function DocumentsPage() {
                   </Link>
                   <p className="mt-0.5 truncate text-xs text-gray-500">{[d.file_name, d.reference_no].filter(Boolean).join(' · ')}</p>
                   <p className="mt-0.5 truncate text-xs text-gray-400">
-                    {d.action === 'share' ? `Shared with ${d.shared_with || '—'}` : `${d.format === 'pdf' ? 'PDF' : 'Word file'} made`} · {fmt(d.created_at)}{d.user_name ? ` · by ${d.user_name}` : ''}
+                    {d.action === 'share' ? (d.recipients_hidden ? `Emailed to ${d.shared_count} ${d.shared_count === 1 ? 'person' : 'people'}` : `Shared with ${d.shared_with || '—'}`) : `${d.format === 'pdf' ? 'PDF' : 'Word file'} made`} · {fmt(d.created_at)}{d.user_name ? ` · by ${d.user_name}` : ''}
                   </p>
                 </div>
                 <div className="flex flex-shrink-0 items-center gap-2">

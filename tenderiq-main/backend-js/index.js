@@ -33,8 +33,13 @@ app.use((0, cors_1.default)({
 }));
 
 // ─── Body Parsers ───────────────────────────────────────
-app.use(express_1.default.json({ limit: '10mb' }));
-app.use(express_1.default.urlencoded({ extended: true }));
+// Request size (security review, 15 Dec 2026): 1 MB for normal requests — the largest real Assessment sheet is about
+// 20 KB — so nobody can tie up the small server's memory with huge requests (10 MB before). Only the company
+// letterhead image (up to 1.5 MB, about 2 MB as base64) gets 3 MB. Files (Word templates) use their own upload
+// route and limits; tender PDFs / ZIPs are downloaded by the server itself and never pass through here.
+app.use('/api/v1/letterhead', express_1.default.json({ limit: '3mb' }));
+app.use(express_1.default.json({ limit: '1mb' }));
+app.use(express_1.default.urlencoded({ extended: true, limit: '1mb' }));
 // Malformed JSON → clean 400 (not a 500)
 app.use((err, _req, res, next) => {
     if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) return res.status(400).json({ detail: 'The request body is not valid JSON.' });

@@ -50,8 +50,12 @@ async function record(tenderId, user, { format, fileName, action = 'download', s
     } catch (e) { console.error('[Documents] could not record:', e.message); }
 }
 
-/** The Documents page: newest first; search in the tender title, reference, sheet or file name. */
-async function list({ search = '', format = '', limit = 200 } = {}) {
+/**
+ * The Documents page: newest first; search in the tender title, reference, sheet or file name.
+ * Who a sheet was emailed to is personal data: the email addresses are shown only to the person who shared it and to
+ * managers and admins; everyone else sees how many people it went to (security review, 15 Dec 2026).
+ */
+async function list({ search = '', format = '', limit = 200, viewer = null } = {}) {
     await ensureTable();
     const where = [];
     const params = [];
@@ -62,7 +66,7 @@ async function list({ search = '', format = '', limit = 200 } = {}) {
     }
     if (format === 'word' || format === 'pdf') { where.push('g.format = ?'); params.push(format); }
     const [rows] = await pool.query(
-        `SELECT g.id, g.tender_id, g.sheet_no, g.format, g.action, g.file_name, g.shared_with, g.created_at,
+        `SELECT g.id, g.tender_id, g.sheet_no, g.format, g.action, g.file_name, g.shared_with, g.created_at, g.user_id,
                 u.full_name AS user_name, t.title AS tender_title, t.reference_no, t.client_name,
                 a.status AS sheet_status
            FROM generated_documents g
@@ -71,7 +75,14 @@ async function list({ search = '', format = '', limit = 200 } = {}) {
            LEFT JOIN tender_assessments a ON a.tender_id = g.tender_id
           ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
           ORDER BY g.created_at DESC LIMIT ?`, [...params, Math.min(Number(limit) || 200, 500)]);
-    return rows;
+    const seesAll = viewer && ['manager', 'admin'].includes(viewer.role);
+    return rows.map(({ user_id: by, ...r }) => {
+        const emails = String(r.shared_with || '').split(',').map((x) => x.trim()).filter((x) => x.includes('@'));
+        const mine = viewer && by === viewer.id;
+        // "this device's share menu" and similar notes are not addresses: shown to everyone
+        if (!emails.length || seesAll || mine) return { ...r, shared_count: emails.length, recipients_hidden: false };
+        return { ...r, shared_with: null, shared_count: emails.length, recipients_hidden: true };
+    });
 }
 
 const DAILY_RECIPIENTS = 20; // per person, last 24 hours (security review, 14 Dec 2026: stops spam through the company mailbox)
