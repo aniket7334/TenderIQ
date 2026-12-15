@@ -81,14 +81,17 @@ function readStatus(tenderId) {
  */
 const queue = [];
 let queueBusy = false;
-async function readAhead(tenderId) {
-    if (!tenderId || inFlight.has(tenderId) || queue.includes(tenderId) || queue.length > 40) return;
+async function readAhead(tenderId, { first = false } = {}) {
+    if (!tenderId || inFlight.has(tenderId)) return;
+    // a tender someone just opened goes to the front of the queue (16 Dec 2026)
+    if (queue.includes(tenderId)) { if (first) { queue.splice(queue.indexOf(tenderId), 1); queue.unshift(tenderId); } return; }
+    if (queue.length > 40 && !first) return;
     try {
         await ensureColumn();
         const [[t]] = await pool.query("SELECT tender_reading IS NOT NULL AND JSON_EXTRACT(tender_reading, '$.partial') IS NULL AS has_full FROM tenders WHERE id = ?", [tenderId]);
         if (!t || t.has_full) return;
     } catch { return; }
-    queue.push(tenderId);
+    if (first) queue.unshift(tenderId); else queue.push(tenderId);
     if (queueBusy) return;
     queueBusy = true;
     try {

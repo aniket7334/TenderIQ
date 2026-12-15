@@ -556,13 +556,53 @@ async function documentFile(tenderId, docId) {
 // One bid at a time, GEM_READ_GAP_MS apart (polite: GeM shows a bot check to readers that ask too fast); a bot
 // check, a refusal or a relay problem stops the run (the next run tries again); a bid that failed is skipped for a
 // day. Bids read before the reader knew the newer fields (no reader_version) are read once more.
+// The pause between two bids adapts (16 Dec 2026): longer after GeM showed its bot check, shorter again after a long
+// clean stretch — never below GEM_READ_GAP_MS (default 6 s) / 1.5 nor above 15 s
 const GEM_READ_GAP_MS = Number(process.env.GEM_READ_GAP_MS) || 6000;
+let gapMs = GEM_READ_GAP_MS;
+let cleanReads = 0;
+// After a bot check / refusal: no GeM document is fetched (background or on opening a tender) until this time.
+// The wait grows while GeM keeps refusing — 10, 20, 40, then 60 minutes — and resets after a good read.
+let gemPausedUntil = 0;
+let pauseMinutes = 0;
+function gemBlocked(why) {
+    pauseMinutes = Math.min(60, pauseMinutes ? pauseMinutes * 2 : 10);
+    gemPausedUntil = Date.now() + pauseMinutes * 60 * 1000;
+    gapMs = Math.min(15000, Math.round(gapMs * 1.5));
+    cleanReads = 0;
+    gemReadStats.paused = { why, until: new Date(gemPausedUntil).toISOString(), minutes: pauseMinutes, next_gap_ms: gapMs };
+}
+function gemReadOk() {
+    pauseMinutes = 0;
+    if (++cleanReads >= 200 && gapMs > GEM_READ_GAP_MS / 1.5) { gapMs = Math.max(Math.round(GEM_READ_GAP_MS / 1.5), Math.round(gapMs * 0.9)); cleanReads = 0; }
+    delete gemReadStats.paused;
+}
+const isBlock = (err) => err.code === 'GEM_BOT_CHECK' || /\b(403|429)\b/.test(String(err.response ? err.response.status : err.message)) || /relay/i.test(String(err.message));
+
+/**
+ * Someone opened this GeM tender (16 Dec 2026): read its bid document now, ahead of the background queue, so the
+ * page and the Tender Note show its details at once. Not while GeM is refusing (the pause above).
+ */
+async function readGemBidNow(tenderId) {
+    if (Date.now() < gemPausedUntil || inFlight.has(tenderId)) return;
+    const [[t]] = await pool.query(
+        `SELECT t.id, t.reference_no, t.source_url, t.docs_fetched_at, t.doc_details, s.adapter_type
+           FROM tenders t LEFT JOIN tender_sources s ON s.id = t.source_id WHERE t.id = ?`, [tenderId]);
+    if (!t || t.adapter_type !== 'gem' || !/showbidDocument|showradocumentPdf/i.test(t.source_url || '')) return;
+    const d = typeof t.doc_details === 'string' ? JSON.parse(t.doc_details || '{}') : (t.doc_details || {});
+    if (t.docs_fetched_at && Number(d.reader_version || 0) >= GEM_READER_VERSION) return;
+    const job = fetchGemDocuments(t).finally(() => inFlight.delete(t.id));
+    inFlight.set(t.id, job);
+    try { await job; gemReadOk(); }
+    catch (err) { if (isBlock(err)) gemBlocked(err.code === 'GEM_BOT_CHECK' ? 'GeM bot check shown' : err.message); }
+}
 const failedBids = new Map(); // tender id → when it failed
 let gemReading = false;
 const gemReadStats = { last_run_at: null, read: 0, failed: 0, stopped: null };
 
 async function readGemBidsInBackground({ limit = 90 } = {}) {
     if (gemReading) return { skipped: 'already running' };
+    if (Date.now() < gemPausedUntil) return { skipped: `GeM refused — waiting until ${new Date(gemPausedUntil).toISOString()}` };
     // the free server's memory (Render, 512 MB): wait when it is already high
     const limitMb = Number(process.env.MEMORY_LIMIT_MB) || (process.env.RENDER ? 512 : 0);
     if (limitMb && process.memoryUsage().rss / 1048576 > limitMb * 0.7) return { skipped: 'memory high' };
@@ -581,6 +621,7 @@ async function readGemBidsInBackground({ limit = 90 } = {}) {
               LIMIT ?`, [GEM_READER_VERSION, limit * 2]);
         for (const t of rows) {
             if (run.read + run.failed >= limit) break;
+            if (Date.now() < gemPausedUntil) { run.stopped = run.stopped || 'GeM refused a tender opened by a user — waiting'; break; }
             const failedAt = failedBids.get(t.id);
             if (failedAt && Date.now() - failedAt < 24 * 60 * 60 * 1000) continue;
             if (inFlight.has(t.id)) continue;
@@ -589,19 +630,21 @@ async function readGemBidsInBackground({ limit = 90 } = {}) {
             try {
                 await job;
                 run.read++;
+                gemReadOk();
                 failedBids.delete(t.id);
             } catch (err) {
                 const why = err.code || (err.response && `HTTP ${err.response.status}`) || err.message;
                 if (err.code === 'GEM_BOT_CHECK' || /\b(403|429)\b/.test(String(why)) || /relay/i.test(String(err.message))) {
                     run.stopped = `stopped: ${err.code === 'GEM_BOT_CHECK' ? 'GeM bot check shown' : why}`;
-                    console.log(`[GeM reader] ${run.stopped} — tries again at the next run`);
+                    gemBlocked(run.stopped);
+                    console.log(`[GeM reader] ${run.stopped} — waits ${pauseMinutes} minutes, then tries again`);
                     break;
                 }
                 run.failed++;
                 failedBids.set(t.id, Date.now());
                 console.log(`[GeM reader] ${t.reference_no}: ${err.message}`);
             }
-            await new Promise((r) => setTimeout(r, GEM_READ_GAP_MS));
+            await new Promise((r) => setTimeout(r, gapMs));
         }
         if (failedBids.size > 5000) failedBids.clear();
         if (run.read || run.failed || run.stopped) console.log(`[GeM reader] read ${run.read} bid document(s)${run.failed ? `, ${run.failed} could not be read` : ''}${run.stopped ? ` (${run.stopped})` : ''}`);
@@ -619,7 +662,7 @@ async function gemReadProgress() {
                 SUM(t.docs_fetched_at IS NOT NULL AND COALESCE(JSON_EXTRACT(t.doc_details, '$.reader_version'), 0) >= ?) AS read_bids
            FROM tenders t JOIN tender_sources s ON s.id = t.source_id
           WHERE s.adapter_type = 'gem' AND t.submission_end_date > NOW()`, [GEM_READER_VERSION]);
-    return { open_bids: Number(r.open_bids) || 0, read_bids: Number(r.read_bids) || 0, last_run: gemReadStats };
+    return { open_bids: Number(r.open_bids) || 0, read_bids: Number(r.read_bids) || 0, gap_ms: gapMs, paused_until: gemPausedUntil > Date.now() ? new Date(gemPausedUntil).toISOString() : null, last_run: gemReadStats };
 }
 
-module.exports = { getDocumentsBundle, parseGemBidPdf, gemDocumentUrl, fixGemRaLinks, documentFile, readGemBidsInBackground, gemReadProgress };
+module.exports = { getDocumentsBundle, parseGemBidPdf, gemDocumentUrl, fixGemRaLinks, documentFile, readGemBidsInBackground, gemReadProgress, readGemBidNow };

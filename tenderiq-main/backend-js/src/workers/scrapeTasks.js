@@ -520,8 +520,8 @@ const BUILT_IN_SOURCES = [
         adapter_type: 'gem_cppp',
         scrape_interval_minutes: 360,
         priority: 6,
-        // all its tenders, not only keyword matches (user's request, 15 Dec 2026: about 260 in all)
-        config: { website: 'https://gem.gov.in/cppp', tenders_page: 'https://gem.gov.in/cppp' },
+        // keyword matches only (user's request, 15 Dec 2026 — after briefly keeping every tender)
+        config: { keywordsOnly: true, website: 'https://gem.gov.in/cppp', tenders_page: 'https://gem.gov.in/cppp' },
     },
     {
         migration: 'source_mumbai_port_2026_11',
@@ -712,22 +712,57 @@ async function ensureBuiltInSources() {
         const [r] = await pool.query("UPDATE tender_sources SET is_active = 0, updated_at = NOW() WHERE base_url LIKE '%mahatenders.gov.in%' OR config LIKE '%mahatenders.gov.in%'");
         await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', ['mahatenders_off_robots_2026_12', `Mahatenders switched off (robots.txt): ${r.affectedRows} source(s)`]);
     }
-    // One time (user's request, 15 Dec 2026): CPPP via GeM keeps every tender on GeM's CPPP list, not only those
-    // matching the company keywords — the list is small (about 260) and is the only public CPPP list
-    const [[cpppAll]] = await pool.query('SELECT id FROM app_migrations WHERE id = ?', ['gem_cppp_all_tenders_2026_12']);
-    if (!cpppAll) {
-        const [srcs] = await pool.query("SELECT id, config FROM tender_sources WHERE adapter_type = 'gem_cppp'");
-        for (const r of srcs) {
-            const cfg = typeof r.config === 'string' ? JSON.parse(r.config || '{}') : (r.config || {});
-            delete cfg.keywordsOnly;
-            await pool.query('UPDATE tender_sources SET config = ?, updated_at = NOW() WHERE id = ?', [JSON.stringify(cfg), r.id]);
-        }
-        await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', ['gem_cppp_all_tenders_2026_12', `CPPP via GeM keeps all tenders: ${srcs.length} source(s)`]);
+    // One time (user's request, 15 Dec 2026): CPPP via GeM keeps only tenders matching the company keywords again.
+    // For a short while it kept every tender on GeM's CPPP list; those that match no keyword are removed — unless
+    // someone has worked on them (star, note, comment, assessment, reminder, generated file) or another source also
+    // lists them (an alias), which are kept.
+    const [[cpppKw]] = await pool.query('SELECT id FROM app_migrations WHERE id = ?', ['gem_cppp_keywords_only_2026_12']);
+    if (!cpppKw) {
+        const note = await gemCpppKeywordsOnly().catch((e) => `failed: ${e.message}`);
+        if (!/^failed/.test(note)) await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', ['gem_cppp_keywords_only_2026_12', note.slice(0, 255)]);
+        console.log(`[Sources] CPPP via GeM, keyword matches only: ${note}`);
     }
     await tidyPortalTenders();
     return added;
 }
 exports.ensureBuiltInSources = ensureBuiltInSources;
+async function gemCpppKeywordsOnly() {
+    const [srcs] = await pool.query("SELECT id, config FROM tender_sources WHERE adapter_type = 'gem_cppp'");
+    for (const r of srcs) {
+        const cfg = typeof r.config === 'string' ? JSON.parse(r.config || '{}') : (r.config || {});
+        cfg.keywordsOnly = true;
+        await pool.query('UPDATE tender_sources SET config = ?, updated_at = NOW() WHERE id = ?', [JSON.stringify(cfg), r.id]);
+    }
+    if (!srcs.length) return 'no CPPP via GeM source';
+    const exists = async (table) => {
+        const [[t]] = await pool.query("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'tender_id'", [table]);
+        return Number(t.n) > 0;
+    };
+    // work people did on a tender: never thrown away
+    const worked = [];
+    for (const t of ['tender_notes', 'tender_comments', 'tender_assessments', 'tender_reminders', 'generated_documents', 'tender_aliases']) {
+        if (await exists(t)) worked.push(`NOT EXISTS (SELECT 1 FROM ${t} w WHERE w.tender_id = t.id)`);
+    }
+    const [rows] = await pool.query(
+        `SELECT t.id, t.title, t.name_of_work, t.scope_of_work FROM tenders t
+          WHERE t.source_id IN (?) AND COALESCE(t.is_shortlisted, 0) = 0 AND t.assigned_to IS NULL
+            ${worked.map((w) => `AND ${w}`).join(' ')}`, [srcs.map((r) => r.id)]);
+    const drop = [];
+    for (const r of rows) {
+        if (!(await filterTender({ title: r.title, nameOfWork: r.name_of_work || '', scopeOfWork: r.scope_of_work || '' }))) drop.push(r.id);
+    }
+    if (drop.length) {
+        // every table that points at a tender (tags, documents, identifiers, alerts …), then the tenders
+        const [tables] = await pool.query(
+            "SELECT DISTINCT TABLE_NAME AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'tender_id' AND TABLE_NAME <> 'tenders'");
+        for (let i = 0; i < drop.length; i += 200) {
+            const ids = drop.slice(i, i + 200);
+            for (const { t } of tables) await pool.query(`DELETE FROM \`${t}\` WHERE tender_id IN (?)`, [ids]).catch(() => {});
+            await pool.query('DELETE FROM tenders WHERE id IN (?)', [ids]);
+        }
+    }
+    return `${drop.length} tender(s) matching no keyword removed, ${rows.length - drop.length} kept`;
+}
 /**
  * One time: eTenders / CPPP organisation tenders read before the reader was fixed had
  * "[work] [office ref][2026_VPT_297883_1]" as their title and the office (not the port) as buyer.

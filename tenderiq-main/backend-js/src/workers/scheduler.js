@@ -112,13 +112,14 @@ function startScheduler() {
     setTimeout(() => reader.warmUp({ limit: 5 }).catch(() => {}), 90 * 1000);
 
     // Every open GeM bid's own document, read in the background (15 Dec 2026, user's request): EMD, estimated value,
-    // ePBG, turnover, experience, validity, delivery place, documents required … — one bid every 6 s, up to 70 a run,
-    // every 10 minutes (about 10,000 a day; GeM adds about 1,900 a day). Stops at GeM's bot check, never answers it.
+    // ePBG, turnover, experience, validity, delivery place, documents required … — one bid at a time, about 6 s apart.
+    // 16 Dec: continuous — checked every 2 minutes and keeps going while there is work (a run already going is not
+    // doubled). At GeM's bot check it stops and waits 10, 20, 40, then 60 minutes; never answers it.
     const gemDocs = require('../services/tenderDocuments.service');
-    cron.schedule('3-59/10 * * * *', () => {
-        gemDocs.readGemBidsInBackground({ limit: 70 }).catch((err) => console.error('[GeM reader] failed:', err.message));
+    cron.schedule('*/2 * * * *', () => {
+        gemDocs.readGemBidsInBackground({ limit: 400 }).catch((err) => console.error('[GeM reader] failed:', err.message));
     });
-    setTimeout(() => gemDocs.readGemBidsInBackground({ limit: 70 }).catch(() => {}), 2 * 60 * 1000);
+    setTimeout(() => gemDocs.readGemBidsInBackground({ limit: 400 }).catch(() => {}), 2 * 60 * 1000);
 
     // Personal deadline alerts: Alerts-page entry when a tender enters its window and on its last day
     const reminders = require('../services/reminder.service');

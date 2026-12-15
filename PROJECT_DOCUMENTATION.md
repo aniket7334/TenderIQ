@@ -1521,3 +1521,20 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
       - Background reading ran without a bot check: EMD known for 26 open GeM bids (was 12), "No EMD" for 20, state for 15 — still rising.
       - Sample bid GEM/2026/B/8392625: Tender Note and Documents tab filled as above (screenshots); list filtered by Kerala + EMD required gives 10 tenders.
       - Not available in a bid's PDF stays empty and says so; e.g. that bid's delivery period is only in its BOQ file.
+203. **CPPP via GeM back to keyword matches; GeM reader continuous, with growing back-off; opened tenders read first (user's request, 15 Dec 2026):**
+    - **CPPP via GeM: keyword matches only again** (`keywordsOnly: true`).
+      - One-time migration `gem_cppp_keywords_only_2026_12` removes the tenders that match no company keyword.
+      - It keeps any tender someone worked on: starred, assigned, notes, comments, assessment, reminder, generated file, or listed by another source.
+      - Locally: 224 removed, 36 kept (29 open) — the same set as before step 202.
+    - **Where the time goes** (measured 15 Dec):
+      - Reading a GeM bid PDF: about 0.1 s.
+      - Downloading it from GeM: 0.1–2 s.
+      - The rest is the pause between bids, kept so that GeM does not block us.
+      - GeM showed its bot check to this computer after about an hour of reading (65 bids), while the GeM list sync was also running from the same address. The reader stopped by itself.
+    - **Continuous reading:** checked every 2 minutes (was every 10). A run keeps going while there is work (up to 400 bids); a run already going is not doubled.
+    - **Back-off instead of a fixed 10 minutes:**
+      - After a bot check, an HTTP 403 / 429 or a relay problem, no GeM document is fetched for 10 minutes; then 20, 40 and 60 if GeM keeps refusing. A good read resets it.
+      - The pause between bids grows by half after a block (up to 15 s). After 200 clean reads it shrinks by 10%, but never below `GEM_READ_GAP_MS` / 1.5 (default 6 s → 4 s).
+      - Shown at `GET /sources/gem-documents` (`gap_ms`, `paused_until`).
+    - **Opened tenders first:** opening a GeM tender reads its bid document at once (`readGemBidNow`), ahead of the background queue, except during a back-off. Its full reading goes to the front of the reader's queue (`readAhead(id, { first: true })`).
+    - Checked locally: with GeM showing its bot check, a run made one request, stopped, set a 10-minute wait and raised the pause to 9 s; a second run during the wait was refused without asking GeM.

@@ -298,8 +298,12 @@ router.get('/:tender_id', auth_1.authenticate, async (req, res) => {
         const tenderId = req.params.tender_id;
         const tender = await tenderService.getTender(tenderId);
         res.json(tender);
-        // Read its documents in the background now, so the Assessment page opens ready (8 Dec 2026)
-        setImmediate(() => require('../services/tenderReader.service').readAhead(tenderId).catch(() => {}));
+        // Read its documents in the background now, so the Assessment page opens ready (8 Dec 2026). 16 Dec: a GeM
+        // bid's own document at once (ahead of the background queue), and the full reading first in its queue.
+        setImmediate(() => {
+            require('../services/tenderDocuments.service').readGemBidNow(tenderId).catch(() => {});
+            require('../services/tenderReader.service').readAhead(tenderId, { first: true }).catch(() => {});
+        });
     }
     catch (err) {
         if (err instanceof errorHandler_1.AppError)
