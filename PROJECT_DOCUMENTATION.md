@@ -1469,3 +1469,55 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
     - **Which tenders have documents (local, 15 Dec):** GeM — every open bid has its bid document, fetched when the Documents tab is first opened; ports' own websites, Deendayal and Cochin — all have files. No files: CPPP via GeM 29 (its tender pages are on eprocure.gov.in, CAPTCHA), CPPP port sources 26 (CAPTCHA), KPPP 22 and AP eProcurement 9 (downloads need a sign-in), eTenders 8, Gujarat Maritime Board 5 (its list has no files; notices are on nProcure), Mumbai Port 4. Those keep the portal link and note — files behind a CAPTCHA or sign-in are not fetched.
     - On the live server files from Indian portals go through the Vercel relay, which carries at most 3 MB per file; a larger one shows the reason and the Portal link.
     - Checked locally: comments — list, add (analyst 201, viewer 403), shown with name and time; users list 8 users (id, name, role); owner — made-up user 422, analyst 200 shown as owner, unassign 200; viewer — New Mangalore notice PDF 168 KB shown inline, Deendayal ZIP 1.3 MB downloaded, GeM bid document 104 KB shown inline (7 pages in the window), wrong tender / made-up document 404, signed out 401; a forced GeM re-fetch kept the same 5 IDs and an earlier ID still opened. A local restart during the first GeM test was the Windows `node --watch` quirk (first load of a part after a restart, step 191); the repeat ran clean. Test comment removed.
+201. **CPPP via GeM: list not updated by GeM — found and now shown (user's request, 15 Dec 2026):**
+    - **Why no new CPPP tenders:** the source runs every hour and reads gem.gov.in/cppp completely (261 tenders, 27 pages, no errors), but GeM has stopped adding tenders to that page: 171 of the 261 were e-published in October 2026, 1 in November, 1 on 1 Dec, none since. The list only shrinks as tenders close (288 on 14 Dec → 261 on 15 Dec). The reader is correct; there is simply nothing new on GeM's copy. GeM's own bids are not affected (3,816 added in the last 2 days).
+    - **Other routes re-checked (15 Dec):** eprocure.gov.in's old site (`/eprocure/app`) is back but its home page is only the bidder sign-in (CAPTCHA) and the old "Latest Active Tenders" page still answers "session expired"; the new CPPP site (`/cppp/`, `/nggepnic/`) is a JavaScript app on an internal API (not used); no RSS; gem.gov.in/cppp_state has 5 tenders; gem.gov.in/cppp-procurement-data has only yearly totals. No public, CAPTCHA-free list of new CPPP tenders exists today.
+    - **Now shown, not hidden:** each run notes the newest e-published date on the list (`gemCpppAdapter.newestPublished`); when it is 7 days or older, `runNotice()` gives `STALE: GeM has not added a tender to its CPPP list since <date> (<n> days) …`. The scrape task (`scrapeTasks.js`, any adapter with `runNotice`) keeps the run "completed", writes the note in the run's error column and passes it to the source health check. Sources page: amber **"Not updated — List not updated by portal"** at once (hover gives the reason), not the red "Not working"; after 3 such runs analysts, managers and admins get one alert "Source not updated: … Tenders already listed are still kept up to date". When GeM adds tenders again the warning clears itself and "Source working again" is sent.
+    - Checked locally: forced run → completed, 261 read, note "since 1 Dec 2026 (14 days)"; Sources page shows the amber badge and reason; a list 3 days old gives no note, 8 days old gives the note. Test sign-in removed.
+202. **GeM and CPPP sources first; every GeM bid document read; Tender Note filled from it (user's request, 15 Dec 2026):**
+    - **The four addresses checked (15 Dec):**
+      - gem.gov.in/cppp: no CAPTCHA; public CPPP list, 261 tenders; GeM stopped updating it on 1 Dec (step 201).
+      - bidplus.gem.gov.in/all-bids: GeM's bid list, 46,992 open bids. GeM's bot protection sometimes shows "What code is in the image?" to a reader that asks too often. It is never answered: the run stops and tries later.
+      - gem.gov.in: home page, no tender list.
+      - eprocure.gov.in/nggepnic: CPPP's new site; its tender list needs a CAPTCHA and comes from an internal API. Not used.
+      - GeM bid PDFs (`showbidDocument/<id>`) need no CAPTCHA. They all share one layout.
+    - **Sources page order:** GeM, then CPPP via GeM, then the CPPP / eProcure sources (eprocure.gov.in), then eTenders, then the rest by priority (`source.service.listSources`).
+    - **CPPP via GeM keeps every tender:** one-time migration `gem_cppp_all_tenders_2026_12` removes `keywordsOnly`. The next run added 224 tenders: 260 in all, 207 open.
+    - **GeM bid-document reader** (`tenderDocuments.moreGemDetails`, on top of `parseGemBidPdf`; reads the English half of each label):
+      - estimated value, including the short form "Estimated Bid Value4500607.3"
+      - EMD: amount, per-schedule amounts, or "Required: No"; ePBG "Required: No"
+      - turnover (bidder and OEM, with the number of years); past performance %; MSE / Startup relaxation, including "Yes (Partial; …)"
+      - evaluation method; reverse auction and its rule; primary category, items and quantity
+      - MSE / MII purchase preference; payment terms (days after CRAC / SDAC)
+      - buyer and grievance e-mail addresses
+      - consignee addresses with PIN and state; delivery days, only when one consignee makes it unambiguous (quantity and days run together in the text)
+    - **PIN → state** (`indiaPin.js`): a state named in the address wins. Otherwise the PIN prefix decides, but only prefixes wholly in one state are used; shared ranges (e.g. Chandigarh/Mohali 160, UP/Uttarakhand 244–247 and 262–263, Bihar/Jharkhand 813, Daman 396, Puducherry 605/609) are left empty.
+    - **What is stored on the tender:** EMD and estimated value (as before), state, and location (when it was empty or "India"). The PDF's full text is no longer stored (nothing read it).
+    - **Background reading** (`readGemBidsInBackground`, scheduler `3-59/10 * * * *` and 2 minutes after start):
+      - Up to 70 open GeM bids a run, one at a time, 6 s apart (`GEM_READ_GAP_MS`).
+      - Order: starred and priority bids first, then unread bids.
+      - Stops at GeM's bot check, an HTTP 403 / 429 or a relay problem. A failed bid is skipped for a day. Waits when memory is above 70% of the server's limit.
+      - Bids read by an older version of the reader (`reader_version` below 3) are read again.
+      - Progress: `GET /api/v1/sources/gem-documents` (analyst and above).
+      - Measured locally: about one bid every 13 s, so about 6,000 a day. The ~9,950 open bids take about 2 days; after that the ~1,900 new bids a day are kept up with.
+    - **Full document reader for every portal** (`tenderReader.warmUp`, used for Part A / B / C): every 5 minutes (was 10). Order: starred, assessed and priority first, then tenders not from GeM (their files are their only source of details).
+    - **Tender Note (Assessment) from the bid document:**
+      - Contacts: buyer and grievance e-mails.
+      - Location: delivery addresses with state and PIN.
+      - Bidding: type · evaluation · reverse auction.
+      - Period: delivery days when stated.
+      - EMD: amount and bank, per-schedule amounts, or "Not required".
+      - Performance guarantee: "Not required" when the document says so.
+      - B2: years of experience and past performance.
+      - B3: bidder and OEM turnover.
+      - B3 other: documents required, MSE / MII preference.
+      - C3: payment terms. They are no longer cleared when the full reader finds none.
+      - Scope: items and quantity.
+    - **Documents tab "Key bid terms":** the same new fields.
+    - **Tenders list:** the card and table show the EMD or "No EMD", and "Kerala, India" when no city is known.
+    - **Filters:** new EMD filter (any / required / no EMD). The "State or city" box now works: the route had never passed `state` on; it now matches the state or the place.
+    - **Checked locally:**
+      - Reader run on 13 real bid PDFs: all base fields found; the new fields found wherever the PDF states them.
+      - Background reading ran without a bot check: EMD known for 26 open GeM bids (was 12), "No EMD" for 20, state for 15 — still rising.
+      - Sample bid GEM/2026/B/8392625: Tender Note and Documents tab filled as above (screenshots); list filtered by Kerala + EMD required gives 10 tenders.
+      - Not available in a bid's PDF stays empty and says so; e.g. that bid's delivery period is only in its BOQ file.

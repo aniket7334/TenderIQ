@@ -107,14 +107,17 @@ async function readAhead(tenderId) {
 async function warmUp({ limit = 3 } = {}) {
     if (queueBusy || queue.length) return 0;
     await ensureColumn();
+    // Every portal (15 Dec 2026): after starred, assessed and priority tenders, those not from GeM come first — GeM
+    // bids already get their key facts from the bid document read in the background (tenderDocuments.service.js);
+    // other portals' tenders have only what this reader finds in their files
     const [rows] = await pool.query(
-        `SELECT t.id FROM tenders t
+        `SELECT t.id FROM tenders t LEFT JOIN tender_sources s ON s.id = t.source_id
           WHERE t.submission_end_date > NOW()
             AND (t.tender_reading IS NULL OR JSON_EXTRACT(t.tender_reading, '$.partial') IS NOT NULL)
-            AND EXISTS (SELECT 1 FROM tender_documents d WHERE d.tender_id = t.id AND (d.file_path LIKE '%.pdf%' OR d.file_type LIKE '%pdf%' OR d.file_path LIKE '%upload_nas%'))
+            AND EXISTS (SELECT 1 FROM tender_documents d WHERE d.tender_id = t.id AND (d.file_path LIKE '%.pdf%' OR d.file_type LIKE '%pdf%' OR d.file_path LIKE '%upload_nas%' OR d.file_path LIKE '%showbidDocument%'))
           ORDER BY t.is_shortlisted DESC,
                    EXISTS (SELECT 1 FROM tender_assessments a WHERE a.tender_id = t.id) DESC,
-                   t.is_priority DESC, t.submission_end_date ASC
+                   t.is_priority DESC, (COALESCE(s.adapter_type, '') <> 'gem') DESC, t.submission_end_date ASC
           LIMIT ?`, [limit]);
     for (const r of rows) readAhead(r.id).catch(() => {});
     return rows.length;

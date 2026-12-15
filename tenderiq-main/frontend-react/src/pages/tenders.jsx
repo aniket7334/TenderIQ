@@ -256,7 +256,9 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
   const auction = isReverseAuction(tender);
   const country = tender.country;
   const city = tender.city && country && tender.city.toLowerCase() !== country.toLowerCase() ? tender.city : '';
-  const place = [city, country].filter(Boolean).join(', ') || tender.location;
+  // no city known: the state (GeM: the delivery state from the bid document) — "Kerala, India", not just "India"
+  const region = city || (tender.state && tender.state !== country ? tender.state : '');
+  const place = [region, country].filter(Boolean).join(', ') || tender.location;
   // "Shortlisted" only when a person starred it (is_shortlisted); otherwise the tender's status
   const statusText = tender.is_live ? 'Live' : tender.is_shortlisted ? 'Shortlisted' : getStatusLabel(tender.internal_status || tender.status);
   const statusCls = tender.is_live ? 'border-gray-200 text-gray-600' : getStatusColor(tender.is_shortlisted ? 'interested' : (tender.internal_status || tender.status));
@@ -312,6 +314,12 @@ function TenderCard({ tender, number, onOpen, onShortlist, canEdit }) {
                 <span className="font-semibold text-gray-700">
                   {formatCurrency(tender.estimated_value, tender.currency || tender.estimated_cost_currency || 'INR', tender.country)}
                 </span>
+              ) : null}
+              {/* EMD (GeM: from the bid document) */}
+              {tender.emd_amount ? (
+                <span className="text-xs font-medium text-gray-500">EMD {formatCurrency(tender.emd_amount, 'INR', tender.country)}</span>
+              ) : tender.emd_required === 'No' ? (
+                <span className="text-xs text-gray-400">No EMD</span>
               ) : null}
             </div>
             {/* buyer */}
@@ -443,6 +451,7 @@ function TendersPageContent() {
     status: searchParams.get('status') || '',
     source_id: searchParams.get('source_id') ? Number(searchParams.get('source_id')) : undefined,
     state: searchParams.get('state') || '',
+    emd: searchParams.get('emd') || '',
     date_from: searchParams.get('date_from') || '',
     date_to: searchParams.get('date_to') || '',
     min_value: searchParams.get('min_value') || undefined,
@@ -474,6 +483,7 @@ function TendersPageContent() {
     if (filters.status) p.set('status', filters.status);
     if (filters.source_id) p.set('source_id', String(filters.source_id));
     if (filters.state) p.set('state', filters.state);
+    if (filters.emd) p.set('emd', filters.emd);
     if (filters.date_from) p.set('date_from', filters.date_from);
     if (filters.date_to) p.set('date_to', filters.date_to);
     if (filters.min_value) p.set('min_value', String(filters.min_value));
@@ -536,6 +546,7 @@ function TendersPageContent() {
       if (filters.status) params.internal_status = filters.status;
       if (filters.source_id) params.source_id = filters.source_id;
       if (filters.state) params.state = filters.state;
+      if (filters.emd) params.emd = filters.emd;
       if (filters.date_from) params.date_from = filters.date_from;
       if (filters.date_to) params.date_to = filters.date_to;
       if (filters.min_value) params.min_value = filters.min_value;
@@ -715,6 +726,7 @@ function TendersPageContent() {
       status: '',
       source_id: undefined,
       state: '',
+      emd: '',
       date_from: '',
       date_to: '',
       min_value: undefined,
@@ -781,12 +793,13 @@ function TendersPageContent() {
   };
 
   const hasActiveFilters =
-    filters.status || filters.source_id || filters.state || filters.date_from || filters.date_to || filters.min_value || filters.max_value || selectedCategory || selectedCountry || filters.search;
+    filters.status || filters.source_id || filters.state || filters.emd || filters.date_from || filters.date_to || filters.min_value || filters.max_value || selectedCategory || selectedCountry || filters.search;
 
   const activeFilterCount = [
     filters.status,
     filters.source_id,
     filters.state,
+    filters.emd,
     filters.date_from,
     filters.date_to,
     filters.min_value,
@@ -1358,6 +1371,18 @@ function TendersPageContent() {
               />
             </div>
             <div>
+              <label className="mb-1.5 block text-xs font-medium text-gray-500">EMD</label>
+              <select
+                value={filters.emd || ''}
+                onChange={(e) => updateFilter('emd', e.target.value)}
+                className="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+              >
+                <option value="">Any</option>
+                <option value="required">EMD required</option>
+                <option value="not_required">No EMD</option>
+              </select>
+            </div>
+            <div>
               <label className="mb-1.5 block text-xs font-medium text-gray-500">From Date</label>
               <Input
                 type="date"
@@ -1617,6 +1642,12 @@ function TendersPageContent() {
                           {tender.estimated_value
                             ? formatCurrency(tender.estimated_value, tender.currency || tender.estimated_cost_currency || 'INR', tender.country)
                             : <span className="text-gray-300">-</span>}
+                          {/* EMD from the tender (GeM: its bid document) — "No EMD" when the bid document says so */}
+                          {tender.emd_amount ? (
+                            <span className="mt-0.5 block font-sans text-[11px] text-gray-500">EMD {formatCurrency(tender.emd_amount, 'INR', tender.country)}</span>
+                          ) : tender.emd_required === 'No' ? (
+                            <span className="mt-0.5 block font-sans text-[11px] text-gray-400">No EMD</span>
+                          ) : null}
                         </td>
                         <td className={`px-4 ${rowPad}`}>
                           {tender.is_live ? (

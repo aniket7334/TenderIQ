@@ -24,6 +24,8 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
 // Re-fetch from the source after this long (corrigenda can add documents)
 const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
+// Bumped when the bid-document reader learns new fields: bids read before are read once more in the background
+const GEM_READER_VERSION = 3;
 // Answer the Documents request within this time even if GeM is still loading
 const RESPOND_WITHIN_MS = 20 * 1000;
 // One GeM fetch per tender at a time (repeat clicks share it)
@@ -178,6 +180,96 @@ function numberDuplicates(list) {
     return list.map((a) => (counts[a.label] > 1 ? { ...a, label: `${a.label} (${(seen[a.label] = (seen[a.label] || 0) + 1)})` } : a));
 }
 
+/**
+ * More of GeM's bid document (15 Dec 2026, user's request — everything the Tender Note needs). Read from the English
+ * half of each label (the Hindi half and the PDF's stray control characters are dropped first). Only what the
+ * document states; a field it does not state is left out.
+ */
+function moreGemDetails(rawText, base = {}) {
+    const en = String(rawText || '').replace(/[^\x00-\x7F₹\n]+/g, ' ').replace(/[\x00-\x09\x0B-\x1F]/g, ' ');
+    const one = (re) => grab(en, re);
+    const yesNo = (re) => { const v = one(re); return v ? (/^yes/i.test(v) ? 'Yes' : /^no/i.test(v) ? 'No' : null) : null; };
+    const out = {};
+
+    // Estimated value: also the short form "Estimated Bid Value4500607.3" (the long form is read above)
+    if (base.estimated_value == null) out.estimated_value = toNumber(one(/Estimated Bid Value(?:\s*in INR\s*\(Inclusive of all\s*taxes\))?[ \t]*\n?[ \t]*([\d,]+(?:\.\d+)?)\s*\n/i));
+
+    // EMD: "Required No"; or one amount per schedule ("Schedule 1 … EMD Amount (In INR)28000")
+    if (/\/EMD Detail\s*\n[^\n]*\/Required\s*No/i.test(en)) out.emd_required = 'No';
+    const schedules = [...en.matchAll(/Schedule\s*(\d+)[^\n]*?\/EMD Amount\s*\(In INR\)\s*([\d,.]+)/gi)].map((m) => ({ schedule: Number(m[1]), amount: toNumber(m[2]) }));
+    if (schedules.length > 1) out.emd_schedules = schedules;
+    else if (schedules.length === 1 && base.emd_amount == null) out.emd_amount = schedules[0].amount;
+    if (out.emd_amount != null || base.emd_amount != null || schedules.length) out.emd_required = 'Yes';
+    if (/\/ePBG Detail\s*\n[^\n]*\/Required\s*No/i.test(en)) out.epbg_required = 'No';
+
+    // Eligibility
+    const turn = en.match(/Turnover of the bidder\s*\(For the last\s*(\d+)\s*\n?\s*Financial Years\)\s*\n?\s*([\d.,]+\s*(?:Lakh|Crore)\s*\(s\))/i);
+    if (turn) out.min_turnover = `${turn[2].replace(/\s*\(s\)/, '')} (average of the last ${turn[1]} financial years)`;
+    const oem = en.match(/OEM Average Turnover\s*\(Last\s*(\d+)\s*Years\)\s*\n?\s*([\d.,]+\s*(?:Lakh|Crore)\s*\(s\))/i);
+    if (oem) out.oem_turnover = `${oem[2].replace(/\s*\(s\)/, '')} (average of the last ${oem[1]} years)`;
+    out.past_performance = one(/\/Past Performance\s*([\d.]+\s*%)/i);
+    // "MSE Relaxation for Years of Experience and Turnover — No", "… — Yes | Complete",
+    // "MSE Relaxation for Turnover — Yes | Partial | Turn over value - 1 (in lakhs)" (details may run onto a 2nd line)
+    const relax = (who) => {
+        const m = en.match(new RegExp(`${who}\\s*Relaxation for\\s*(?:Years\\s*of\\s*Experience\\s*and\\s+Turnover|Turnover|Years\\s*of\\s*Experience)\\s*\\n\\s*((?:Yes|No)\\b[^\\n]*)(\\n[^\\n]*)?`, 'i'));
+        if (!m) return null;
+        let v = m[1].trim();
+        if (/\(in$|\|\s*$|-\s*$/i.test(v) && m[2]) v += ` ${m[2].trim()}`;
+        const parts = v.replace(/\s+/g, ' ').split('|').map((x) => x.trim()).filter(Boolean);
+        return parts.length > 1 ? `${parts[0]} (${parts.slice(1).join('; ')})` : parts[0];
+    };
+    out.mse_relaxation = relax('MSE');
+    out.startup_relaxation = relax('Startup');
+    if (base.experience_years == null) out.experience_years = one(/Years of Past Experience Required for\s*\n?[^\n]*\n\s*(\d+\s*Year\s*\(s\))/i);
+
+    // Bid terms
+    out.evaluation_method = one(/\/Evaluation Method\s*([^\n]+)/i);
+    out.ra_enabled = yesNo(/Bid to RA enabled\s*(Yes|No)/i);
+    if (out.ra_enabled === 'Yes') out.ra_rule = one(/RA Qualification Rule\s*([^\n]+)/i);
+    out.primary_category = one(/Primary product category\s*([^\n]+)/i);
+    const qty = one(/\/Total Quantity\s*([\d,]+)/i);
+    if (qty) out.total_quantity = toNumber(qty);
+    const cat = en.match(/\/Item Category\s*([\s\S]{0,600}?)\n\s*GeMARPTS/i);
+    if (cat) out.item_category = cat[1].replace(/\s+/g, ' ').replace(/\s+,/g, ',').trim().slice(0, 400);
+
+    // Preferences and payment
+    out.mse_preference = yesNo(/MSE Purchase Preference\s*(Yes|No)/i);
+    out.mii_preference = yesNo(/MII Purchase Preference\s*(Yes|No)/i);
+    const pay = en.match(/Payments shall be made to the Seller within\s*(\d+)\s*days of\s*\n?\s*issue of\s*([^(\n]+(?:\n[^(\n]+)?)\s*\((CRAC|SDAC)\)/i);
+    if (pay) out.payment_terms = `Within ${pay[1]} days of issue of the ${pay[2].replace(/\s+/g, ' ').trim()} (${pay[3]}) and online submission of bills`;
+
+    // Contacts the bid document gives for grievances (official e-mail addresses)
+    const hod = one(/HOD Email id\s*:\s*([^\s@]+@[^\s]+)/i);
+    const buyer = one(/Buyer Email id\s*:\s*([^\s@]+@[^\s]+)/i);
+    if (hod || buyer) out.contacts = [buyer ? `Buyer: ${buyer}` : null, hod ? `Head of department (grievances): ${hod}` : null].filter(Boolean).join('\n');
+
+    // Consignees: "<PIN>,<address lines>" then a line of digits (quantity and delivery days run together in the
+    // text, e.g. "190" = 1 piece, 90 days — split only when there is one consignee and the quantity is known)
+    const { stateFromPin, stateFromAddress } = require('./indiaPin');
+    const block = en.split(/\/Address\s+\/Quantity/i).slice(1).join('\n');
+    const consignees = [];
+    for (const m of block.matchAll(/(?:^|\n)\s*(?:\d+)?[^\n,]{0,60}?\n?([1-9]\d{5}),([^\n]*(?:\n(?!\s*\d+\s*\n)[^\n]*){0,4}?)\n\s*(\d+)\s*\n/g)) {
+        const pinTail = new RegExp(`[,\\s-]*${m[1].split('').join('\\s*')}\\s*(?:india)?\\s*$`, 'i');
+        let address = `${m[2]}`.replace(/\s+/g, ' ').replace(/\s+,/g, ',').trim().replace(pinTail, '').replace(/[,\s-]+$/, '');
+        // the start of the PIN left at the end when the PIN broke over two lines ("KORAPUT,7" + "63008")
+        const tail = address.match(/[,\s-]+(\d{1,5})$/);
+        if (tail && m[1].startsWith(tail[1])) address = address.slice(0, -tail[0].length);
+        if (!address || consignees.some((c) => c.pin === m[1] && c.address === address)) continue;
+        consignees.push({ pin: m[1], address: address.slice(0, 200), state: stateFromAddress(address) || stateFromPin(m[1]), digits: m[3] });
+        if (consignees.length >= 10) break;
+    }
+    if (consignees.length) {
+        if (consignees.length === 1 && out.total_quantity && consignees[0].digits.startsWith(String(out.total_quantity))) {
+            const rest = consignees[0].digits.slice(String(out.total_quantity).length);
+            if (/^\d{1,4}$/.test(rest) && Number(rest) > 0) out.delivery_days = Number(rest);
+        }
+        out.consignees = consignees.map(({ digits, ...c }) => c);
+        const states = [...new Set(consignees.map((c) => c.state).filter(Boolean))];
+        if (states.length) out.delivery_states = states;
+    }
+    return out;
+}
+
 async function parseGemBidPdf(buffer) {
     const { text, numpages } = await pdfParse(buffer);
 
@@ -217,7 +309,12 @@ async function parseGemBidPdf(buffer) {
         startup_relaxation: grab(text, /Startup Relaxation for Years of\s*Experience and Turnover\s*(Yes|No)/i),
         pages: numpages,
     };
-    for (const k of Object.keys(details)) if (details[k] === null || details[k] === '' || /^na$/i.test(String(details[k]))) delete details[k];
+    // (only what was found: a field the extra reading did not find keeps the value read above)
+    for (const [k, v] of Object.entries(moreGemDetails(text, details))) if (v !== null && v !== undefined) details[k] = v;
+    for (const k of Object.keys(details)) {
+        const v = details[k];
+        if (v === null || v === undefined || v === '' || /^n\/?a$/i.test(String(v)) || (Array.isArray(v) && !v.length)) delete details[k];
+    }
 
     return {
         required_documents: parseRequiredDocuments(text),
@@ -241,6 +338,13 @@ async function fetchGemDocuments(tender) {
         maxRedirects: 5,
     });
     if (!/pdf/i.test(res.headers['content-type'] || '')) {
+        // GeM's bot check ("This question is for testing whether you are a human visitor"): never answered —
+        // the background reader stops and tries again later (15 Dec 2026)
+        if (/human visitor|What code is in the image/i.test(Buffer.from(res.data || '').toString('latin1').slice(0, 20000))) {
+            const e = new AppError('GeM is showing its bot check (a CAPTCHA) — TenderIQ does not answer it; try again later', 503);
+            e.code = 'GEM_BOT_CHECK';
+            throw e;
+        }
         throw new AppError('GeM did not return the bid document (it may have been withdrawn)', 502);
     }
     const buffer = Buffer.from(res.data);
@@ -265,7 +369,9 @@ async function fetchGemDocuments(tender) {
         await conn.execute(
             `INSERT INTO tender_documents (id, tender_id, file_name, file_path, file_type, file_size, storage_key, is_primary, ocr_status, extracted_text, created_at)
              VALUES (?, ?, ?, ?, 'pdf', ?, 'source', 1, 'done', ?, NOW())`,
-            [idFor(docUrl), tender.id, bidLabel, docUrl, buffer.length, parsed.text]
+            // (the PDF's full text is not kept: nothing reads it, and with every GeM bid read in the background it
+            // would fill the database — 15 Dec 2026)
+            [idFor(docUrl), tender.id, bidLabel, docUrl, buffer.length, null]
         );
         for (const a of parsed.attachments) {
             await conn.execute(
@@ -274,18 +380,23 @@ async function fetchGemDocuments(tender) {
                 [idFor(a.url), tender.id, a.label.slice(0, 255), a.url, (a.type || 'file').slice(0, 50)]
             );
         }
-        const docDetails = { ...parsed.details, required_documents: parsed.required_documents, attachment_kinds: Object.fromEntries(parsed.attachments.map((a) => [a.url, a.kind])) };
+        const docDetails = { ...parsed.details, reader_version: GEM_READER_VERSION, required_documents: parsed.required_documents, attachment_kinds: Object.fromEntries(parsed.attachments.map((a) => [a.url, a.kind])) };
         // Real values from the bid document replace earlier estimates
         // (and record that they came from GeM's bid document — amounts.service.js)
         const emdDoc = parsed.details.emd_amount ?? null, valueDoc = parsed.details.estimated_value ?? null;
+        const ds = parsed.details.delivery_states || [];
+        const deliveryState = ds.length === 1 ? ds[0] : null;
         await conn.execute(
             `UPDATE tenders SET doc_details = ?, docs_fetched_at = NOW(),
                     emd_amount = COALESCE(?, emd_amount),
                     emd_source = IF(? IS NULL, emd_source, 'gem_bid_document'),
                     estimated_project_cost = COALESCE(?, estimated_project_cost),
-                    estimated_cost_source = IF(? IS NULL, estimated_cost_source, 'gem_bid_document')
+                    estimated_cost_source = IF(? IS NULL, estimated_cost_source, 'gem_bid_document'),
+                    state = COALESCE(state, ?),
+                    location = IF(location IS NULL OR location = '' OR location = 'India', COALESCE(?, location), location)
               WHERE id = ?`,
-            [JSON.stringify(docDetails), emdDoc, emdDoc, valueDoc, valueDoc, tender.id]
+            // Delivery state from the consignee address (one state only — several states are listed on the page)
+            [JSON.stringify(docDetails), emdDoc, emdDoc, valueDoc, valueDoc, deliveryState, deliveryState, tender.id]
         );
         await conn.commit();
     }
@@ -437,4 +548,78 @@ async function documentFile(tenderId, docId) {
     } finally { viewing--; }
 }
 
-module.exports = { getDocumentsBundle, parseGemBidPdf, gemDocumentUrl, fixGemRaLinks, documentFile };
+/* ------------------------------------------------------------------ */
+/*  Reading every open GeM bid's document in the background (15 Dec 2026) */
+/* ------------------------------------------------------------------ */
+// User's request: the bid document's details (EMD, estimated value, ePBG, turnover, experience, validity, delivery
+// place, documents required …) for every GeM bid — not only those whose Documents tab someone opened.
+// One bid at a time, GEM_READ_GAP_MS apart (polite: GeM shows a bot check to readers that ask too fast); a bot
+// check, a refusal or a relay problem stops the run (the next run tries again); a bid that failed is skipped for a
+// day. Bids read before the reader knew the newer fields (no reader_version) are read once more.
+const GEM_READ_GAP_MS = Number(process.env.GEM_READ_GAP_MS) || 6000;
+const failedBids = new Map(); // tender id → when it failed
+let gemReading = false;
+const gemReadStats = { last_run_at: null, read: 0, failed: 0, stopped: null };
+
+async function readGemBidsInBackground({ limit = 90 } = {}) {
+    if (gemReading) return { skipped: 'already running' };
+    // the free server's memory (Render, 512 MB): wait when it is already high
+    const limitMb = Number(process.env.MEMORY_LIMIT_MB) || (process.env.RENDER ? 512 : 0);
+    if (limitMb && process.memoryUsage().rss / 1048576 > limitMb * 0.7) return { skipped: 'memory high' };
+    gemReading = true;
+    const run = { read: 0, failed: 0, stopped: null };
+    try {
+        const [rows] = await pool.query(
+            `SELECT t.id, t.reference_no, t.source_url
+               FROM tenders t JOIN tender_sources s ON s.id = t.source_id
+              WHERE s.adapter_type = 'gem' AND t.submission_end_date > NOW()
+                AND (t.source_url LIKE '%showbidDocument%' OR t.source_url LIKE '%showradocumentPdf%')
+                AND (t.docs_fetched_at IS NULL OR t.doc_details IS NULL
+                     OR COALESCE(JSON_EXTRACT(t.doc_details, '$.reader_version'), 0) < ?)
+              ORDER BY t.is_shortlisted DESC, t.is_priority DESC,
+                       (t.docs_fetched_at IS NULL) DESC, t.submission_end_date ASC
+              LIMIT ?`, [GEM_READER_VERSION, limit * 2]);
+        for (const t of rows) {
+            if (run.read + run.failed >= limit) break;
+            const failedAt = failedBids.get(t.id);
+            if (failedAt && Date.now() - failedAt < 24 * 60 * 60 * 1000) continue;
+            if (inFlight.has(t.id)) continue;
+            const job = fetchGemDocuments(t).finally(() => inFlight.delete(t.id));
+            inFlight.set(t.id, job);
+            try {
+                await job;
+                run.read++;
+                failedBids.delete(t.id);
+            } catch (err) {
+                const why = err.code || (err.response && `HTTP ${err.response.status}`) || err.message;
+                if (err.code === 'GEM_BOT_CHECK' || /\b(403|429)\b/.test(String(why)) || /relay/i.test(String(err.message))) {
+                    run.stopped = `stopped: ${err.code === 'GEM_BOT_CHECK' ? 'GeM bot check shown' : why}`;
+                    console.log(`[GeM reader] ${run.stopped} — tries again at the next run`);
+                    break;
+                }
+                run.failed++;
+                failedBids.set(t.id, Date.now());
+                console.log(`[GeM reader] ${t.reference_no}: ${err.message}`);
+            }
+            await new Promise((r) => setTimeout(r, GEM_READ_GAP_MS));
+        }
+        if (failedBids.size > 5000) failedBids.clear();
+        if (run.read || run.failed || run.stopped) console.log(`[GeM reader] read ${run.read} bid document(s)${run.failed ? `, ${run.failed} could not be read` : ''}${run.stopped ? ` (${run.stopped})` : ''}`);
+        return run;
+    } finally {
+        gemReading = false;
+        Object.assign(gemReadStats, { last_run_at: new Date().toISOString(), ...run });
+    }
+}
+
+/** How far the background reading has got (open GeM bids read with the current reader / all open GeM bids). */
+async function gemReadProgress() {
+    const [[r]] = await pool.query(
+        `SELECT COUNT(*) AS open_bids,
+                SUM(t.docs_fetched_at IS NOT NULL AND COALESCE(JSON_EXTRACT(t.doc_details, '$.reader_version'), 0) >= ?) AS read_bids
+           FROM tenders t JOIN tender_sources s ON s.id = t.source_id
+          WHERE s.adapter_type = 'gem' AND t.submission_end_date > NOW()`, [GEM_READER_VERSION]);
+    return { open_bids: Number(r.open_bids) || 0, read_bids: Number(r.read_bids) || 0, last_run: gemReadStats };
+}
+
+module.exports = { getDocumentsBundle, parseGemBidPdf, gemDocumentUrl, fixGemRaLinks, documentFile, readGemBidsInBackground, gemReadProgress };

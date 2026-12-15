@@ -51,6 +51,15 @@ router.get('/', auth_1.authenticate, async (_req, res) => {
         res.status(500).json({ detail: 'Internal server error' });
     }
 });
+// GET /gem-documents - How far the background reading of GeM bid documents has got (15 Dec 2026)
+router.get('/gem-documents', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (_req, res) => {
+    try {
+        res.json(await require('../services/tenderDocuments.service').gemReadProgress());
+    }
+    catch (err) {
+        res.status(500).json({ detail: 'Internal server error' });
+    }
+});
 // POST / - Create source (admin only)
 router.post('/', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (req, res) => {
     try {

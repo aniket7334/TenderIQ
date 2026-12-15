@@ -292,15 +292,30 @@ export default function DocumentsPanel({ tenderId, bundle, loading, refreshing, 
 
   const terms = [
     ['Estimated bid value', d.estimated_value ? inr(d.estimated_value) : null],
-    ['EMD amount', d.emd_amount ? `${inr(d.emd_amount)}${d.emd_bank ? ` · ${d.emd_bank}` : ''}` : null],
-    ['Performance guarantee (ePBG)', d.epbg_percent ? `${d.epbg_percent}%${d.epbg_months ? ` for ${d.epbg_months} months` : ''}` : null],
+    ['EMD amount', d.emd_amount
+      ? `${inr(d.emd_amount)}${d.emd_bank ? ` · ${d.emd_bank}` : ''}`
+      : Array.isArray(d.emd_schedules) && d.emd_schedules.length
+        ? d.emd_schedules.map((x) => `Schedule ${x.schedule}: ${inr(x.amount)}`).join(' · ')
+        : d.emd_required === 'No' ? 'Not required' : null],
+    ['Performance guarantee (ePBG)', d.epbg_percent ? `${d.epbg_percent}%${d.epbg_months ? ` for ${d.epbg_months} months` : ''}` : d.epbg_required === 'No' ? 'Not required' : null],
     ['Contract period', d.contract_period],
+    ['Delivery', d.delivery_days ? `Within ${d.delivery_days} days` : null],
+    ['Delivery place', Array.isArray(d.consignees) && d.consignees.length
+      ? `${[d.consignees[0].address, d.consignees[0].state, d.consignees[0].pin].filter(Boolean).join(', ')}${d.consignees.length > 1 ? ` (+${d.consignees.length - 1} more)` : ''}`
+      : null],
     ['Type of bid', d.bid_type],
+    ['Evaluation', d.evaluation_method],
+    ['Reverse auction', d.ra_enabled === 'Yes' ? `Yes${d.ra_rule ? ` · ${d.ra_rule}` : ''}` : d.ra_enabled === 'No' ? 'No' : null],
     ['Offer validity', d.offer_validity],
     ['Min. turnover', d.min_turnover],
+    ['OEM turnover', d.oem_turnover],
     ['Past experience', d.experience_years],
+    ['Past performance', d.past_performance],
     ['MSE relaxation', d.mse_relaxation],
     ['Startup relaxation', d.startup_relaxation],
+    ['Purchase preference', d.mse_preference || d.mii_preference ? `MSE: ${d.mse_preference || '-'} · MII: ${d.mii_preference || '-'}` : null],
+    ['Payment', d.payment_terms],
+    ['Quantity', d.total_quantity ? String(d.total_quantity) : null],
   ].filter(([, v]) => v);
 
   return (

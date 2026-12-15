@@ -61,6 +61,10 @@ function serializeTender(tender, tags, source, assignee, comments, documents, no
         currency: tender.estimated_cost_currency || 'INR',
         estimated_cost_currency: tender.estimated_cost_currency,
         emd_amount: tender.emd_amount ? Number(tender.emd_amount) : null,
+        // GeM bid document: "EMD — Required: No" / Yes (15 Dec 2026), so the list can say "No EMD"
+        emd_required: (() => {
+            try { const d = typeof tender.doc_details === 'string' ? JSON.parse(tender.doc_details || '{}') : (tender.doc_details || {}); return d.emd_required || null; } catch { return null; }
+        })(),
         // Where the EMD / estimated cost came from: gem_bid_document | gem | portal | tender_text | team
         emd_source: tender.emd_amount ? (tender.emd_source || null) : null,
         estimated_cost_source: tender.estimated_project_cost ? (tender.estimated_cost_source || null) : null,
@@ -183,8 +187,9 @@ async function listTenders(params) {
     }
 
     if (params.state) {
-        conditions.push('t.state LIKE ?');
-        queryParams.push(`%${params.state}%`);
+        // the Tenders page's "State or city" box: the state, or the place (15 Dec 2026 — the route did not pass it before)
+        conditions.push('(t.state LIKE ? OR t.location LIKE ?)');
+        queryParams.push(`%${params.state}%`, `%${params.state}%`);
     }
 
     if (params.category) {
@@ -208,6 +213,13 @@ async function listTenders(params) {
         }
     }
 
+    // EMD (15 Dec 2026): required — an amount is known or the bid document says Yes; not_required — the bid document says No
+    if (params.emd === 'required') {
+        conditions.push("(t.emd_amount > 0 OR JSON_UNQUOTE(JSON_EXTRACT(t.doc_details, '$.emd_required')) = 'Yes')");
+    }
+    else if (params.emd === 'not_required') {
+        conditions.push("(COALESCE(t.emd_amount, 0) = 0 AND JSON_UNQUOTE(JSON_EXTRACT(t.doc_details, '$.emd_required')) = 'No')");
+    }
     if (params.minValue !== undefined) {
         conditions.push('t.estimated_project_cost >= ?');
         queryParams.push(params.minValue);

@@ -40,6 +40,7 @@ function explain(error) {
     // the portal's own notices: nothing to fix on our side, it comes back by itself
     if (/^MAINTENANCE:/.test(e)) return 'is under maintenance (the portal shows its own "Portal under maintenance" notice) — it will work again when the maintenance ends';
     if (/PORTAL DOWN/.test(e)) return 'is down on its side (it answers every page, even its home page, with "Problem in accessing the portal") — it will work again when the portal is back';
+    if (/^STALE:/.test(e)) return `is read correctly, but the portal has stopped adding new tenders to it (${e.replace(/^STALE:\s*/, '').split(' — ')[0]}) — TenderIQ keeps reading it every run and adds new tenders as soon as they appear`;
     if (/^PORTAL_CHANGED:/.test(e)) return 'moved to a new website: its tender list now needs a CAPTCHA, which TenderIQ does not bypass — it cannot be read automatically until the portal offers a public list again';
     if (/Cloudflare/i.test(e)) return 'refuses automated readers (Cloudflare bot check)';
     if (/GeM relay unreachable/i.test(e)) return 'cannot be reached: the GeM relay (Vercel, Mumbai) does not answer — check that the Vercel site is up and GEM_PROXY_URL / GEM_PROXY_KEY match on Render and Vercel';
@@ -64,6 +65,7 @@ function shortLabel(error) {
     const e = String(error || '');
     if (/^MAINTENANCE:/.test(e)) return 'Portal under maintenance';
     if (/PORTAL DOWN/.test(e)) return 'Portal down on its side';
+    if (/^STALE:/.test(e)) return 'List not updated by portal';
     if (/^PORTAL_CHANGED:/.test(e)) return 'New website (CAPTCHA)';
     if (/Cloudflare/i.test(e)) return 'Blocked by bot check';
     if (/GeM relay/i.test(e)) return 'GeM relay problem';
@@ -132,7 +134,9 @@ async function recordRun(source, { found = 0, error = null } = {}) {
             [source.id, err]);
         if (failures >= FAIL_THRESHOLD && !(h && h.notified_at)) {
             const plain = explain(err);
-            const msg = `Source not working: ${source.name} ${plain}. ${failures} runs in a row failed — no new tenders from it until this is fixed. `
+            const msg = /^STALE:/.test(err)
+                ? `Source not updated: ${source.name} ${plain}. Tenders already listed are still kept up to date; you will be told when new ones appear again.`
+                : `Source not working: ${source.name} ${plain}. ${failures} runs in a row failed — no new tenders from it until this is fixed. `
                 + `Technical detail: ${err.replace(/^EMPTY:\s*/, '')}. TenderIQ keeps trying every hour and will tell you when it works again.`;
             const n = await alertAdmins('source_failed', msg, SOURCE_ALERT_ROLES);
             await pool.query('UPDATE source_health SET notified_at = NOW() WHERE source_id = ?', [source.id]);
@@ -151,7 +155,9 @@ async function healthBySource() {
     const out = {};
     for (const r of rows) {
         out[r.source_id] = {
-            failing: Number(r.consecutive_failures) >= FAIL_THRESHOLD,
+            // a list the portal stopped updating: shown at once, as "Not updated", not "Not working"
+            stale: /^STALE:/.test(r.last_error || ''),
+            failing: Number(r.consecutive_failures) >= FAIL_THRESHOLD && !/^STALE:/.test(r.last_error || ''),
             failures: Number(r.consecutive_failures),
             since: r.failing_since, error: r.last_error, reason: r.last_error ? explain(r.last_error) : null,
             label: r.last_error ? shortLabel(r.last_error) : null,

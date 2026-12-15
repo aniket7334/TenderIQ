@@ -33,7 +33,15 @@ function serializeSource(row) {
 
 async function listSources() {
   const [rows] = await pool.query(
-    'SELECT * FROM tender_sources ORDER BY priority DESC'
+    // GeM first, then CPPP via GeM, then the CPPP / eProcure (eprocure.gov.in) and eTenders sources, then the rest
+    // by priority (user's request, 15 Dec 2026)
+    `SELECT * FROM tender_sources
+      ORDER BY CASE WHEN adapter_type = 'gem' THEN 0
+                    WHEN adapter_type = 'gem_cppp' THEN 1
+                    WHEN adapter_type IN ('cppp', 'cppp_org') OR base_url LIKE '%eprocure.gov.in%' THEN 2
+                    WHEN adapter_type = 'etenders' OR base_url LIKE '%etenders.gov.in%' THEN 3
+                    ELSE 9 END,
+               priority DESC, name`
   );
 
   // Whether each source is working (failing sources also alert the admins)

@@ -105,10 +105,20 @@ function startScheduler() {
     // Read open tenders' documents before anyone opens their Assessment (8 Dec 2026): 5 tenders every
     // 10 minutes, one at a time — starred, assessed and priority tenders first (tenderReader.service.js)
     const reader = require('../services/tenderReader.service');
-    cron.schedule('*/10 * * * *', () => {
+    // (15 Dec 2026: every 5 minutes, was 10 — every portal's tenders, those with no other details first)
+    cron.schedule('*/5 * * * *', () => {
         reader.warmUp({ limit: 5 }).catch((err) => console.error('[Reader] warm-up failed:', err.message));
     });
     setTimeout(() => reader.warmUp({ limit: 5 }).catch(() => {}), 90 * 1000);
+
+    // Every open GeM bid's own document, read in the background (15 Dec 2026, user's request): EMD, estimated value,
+    // ePBG, turnover, experience, validity, delivery place, documents required … — one bid every 6 s, up to 70 a run,
+    // every 10 minutes (about 10,000 a day; GeM adds about 1,900 a day). Stops at GeM's bot check, never answers it.
+    const gemDocs = require('../services/tenderDocuments.service');
+    cron.schedule('3-59/10 * * * *', () => {
+        gemDocs.readGemBidsInBackground({ limit: 70 }).catch((err) => console.error('[GeM reader] failed:', err.message));
+    });
+    setTimeout(() => gemDocs.readGemBidsInBackground({ limit: 70 }).catch(() => {}), 2 * 60 * 1000);
 
     // Personal deadline alerts: Alerts-page entry when a tender enters its window and on its last day
     const reminders = require('../services/reminder.service');

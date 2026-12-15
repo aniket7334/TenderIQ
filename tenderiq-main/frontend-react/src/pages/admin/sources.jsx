@@ -323,6 +323,15 @@ export default function SourcesPage() {
       return <Badge variant="default">{source.status === 'busy' ? 'Busy' : source.status === 'loading' ? 'Loading' : 'Unreachable'}</Badge>;
     }
     if (!source.is_active) return <Badge variant="default">Inactive</Badge>;
+    // Read fine, but the portal has stopped adding tenders to its list (CPPP via GeM): not "Not working"
+    if (source.health?.stale) {
+      return (
+        <span title={`This source ${source.health.reason}. Detail: ${source.health.error || '-'}`} className="inline-flex flex-col items-start gap-0.5">
+          <Badge variant="warning">Not updated</Badge>
+          {source.health.label && <span className="text-[11px] leading-tight text-yellow-800">{source.health.label}</span>}
+        </span>
+      );
+    }
     // Failed several runs in a row (admins got an alert): say what's wrong on hover
     if (source.health?.failing) {
       return (

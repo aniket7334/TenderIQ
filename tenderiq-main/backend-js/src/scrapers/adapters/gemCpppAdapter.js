@@ -85,12 +85,30 @@ function parseRow(tr, pageUrl) {
     };
 }
 
+// GeM's copy of the CPPP list is not always kept up to date (15 Dec 2026: 171 of its 261 tenders were
+// published in October, the newest on 1 Dec). When nothing on it is newer than this, the run says so.
+const STALE_AFTER_DAYS = 7;
+
 class GemCpppAdapter extends BaseAdapter {
     maxPages = 35;          // about 29 pages today; stops at the first empty page
     pageDelayMs = 1500;     // polite: one page every 1.5 s
     skipDetail = true;      // everything is on the list; the tender's page is on eprocure.gov.in (CAPTCHA)
+    newestPublished = null; // the newest "e-published" date seen in this run
+
+    /**
+     * Read by the scrape task after the run: a note when GeM has stopped adding tenders to its CPPP list,
+     * so the run does not look like a healthy "completed, 0 new". Null when the list is current.
+     */
+    runNotice() {
+        if (!this.newestPublished) return null;
+        const days = Math.floor((Date.now() - this.newestPublished.getTime()) / 86400000);
+        if (days < STALE_AFTER_DAYS) return null;
+        const day = this.newestPublished.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
+        return `STALE: GeM has not added a tender to its CPPP list since ${day} (${days} days) — the list is read correctly, but GeM is not updating it`;
+    }
 
     async fetchListings(page = 1) {
+        if (page === 1) this.newestPublished = null;
         const url = `${SITE}/cppp/${page}`;
         try {
             if (page === 1) console.log('[GeM CPPP] Reading gem.gov.in/cppp ...');
@@ -102,6 +120,9 @@ class GemCpppAdapter extends BaseAdapter {
                 throw new Error('PORTAL_CHANGED: gem.gov.in/cppp no longer shows the CPPP tender list');
             }
             const tenders = (html.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) || []).map((tr) => parseRow(tr, url)).filter(Boolean);
+            for (const t of tenders) {
+                if (t.issueDate && t.issueDate <= new Date() && (!this.newestPublished || t.issueDate > this.newestPublished)) this.newestPublished = t.issueDate;
+            }
             if (tenders.length) console.log(`[GeM CPPP] page ${page}: ${tenders.length} tenders`);
             return tenders;
         }

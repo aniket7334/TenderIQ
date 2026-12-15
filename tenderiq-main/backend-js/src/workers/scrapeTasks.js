@@ -265,9 +265,13 @@ async function scrapeSource(sourceId, opts = {}) {
 
         // A run that read nothing at all didn't really work — record why
         const emptyRun = tendersFound === 0 && adapter.lastError;
+        // A run that read its list but the portal has stopped updating that list (gem_cppp): "completed",
+        // with the reason noted, and counted as a source problem so the Sources page and alerts show it
+        const notice = !emptyRun && tendersFound > 0 && typeof adapter.runNotice === 'function' ? adapter.runNotice() : null;
+        if (notice) console.warn(`[Scrape] ${source.name}: ${notice}`);
         await pool.execute(
             'UPDATE scrape_runs SET status = ?, tenders_found = ?, tenders_new = ?, error_log = ?, completed_at = NOW() WHERE id = ?',
-            [emptyRun ? 'failed' : 'completed', tendersFound, tendersNew, emptyRun ? adapter.lastError : null, runId]
+            [emptyRun ? 'failed' : 'completed', tendersFound, tendersNew, emptyRun ? adapter.lastError : notice, runId]
         );
         // Flag new tenders in priority categories so they're listed first
         await require('../services/priority.service').refreshPriority({ since: runStartedAt })
@@ -278,7 +282,7 @@ async function scrapeSource(sourceId, opts = {}) {
         // sync often has nothing new, so "read nothing" alone only counts for the other sources.
         await require('../services/sourceHealth.service').recordRun(source, {
             found: source.adapter_type === 'gem' && !emptyRun ? Math.max(tendersFound, 1) : tendersFound,
-            error: emptyRun ? adapter.lastError : null,
+            error: emptyRun ? adapter.lastError : notice,
         });
         // A run cut short didn't reach the previous run's bids, so don't move
         // the "caught up to" mark (the next run re-reads from the same point)
@@ -516,7 +520,8 @@ const BUILT_IN_SOURCES = [
         adapter_type: 'gem_cppp',
         scrape_interval_minutes: 360,
         priority: 6,
-        config: { keywordsOnly: true, website: 'https://gem.gov.in/cppp', tenders_page: 'https://gem.gov.in/cppp' },
+        // all its tenders, not only keyword matches (user's request, 15 Dec 2026: about 260 in all)
+        config: { website: 'https://gem.gov.in/cppp', tenders_page: 'https://gem.gov.in/cppp' },
     },
     {
         migration: 'source_mumbai_port_2026_11',
@@ -706,6 +711,18 @@ async function ensureBuiltInSources() {
     if (!mahaOff) {
         const [r] = await pool.query("UPDATE tender_sources SET is_active = 0, updated_at = NOW() WHERE base_url LIKE '%mahatenders.gov.in%' OR config LIKE '%mahatenders.gov.in%'");
         await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', ['mahatenders_off_robots_2026_12', `Mahatenders switched off (robots.txt): ${r.affectedRows} source(s)`]);
+    }
+    // One time (user's request, 15 Dec 2026): CPPP via GeM keeps every tender on GeM's CPPP list, not only those
+    // matching the company keywords — the list is small (about 260) and is the only public CPPP list
+    const [[cpppAll]] = await pool.query('SELECT id FROM app_migrations WHERE id = ?', ['gem_cppp_all_tenders_2026_12']);
+    if (!cpppAll) {
+        const [srcs] = await pool.query("SELECT id, config FROM tender_sources WHERE adapter_type = 'gem_cppp'");
+        for (const r of srcs) {
+            const cfg = typeof r.config === 'string' ? JSON.parse(r.config || '{}') : (r.config || {});
+            delete cfg.keywordsOnly;
+            await pool.query('UPDATE tender_sources SET config = ?, updated_at = NOW() WHERE id = ?', [JSON.stringify(cfg), r.id]);
+        }
+        await pool.query('INSERT INTO app_migrations (id, applied_at, note) VALUES (?, NOW(), ?)', ['gem_cppp_all_tenders_2026_12', `CPPP via GeM keeps all tenders: ${srcs.length} source(s)`]);
     }
     await tidyPortalTenders();
     return added;

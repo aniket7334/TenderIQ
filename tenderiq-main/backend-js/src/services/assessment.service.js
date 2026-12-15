@@ -154,11 +154,15 @@ function autoValues({ t, d, docs }) {
     // Until the tender's PDF has been read (scopeExtract.service.js): its short description
     const scopeLines = [t.scope_of_work || t.name_of_work || t.title];
     if (t.deliverables) scopeLines.push(t.deliverables);
+    if (d.item_category && !String(scopeLines[0] || '').includes(d.item_category.slice(0, 40))) scopeLines.push(`Items: ${d.item_category}`);
+    if (d.total_quantity) scopeLines.push(`Total quantity: ${d.total_quantity}`);
     if (t.technical_requirements) scopeLines.push(`Technical requirements: ${t.technical_requirements}`);
 
     const qual = [];
     if (d.min_turnover) qual.push(`Minimum average annual turnover: ${d.min_turnover}`);
+    if (d.oem_turnover) qual.push(`OEM average turnover: ${d.oem_turnover}`);
     if (d.experience_years) qual.push(`Experience: ${d.experience_years}`);
+    if (d.past_performance) qual.push(`Past performance: ${d.past_performance} of the bid quantity`);
     if (t.financial_criteria) qual.push(`Financial: ${t.financial_criteria}`);
     if (t.experience_criteria) qual.push(`Experience: ${t.experience_criteria}`);
     if (Array.isArray(d.required_documents) && d.required_documents.length) {
@@ -169,17 +173,29 @@ function autoValues({ t, d, docs }) {
         ref_no: t.reference_no || null,
         name_of_work: t.name_of_work || t.title || null,
         authority,
-        contacts: null,
-        location: [t.location, t.state].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ') || null,
+        // GeM's bid document: the buyer's and the grievance officer's official e-mail addresses (15 Dec 2026)
+        contacts: d.contacts || null,
+        // GeM: the delivery address(es) from the bid document's consignee table, with the state
+        location: Array.isArray(d.consignees) && d.consignees.length
+            ? d.consignees.slice(0, 4).map((c) => [c.address, c.state, c.pin].filter(Boolean).join(', ')).join('\n') + (d.consignees.length > 4 ? `\n… and ${d.consignees.length - 4} more delivery addresses` : '')
+            : ([t.location, t.state].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i && v !== 'India').join(', ') || null),
         portal: [t.source_name, host].filter(Boolean).join(' — ') || null,
-        bid_type: isRA ? 'Reverse auction (qualified sellers only)' : (d.bid_type || null),
+        bid_type: isRA ? 'Reverse auction (qualified sellers only)'
+            : ([d.bid_type, d.evaluation_method,
+                d.ra_enabled === 'Yes' ? `Reverse auction after the bid${d.ra_rule ? ` (${d.ra_rule})` : ''}` : d.ra_enabled === 'No' ? 'No reverse auction' : null,
+            ].filter(Boolean).join(' · ') || null),
         estimated_value: money(estimated, t.estimated_cost_currency),
-        contract_period: d.contract_period ? d.contract_period.replace(/\(s\)/g, 's') : null,
+        contract_period: d.contract_period ? d.contract_period.replace(/\(s\)/g, 's')
+            : (d.delivery_days ? `Delivery within ${d.delivery_days} days (bid document's consignee table)` : null),
         annual_value: annual ? `${inr(annual)} per year (worked out from the estimated value and contract period)` : null,
         volume_norms: null,
-        emd: emd ? [money(emd, t.emd_currency), d.emd_bank ? titleCase0(d.emd_bank) : null].filter(Boolean).join(' — ') : null,
+        emd: emd ? [money(emd, t.emd_currency), d.emd_bank ? titleCase0(d.emd_bank) : null].filter(Boolean).join(' — ')
+            : Array.isArray(d.emd_schedules) && d.emd_schedules.length
+                ? `${d.emd_schedules.map((x) => `Schedule ${x.schedule}: ${inr(x.amount)}`).join('; ')}${d.emd_bank ? ` — ${titleCase0(d.emd_bank)}` : ''}`
+                : (d.emd_required === 'No' ? 'Not required (GeM bid document: EMD — Required: No)' : null),
         tender_fee: t.tender_fee ? money(t.tender_fee, t.tender_fee_currency) : (isGem ? 'Not applicable on GeM' : null),
-        performance_guarantee: d.epbg_percent ? `${d.epbg_percent}%${d.epbg_months ? ` for ${d.epbg_months} months` : ''}` : null,
+        performance_guarantee: d.epbg_percent ? `${d.epbg_percent}%${d.epbg_months ? ` for ${d.epbg_months} months` : ''}`
+            : (d.epbg_required === 'No' ? 'Not required (GeM bid document: ePBG — Required: No)' : null),
         offer_validity: d.offer_validity ? String(d.offer_validity).replace(/\((Days?)\)/i, 'days').trim() : null,
         relaxations: d.mse_relaxation || d.startup_relaxation ? `MSE: ${d.mse_relaxation || '-'} / Startup: ${d.startup_relaxation || '-'}` : null,
         // GeM's bid document states the times itself (Indian time); prefer those
@@ -210,12 +226,19 @@ function autoValues({ t, d, docs }) {
         scope: scopeLines.filter(Boolean).join('\n'),
         qualification: qual.length ? qual.join('\n') : null,
         // Part B sorted (8 Dec 2026): GeM's bid document states turnover, years of experience and documents
-        qual_turnover: d.min_turnover ? `Minimum average annual turnover: ${d.min_turnover}` : (t.financial_criteria || null),
-        qual_experience: d.experience_years ? `Years of past experience required: ${d.experience_years}` : (t.experience_criteria || null),
-        qual_other: Array.isArray(d.required_documents) && d.required_documents.length
-            ? ['Documents the bidder must submit:', ...d.required_documents.map((x) => `• ${x}`)].join('\n') : null,
+        qual_turnover: d.min_turnover || d.oem_turnover
+            ? [d.min_turnover ? `Minimum average annual turnover: ${d.min_turnover}` : null, d.oem_turnover ? `OEM average annual turnover: ${d.oem_turnover}` : null].filter(Boolean).join('\n')
+            : (t.financial_criteria || null),
+        qual_experience: d.experience_years || d.past_performance
+            ? [d.experience_years ? `Years of past experience required: ${d.experience_years}` : null,
+                d.past_performance ? `Past performance: ${d.past_performance} of the bid quantity supplied before (GeM's past performance clause)` : null].filter(Boolean).join('\n')
+            : (t.experience_criteria || null),
+        qual_other: [
+            Array.isArray(d.required_documents) && d.required_documents.length ? ['Documents the bidder must submit:', ...d.required_documents.map((x) => `• ${x}`)].join('\n') : null,
+            d.mse_preference || d.mii_preference ? `Purchase preference — MSE: ${d.mse_preference || '-'} / Make in India (MII): ${d.mii_preference || '-'}` : null,
+        ].filter(Boolean).join('\n') || null,
         qual_consortium: null, qual_equipment: null, qual_evaluation: null, qual_basis: null, qual_availability: null,
-        comm_penalty: null, comm_compensation: null, comm_payment: null, comm_price: null, comm_security: null, comm_value_check: null,
+        comm_penalty: null, comm_compensation: null, comm_payment: d.payment_terms || null, comm_price: null, comm_security: null, comm_value_check: null,
         site_conditions: null,
         eligible: null, risks: null, recommendation: null, prepared_by: null, reviewed_by: null,
     };
@@ -795,7 +818,7 @@ function applyReading(auto, reading, src) {
     const ck = p.commercial_by_kind || {};
     auto.comm_penalty = ck.penalty || null;
     auto.comm_compensation = ck.compensation || null;
-    auto.comm_payment = ck.payment || null;
+    auto.comm_payment = ck.payment || auto.comm_payment || null;
     auto.comm_price = ck.price || null;
     auto.comm_security = ck.security || null;
     if (!Object.keys(ck).length && p.commercial && p.commercial.text) auto.commercial = p.commercial.text;

@@ -129,6 +129,8 @@ router.get('/', auth_1.authenticate, async (req, res) => {
             sourceId: source_id,
             sourceIds: source_ids,
             location: location,
+            state: req.query.state || undefined,
+            emd: ['required', 'not_required'].includes(req.query.emd) ? req.query.emd : undefined,
             country: country,
             category: category,
             minValue: min_value ? Number(min_value) : undefined,
@@ -153,7 +155,7 @@ router.get('/', auth_1.authenticate, async (req, res) => {
         let result;
         // India: + the World Bank's open notices for India (listed first), so India is one entry in
         // the Region dropdown with all its tenders. Not with filters only stored tenders have.
-        const wb = country === 'India' && !status && !internal_status && !source_id && !source_ids && !intent.status && !min_value && !max_value && !date_from && !date_to && !is_shortlisted
+        const wb = country === 'India' && !status && !internal_status && !source_id && !source_ids && !intent.status && !min_value && !max_value && !date_from && !date_to && !is_shortlisted && !req.query.state && !req.query.emd
             ? live.worldbank.tendersFor(['India'], { category, search }) : [];
         if (!wb.length) result = await dbList(pageNo, size);
         else {
