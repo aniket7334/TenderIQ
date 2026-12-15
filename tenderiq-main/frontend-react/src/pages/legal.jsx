@@ -15,7 +15,7 @@ import { ArrowLeft } from 'lucide-react';
 const COMPANY = import.meta.env.VITE_LEGAL_COMPANY || 'TenderIQ';
 const EMAIL = import.meta.env.VITE_PRIVACY_EMAIL || '';
 const CITY = import.meta.env.VITE_LEGAL_CITY || '';
-const UPDATED = '15 December 2026';
+const UPDATED = '15 December 2026'; // section 6 time limits = backend-js/src/services/dataRetention.service.js
 
 function Contact() {
   return EMAIL
@@ -103,10 +103,15 @@ export function PrivacyPage() {
       </p>
 
       <h2>6. How long we keep it</h2>
+      <p>Old data is removed automatically every night:</p>
       <ul>
         <li>Your account and settings: while your account is open.</li>
-        <li>Sign-in records and the activity log: while your account is open, for security. When you delete your account, your sign-ins are removed and the IP addresses in the activity log are cleared.</li>
-        <li>Password-reset codes: they stop working after 10 minutes.</li>
+        <li>Sign-in records: removed 30 days after the sign-in ends (you sign out, it expires, or it is ended by a password change).</li>
+        <li>Password-reset codes: they stop working after 10 minutes and are removed after 1 day.</li>
+        <li>Records of wrong passwords: removed after 1 day (an account lock lasts 15 minutes).</li>
+        <li>Activity log: network (IP) addresses are cleared after 90 days; failed sign-in entries, which can contain an email address someone typed, are removed after 90 days. The rest of the activity history is kept while your company uses TenderIQ.</li>
+        <li>Alerts: alerts you have read are removed after 180 days.</li>
+        <li>When you delete your account, your sign-ins, alerts, settings and reminders are removed at once and the IP addresses in your activity log are cleared.</li>
         <li>Work you added for your company (comments, assessment sheets): kept for the company after your account is deleted, shown as “Deleted user”.</li>
       </ul>
 

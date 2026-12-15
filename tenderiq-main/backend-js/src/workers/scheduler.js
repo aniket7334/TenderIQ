@@ -119,6 +119,14 @@ function startScheduler() {
             .catch((err) => console.error('[Scheduler] Deadline alerts failed:', err.message));
     });
 
+    // Nightly data clean-up at 3:10 India time (dataRetention.service.js): old sign-ins, reset codes, wrong-password
+    // records, old IP addresses in the activity log, old read alerts. Also 5 minutes after start — the free server
+    // sleeps when idle and may miss the night run. (Security review, 15 Dec 2026)
+    const retention = () => require('../services/dataRetention.service').run()
+        .catch((err) => console.error('[Retention] clean-up failed:', err.message));
+    cron.schedule('10 3 * * *', retention, { timezone: 'Asia/Kolkata' });
+    setTimeout(retention, 5 * 60 * 1000).unref?.();
+
     // Daily email summary at 8:30 India time, for users who switched it on (dailyDigest.service.js)
     cron.schedule('30 8 * * *', () => {
         require('../services/dailyDigest.service').sendAll()
