@@ -60,6 +60,32 @@ router.get('/gem-documents', auth_1.authenticate, (0, auth_1.requireRole)('analy
         res.status(500).json({ detail: 'Internal server error' });
     }
 });
+// GET /ocr - OCR for scanned PDFs: on or off, and the server's memory now (17 Dec 2026)
+const ocrState = async () => {
+    const s = await require('../services/appSettings.service').getSwitch('ocr_enabled');
+    const limitMb = Number(process.env.MEMORY_LIMIT_MB) || (process.env.RENDER ? 512 : 0);
+    return {
+        enabled: s.value, is_default: s.is_default, updated_at: s.updated_at, updated_by_name: s.updated_by_name,
+        default_on_this_server: require('../services/appSettings.service').DEFAULTS.ocr_enabled,
+        memory_mb: Math.round(process.memoryUsage().rss / 1048576), memory_limit_mb: limitMb || null,
+        // OCR does not start above this (pdfOcr.service.js)
+        ocr_pauses_above_mb: limitMb ? Math.round(limitMb * 0.6) : null,
+    };
+};
+router.get('/ocr', auth_1.authenticate, (0, auth_1.requireRole)('analyst', 'manager', 'admin'), async (_req, res) => {
+    try { res.json(await ocrState()); }
+    catch { res.status(500).json({ detail: 'Internal server error' }); }
+});
+// PUT /ocr - switch OCR on or off (admin only): { enabled: true | false }
+router.put('/ocr', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (req, res) => {
+    try {
+        if (typeof req.body?.enabled !== 'boolean') return res.status(422).json({ detail: 'enabled must be true or false' });
+        await require('../services/appSettings.service').setSwitch('ocr_enabled', req.body.enabled, req.user);
+        console.log(`[OCR] switched ${req.body.enabled ? 'on' : 'off'} by ${req.user.email}`);
+        res.json(await ocrState());
+    }
+    catch { res.status(500).json({ detail: 'Internal server error' }); }
+});
 // POST / - Create source (admin only)
 router.post('/', auth_1.authenticate, (0, auth_1.requireRole)('admin'), async (req, res) => {
     try {

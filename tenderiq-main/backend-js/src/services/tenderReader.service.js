@@ -110,6 +110,7 @@ async function readAhead(tenderId, { first = false } = {}) {
 async function warmUp({ limit = 3 } = {}) {
     if (queueBusy || queue.length) return 0;
     await ensureColumn();
+    const ocrOn = await require('./appSettings.service').isOn('ocr_enabled'); // (also fills the switch's cache)
     // Every portal (15 Dec 2026): after starred, assessed and priority tenders, those not from GeM come first — GeM
     // bids already get their key facts from the bid document read in the background (tenderDocuments.service.js);
     // other portals' tenders have only what this reader finds in their files
@@ -118,12 +119,13 @@ async function warmUp({ limit = 3 } = {}) {
           WHERE t.submission_end_date > NOW()
             AND (t.tender_reading IS NULL OR JSON_EXTRACT(t.tender_reading, '$.partial') IS NOT NULL
                  OR COALESCE(JSON_EXTRACT(t.tender_reading, '$.version'), 1) < ?
-                 OR (JSON_EXTRACT(t.tender_reading, '$.incomplete') IS NOT NULL AND COALESCE(JSON_EXTRACT(t.tender_reading, '$.attempts'), 1) < 3))
+                 OR (JSON_EXTRACT(t.tender_reading, '$.incomplete') IS NOT NULL AND COALESCE(JSON_EXTRACT(t.tender_reading, '$.attempts'), 1) < 3)
+                 OR (? AND JSON_EXTRACT(t.tender_reading, '$.ocr_off') = true))
             AND EXISTS (SELECT 1 FROM tender_documents d WHERE d.tender_id = t.id AND (d.file_path LIKE '%.pdf%' OR d.file_type LIKE '%pdf%' OR d.file_path LIKE '%upload_nas%' OR d.file_path LIKE '%showbidDocument%'))
           ORDER BY t.is_shortlisted DESC,
                    EXISTS (SELECT 1 FROM tender_assessments a WHERE a.tender_id = t.id) DESC,
                    t.is_priority DESC, (COALESCE(s.adapter_type, '') <> 'gem') DESC, t.submission_end_date ASC
-          LIMIT ?`, [READER_VERSION, limit]);
+          LIMIT ?`, [READER_VERSION, ocrOn ? 1 : 0, limit]);
     for (const r of rows) readAhead(r.id).catch(() => {});
     return rows.length;
 }
@@ -912,6 +914,8 @@ function isCurrent(reading) {
     if (!r || r.partial) return false;
     if ((r.version || 1) < READER_VERSION) return false;
     if (r.incomplete && (r.attempts || 1) < 3) return false;
+    // scanned files left unread while OCR was switched off: read again once it is on (17 Dec 2026)
+    if (r.ocr_off && require('./appSettings.service').isOnCached('ocr_enabled')) return false;
     return true;
 }
 
@@ -1034,6 +1038,7 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
             .sort((a, b) => readingRank(b) - readingRank(a)).slice(0, quick ? 3 : MAX_FILES);
         const files = [];
         const scanned = [];
+        let ocrOff = false, ocrWasOff = false; // OCR switched off by the admin: scanned files read later
         const zips = []; // ZIP files and what was in them (for the page's note)
         const damaged = []; // PDFs that were downloaded but would not open
         let unreachable = 0;
@@ -1080,12 +1085,14 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
                     if (!quick) {
                         setProgress(tenderId, { step: `Reading the scanned “${it.name.slice(0, 50)}” (OCR)`, done: k, total: Math.min(items.length, limit) });
                         const ocr = await require('./pdfOcr.service').ocrPdf(fileBuf, { label: `${t.reference_no}: ${it.name}` }).catch((e) => { console.log(`[OCR] ${t.reference_no}: ${it.name}: ${e.message}`); return null; });
-                        if (ocr && ocr.text.replace(/\s/g, '').length >= 100) {
+                        if (ocr && ocr.off) ocrOff = true;
+                        if (ocr && ocr.text && ocr.text.replace(/\s/g, '').length >= 100) {
                             files.push({ name: it.name, url: it.url, pages: pdf.numpages, text: ocr.text, ocr: true, ...(ocr.truncated ? { ocr_pages: ocr.read } : {}), ...(it.inZip ? { in_zip: true } : {}) });
                             continue;
                         }
                     }
                     scanned.push({ name: it.name, url: it.url, pages: pdf.numpages });
+                    if (ocrOff) ocrWasOff = true;
                     continue;
                 }
                 files.push({ name: it.name, url: it.url, pages: pdf.numpages, text, ...(it.inZip ? { in_zip: true } : {}) });
@@ -1218,6 +1225,7 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
         const reading = {
             read_at: new Date().toISOString(),
             version: READER_VERSION,
+            ...(ocrWasOff ? { ocr_off: true } : {}),
             // files that could not be downloaded (GeM's bot check, a slow portal): read again later, up to 3 times
             ...(unreachable ? { incomplete: unreachable, attempts: ((() => { try { return JSON.parse(t.tender_reading || '{}').attempts || 0; } catch { return 0; } })()) + 1 } : {}),
             ...(quick ? { partial: true } : {}),

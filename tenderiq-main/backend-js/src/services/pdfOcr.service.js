@@ -118,6 +118,8 @@ function memoryHigh() {
  */
 async function ocrPdf(buf, { maxPages = MAX_PAGES, label = 'PDF' } = {}) {
     const run = busy.then(async () => {
+        // the admin's on/off switch (Admin → Sources; off by default on Render's free server — 17 Dec 2026)
+        if (!(await require('./appSettings.service').isOn('ocr_enabled'))) { console.log(`[OCR] ${label}: skipped — OCR is switched off`); return { off: true }; }
         if (memoryHigh()) { console.log(`[OCR] ${label}: skipped — server memory is high`); return null; }
         const { images, skipped } = pageImages(buf);
         if (!images.length) return null;

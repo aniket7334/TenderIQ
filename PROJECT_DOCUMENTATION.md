@@ -1621,3 +1621,17 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
       - `render.yaml`: `DB_CONNECTION_LIMIT` 10 (was 5).
     - **On Render, the dashboard's own settings count** (`render.yaml` is used only when the service is managed as a Blueprint). Settings → Health Check Path `/healthz` after deploying, and Environment → `DB_CONNECTION_LIMIT` = 10.
     - **Until it is deployed:** clear the Health Check Path in the dashboard. Render then only checks that the port is open, which does not wait for the database.
+207. **OCR on/off switch (user's request, 17 Dec 2026):** to try OCR on Render and turn it off again without a deploy.
+    - **Switch** (`appSettings.service.js`, key `ocr_enabled` in `app_settings`): survives restarts.
+      - Default: on, except on Render (`RENDER` set), where it is off until an admin turns it on.
+      - The value is read from the database at most every 30 s.
+    - **API:**
+      - `GET /api/v1/sources/ocr` (analyst and above): on/off, who changed it and when, the server's memory now, and the level above which OCR pauses by itself.
+      - `PUT /api/v1/sources/ocr` `{ enabled }`: admin only (an analyst gets 403). Recorded in the activity log.
+    - **Admin → Sources:** an "OCR for scanned PDFs" box with an On/Off switch and the server's memory now (refreshed every 30 s).
+    - **When off:** scanned files are left as "scanned", and their readings are marked `ocr_off`. Once OCR is switched on, the background reader picks those tenders up again and reads their scans.
+    - **Checked locally:**
+      - Admin off → OCR skipped ("OCR is switched off").
+      - Admin on → a scanned page read (836 characters).
+      - Analyst → 403.
+      - The switch on the Sources page turns off and on again, with no page errors.

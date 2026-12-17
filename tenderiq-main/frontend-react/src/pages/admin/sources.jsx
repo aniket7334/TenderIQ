@@ -79,6 +79,70 @@ function SourceLinks({ source }) {
   );
 }
 
+/**
+ * OCR for scanned tender PDFs: an admin turns it on or off here (no deploy needed). Off by default on Render's free
+ * server, where it is slow and heavy for 512 MB; shows the server's memory now so the test can be watched.
+ */
+function OcrSwitch({ onToast }) {
+  const [state, setState] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState('');
+  const load = useCallback(() => {
+    api.get('/sources/ocr').then(({ data }) => { setState(data); setFailed(''); }).catch(() => setFailed('Could not read the OCR setting.'));
+  }, []);
+  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
+  const toggle = async () => {
+    if (!state) return;
+    setSaving(true);
+    try {
+      const { data } = await api.put('/sources/ocr', { enabled: !state.enabled });
+      setState(data);
+      onToast?.(`OCR for scanned PDFs switched ${data.enabled ? 'on' : 'off'}`);
+    } catch (e) {
+      setFailed(e?.response?.data?.detail || 'Could not change the OCR setting.');
+    } finally { setSaving(false); }
+  };
+  if (!state && !failed) return null;
+  const on = !!state?.enabled;
+  const mem = state?.memory_mb;
+  const limit = state?.memory_limit_mb;
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-gray-900">
+          OCR for scanned PDFs{' '}
+          <span className={`ml-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${on ? 'bg-green-50 text-green-700 ring-green-200' : 'bg-gray-50 text-gray-600 ring-gray-200'}`}>{on ? 'On' : 'Off'}</span>
+        </p>
+        <p className="mt-1 text-xs text-gray-500">
+          Reads tender PDFs that are scans (pictures of pages) so their scope and details appear in the Assessment. Slow and
+          memory-heavy on a small server{state && !state.default_on_this_server ? ' — off by default here' : ''}.
+          {state?.ocr_pauses_above_mb ? ` It pauses by itself while the server uses more than ${state.ocr_pauses_above_mb} MB.` : ''}
+        </p>
+        {state && (
+          <p className="mt-1 text-xs text-gray-400">
+            Server memory now: {mem} MB{limit ? ` of ${limit} MB` : ''}
+            {state.updated_at ? ` · last changed ${formatDate(state.updated_at)}${state.updated_by_name ? ` by ${state.updated_by_name}` : ''}` : ''}
+          </p>
+        )}
+        {failed && <p className="mt-1 text-xs text-red-600">{failed}</p>}
+      </div>
+      {state && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label="OCR for scanned PDFs"
+          disabled={saving}
+          onClick={toggle}
+          className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-300 disabled:opacity-60 ${on ? 'bg-green-500' : 'bg-gray-300'}`}
+        >
+          <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : 'translate-x-0.5'}`} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function SourcesPage() {
   const navigate = useNavigate();
   const { user, isLoading: authLoading } = useAuth();
@@ -381,6 +445,9 @@ export default function SourcesPage() {
             Add Source
           </Button>
         </div>
+
+        {/* OCR for scanned PDFs: on / off (17 Dec 2026) */}
+        <OcrSwitch onToast={setToast} />
 
         {/* Data table */}
         <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
