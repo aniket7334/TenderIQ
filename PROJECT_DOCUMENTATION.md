@@ -1606,3 +1606,18 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
         - 1 AP eProcurement tender (files need a sign-in);
         - 1 Deendayal limited tender, whose item list is a scan too blurred to read.
       - The other ~9,400 open tenders (almost all GeM bids) are read in the background, 5 every 5 minutes (`READER_BATCH`), or at once when someone opens one.
+206. **Live server kept restarting — health check fix (17 Dec 2026):**
+    - **What happened:**
+      - Sign-in failed on the live site. Render answered 503 with `x-render-routing: hibernate-wake-error`.
+      - Render's events: "HTTP health check failed (timed out after 5 seconds)" every few minutes since 15 Dec, then a restart ("Exited with status 143").
+      - Memory was not the cause: peak 120–146 MB of 512 MB before each restart.
+    - **Cause:**
+      - Render's health check used `/health`, which runs 4 database queries.
+      - The live server has only 5 database connections (`DB_CONNECTION_LIMIT=5`). While the GeM sync (every 5 minutes, about 400 bids a run), the hourly scrape and the document reader used them, the health check waited for a free one, took more than 5 s, and Render restarted the server.
+      - After a restart, the same thing happened again on the next sync.
+    - **Fix:**
+      - New `GET /healthz`: answers at once without the database (about 2 ms locally). It is now the health check path in `render.yaml` and the keep-awake ping.
+      - `/health` runs its checks at the same time, each limited to 2 s, so it never hangs.
+      - `render.yaml`: `DB_CONNECTION_LIMIT` 10 (was 5).
+    - **On Render, the dashboard's own settings count** (`render.yaml` is used only when the service is managed as a Blueprint). Settings → Health Check Path `/healthz` after deploying, and Environment → `DB_CONNECTION_LIMIT` = 10.
+    - **Until it is deployed:** clear the Health Check Path in the dashboard. Render then only checks that the port is open, which does not wait for the database.

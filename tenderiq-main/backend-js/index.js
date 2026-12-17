@@ -69,16 +69,29 @@ app.use((req, _res, next) => {
 // through GET /api/v1/templates/:id/file, which needs a signed-in user.
 
 // ─── Health Check ───────────────────────────────────────
+// Liveness for Render's health check and the keep-awake ping (17 Dec 2026): answers at once, without the database.
+// /health below waited for a database connection; while the GeM sync and the document reader used all 5, Render's
+// check timed out after 5 s and Render restarted the server again and again (sign-in failed meanwhile).
+app.get('/healthz', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ status: 'alive', uptime_s: Math.round(process.uptime()) });
+});
+
+// Any check that takes longer than this counts as "unknown" — the page always answers within about 2 s
+const within = (p, ms = 2000) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((r) => setTimeout(() => r(null), ms))]);
+
 app.get('/health', async (_req, res) => {
     // Public: only whether things work. Details (counts, timings, error texts) are
     // admin-only at /api/v1/admin/system-health.
     try {
-        await pool.execute('SELECT 1');
+        const db = await within(pool.execute('SELECT 1').then(() => true));
+        if (!db) return res.status(503).json({ status: 'unhealthy', database: 'not answering within 2 s' });
         const state = (x, okWord) => (x == null ? 'unknown' : x);
-        const gem = await require('./src/workers/scrapeTasks').getGemSyncStatus().catch(() => null);
-        const uk = await require('./src/sources/fts').health().catch(() => null);
-        const ted = await require('./src/sources/ted').tedHealth().catch(() => null);
-        const wb = await require('./src/sources/worldbank').status().catch(() => null);
+        const [gem, uk, ted, wb] = await Promise.all([
+            within(require('./src/workers/scrapeTasks').getGemSyncStatus()),
+            within(require('./src/sources/fts').health()),
+            within(require('./src/sources/ted').tedHealth()),
+            within(require('./src/sources/worldbank').status()),
+        ]);
         res.json({
             status: 'healthy',
             database: 'connected',
@@ -126,9 +139,9 @@ const server = app.listen(port, () => {
     const selfUrl = process.env.RENDER_EXTERNAL_URL;
     if (selfUrl && process.env.KEEP_AWAKE !== 'false') {
         setInterval(() => {
-            fetch(`${selfUrl}/health`).catch((err) => console.warn('[Keep-awake] ping failed:', err.message));
+            fetch(`${selfUrl}/healthz`).catch((err) => console.warn('[Keep-awake] ping failed:', err.message));
         }, 10 * 60 * 1000).unref();
-        console.log(`[Keep-awake] pinging ${selfUrl}/health every 10 minutes`);
+        console.log(`[Keep-awake] pinging ${selfUrl}/healthz every 10 minutes`);
     }
 });
 
