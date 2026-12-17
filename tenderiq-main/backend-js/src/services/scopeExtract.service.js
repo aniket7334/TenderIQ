@@ -40,7 +40,10 @@ function ensureColumn() {
 /*  Finding the section in the text                                    */
 /* ------------------------------------------------------------------ */
 
-const HEADING = /^(?:(\d+(?:\.\d+)*)\s*[.)]?\s*)?(?:brief\s+)?scope\s+of\s+(?:the\s+)?(?:work|works|supply|services|contract|assignment)s?\b(.*)$/i;
+// (16 Dec 2026: also "2. DETAILED SCOPE OF WORK", "(a) Scope of Work :", "General / Overall / Broad scope of …")
+const HEADING = /^(?:\(?(?:[a-h]|[ivx]{1,4})\)\s*)?(?:(\d+(?:\.\d+)*)\s*[.)]?\s*)?(?:the\s+)?(?:(?:brief|detailed|detail|general|overall|broad|technical|proposed)\s*)?scope\s*of\s*(?:the\s*)?(?:work|works|supply|services|contract|assignment|job|consultancy)s?\b(.*)$/i;
+// a lettered / roman item mark and a describing word in front of the heading words ("(a) ", "Detailed ")
+const HEADING_LEAD = /^(?:\(?(?:[a-h]|[ivx]{1,4})\)\s*)?(?:the\s+)?(?:(?:brief|detailed|detail|general|overall|broad|technical|proposed)\s+)?/i;
 const LIST_START = /^(?:\(?\d+(?:\.\d+)*[.)]|\d{1,3}(?:\.\d{1,2})+(?=\s+[A-Z])|\(?[ivxlc]+\)|\(?[a-z]\)|[•●▪\-–*])\s+/i;
 
 /** Page numbers, running headers/footers and similar noise lines. */
@@ -213,7 +216,7 @@ function findSection(fullText, { heading = HEADING, start = /^S/, maxChars = MAX
         // it starts with a capital (or a number), and what follows "Scope of work" is nothing, a
         // label mark (":" "-" "(" "/" "&"), or more heading words in capitals / under a number
         const afterNum = num && line.includes(num) ? line.slice(line.indexOf(num) + num.length).replace(/^[\s.)]+/, '') : line;
-        if (!start.test(afterNum)) continue;
+        if (!start.test(afterNum.replace(HEADING_LEAD, ''))) continue;
         const tail = (m[2] || '').trim();
         const headingTail = !tail
             || /^[:\-–(/&]/.test(tail)
@@ -229,15 +232,23 @@ function findSection(fullText, { heading = HEADING, start = /^S/, maxChars = MAX
         if (/\.{4,}\s*\d+\s*$/.test(line) || /_{3,}/.test(line)) continue;
         const next = lines.slice(i + 1, i + 8).map((s) => s.replace(/\s+/g, ' ').trim()).filter((s) => s && !isNoise(s));
         if (next[0] && /^(instructions?|note)\b/i.test(next[0])) continue;
+        // "d) Scope of Work (SOW)" in a list of the tender's documents ("e) Special Terms", "f) Service Level Agreement"):
+        // an item of a list when the lines after it are more short items of the same kind (17 Dec 2026)
+        if (/^\(?(?:[a-z]|[ivx]{1,5})\)/i.test(line) && (next.slice(0, 4).filter((s) => s.length < 60 && /^(?:\(?[a-z]\)|[a-z][.)]\s|\d{1,2}[.)]\s)/i.test(s)).length >= 2
+            || next.slice(0, 4).filter((s) => s.length < 60 && !/[a-z]{3,}\s+[a-z]{2,}\s+[a-z]{3,}\s+[a-z]{3,}\s+[a-z]{3,}/.test(s) && !/[.;]\s*$/.test(s)).length >= 4)) continue;
         if (next.slice(0, 3).some((s) => /\.{4,}\s*\d+\s*$/.test(s))) continue;
         // A contents page: the heading has a dash leader, or it is followed by more short numbered
         // headings ("8 General Conditions of Contract", "10.Notices to Local Bodies 13")
         if (/[-_]{4,}/.test(line)) continue;
-        const tocLike = (s) => s.length < 80 && /^\d+(?:\.\d+)*\.?\s*[A-Z]/.test(s) && !/[.:]\s*$/.test(s) && !/[a-z]{3,}\s+[a-z]{3,}\s+[a-z]{3,}\s+[a-z]{3,}/.test(s);
+        // (16 Dec 2026: also sections numbered in Roman numerals — "VII Drawing, Technical Specification", "IX Annexures")
+        const tocLike = (s) => s.length < 80 && (/^\d+(?:\.\d+)*\.?\s*[A-Z]/.test(s) || /^[IVX]{1,5}\.?\s+[A-Z]/.test(s)) && !/[.:]\s*$/.test(s) && !/[a-z]{3,}\s+[a-z]{3,}\s+[a-z]{3,}\s+[a-z]{3,}/.test(s);
         const prev = lines.slice(Math.max(0, i - 3), i).map((s) => s.replace(/\s+/g, ' ').trim()).filter((s) => s && !isNoise(s));
         if (next.slice(0, 4).filter(tocLike).length + prev.filter(tocLike).length >= 2) continue;
         const sentence = (s) => s.length >= 60 && /[a-z]{3,}\s+[a-z]{2,}\s+[a-z]{3,}/i.test(s);
-        if (!(rest.length >= 40 && sentence(rest)) && !next.some(sentence)) continue;
+        // (16 Dec 2026: or a list right under the heading — "Scope of Work: / a. Weak acid cation / b. …" — or a few
+        // short lines that together say something, not only full sentences)
+        const listy = next.filter((s) => LIST_START.test(s) || /^[a-z][.)]\s/i.test(s)).length >= 3;
+        if (!(rest.length >= 40 && sentence(rest)) && !next.some(sentence) && !listy && next.join(' ').length < 150) continue;
 
         // Collect until the next heading of the same level
         const body = rest.length >= 3 ? [rest] : [];
@@ -258,6 +269,8 @@ function findSection(fullText, { heading = HEADING, start = /^S/, maxChars = MAX
                 if (!num && /^[A-Z][A-Z0-9 &/(),-]{6,50}$/.test(s) && !/^SCOPE/.test(s)) break;
                 if (!num && h && h[1].split('.').length === 1 && body.join(' ').length > 600) break;
             }
+            // the same heading printed again at the top of the next page ("(a) Scope of Work :"): not part of the text
+            if (s === line) continue;
             body.push(lines[j]);
             chars += s.length;
         }
@@ -272,7 +285,7 @@ function findSection(fullText, { heading = HEADING, start = /^S/, maxChars = MAX
 /*  Choosing and reading the tender's files                            */
 /* ------------------------------------------------------------------ */
 
-const SKIP = /GeM bid document|General Terms|\bGTC\b|Original bid|price bid|financial bid|\bBOQ\b|bill of quantit|drawing|check ?list|undertaking|affidavit|declaration|format|integrity pact|GAR\b|availability report/i;
+const SKIP = /GeM bid document|General Terms|\bGTC\b|Original bid|price bid|financial bid|\bBOQ\b|bill of quantit|drawing|check ?list|undertaking(?!\s+(?:dredging|works?|construction|repairs?|supply|maintenance|operation|the\s+work))|affidavit|declaration|format|integrity pact|GAR\b|availability report/i;
 
 function rank(doc) {
     const n = `${doc.file_name || ''}`;
@@ -390,4 +403,4 @@ async function cachedScope(tenderId) {
     try { return t && t.scope_extract ? JSON.parse(t.scope_extract) : null; } catch { return null; }
 }
 
-module.exports = { PAGE_FOOTER, itemTable, extractScope, cachedScope, findScopeSection, findSection, reflow, isNoise, download, readPdf, rank, isPdf, SKIP, ensureColumn, save };
+module.exports = { HEADING, PAGE_FOOTER, itemTable, extractScope, cachedScope, findScopeSection, findSection, reflow, isNoise, download, readPdf, rank, isPdf, SKIP, ensureColumn, save };

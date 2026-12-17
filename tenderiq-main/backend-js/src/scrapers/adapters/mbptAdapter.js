@@ -57,10 +57,15 @@ class MbptAdapter extends BaseAdapter {
         if (page > 1) return [];
         const listings = [];
         const errors = [];
+        let appShell = 0;
         for (const [depid, department] of Object.entries(DEPARTMENTS)) {
             const listUrl = `${SITE}show_tenders.php?lang=1&depid=${depid}&catid=3`;
             try {
                 const res = await this.client.get(listUrl);
+                // 17 Dec 2026: mumbaiport.gov.in moved to a new JavaScript website — every old page now answers with the
+                // app's empty shell (<script type="module" …>, no tender table). Said so, instead of "0 tenders".
+                const html = String(res.data || '');
+                if (/<script[^>]+type=["']module["']/i.test(html) && !/table-bordered/i.test(html)) { appShell++; if (appShell >= 2) break; continue; }
                 listings.push(...this.parseList(res.data, department, listUrl));
             }
             catch (err) {
@@ -68,7 +73,9 @@ class MbptAdapter extends BaseAdapter {
             }
             await sleep(PAGE_PAUSE_MS);
         }
-        this.lastError = errors.length ? `Mumbai Port: ${errors.length} department page(s) failed — ${errors.slice(0, 3).join('; ')}` : null;
+        this.lastError = appShell && !listings.length
+            ? 'PORTAL_CHANGED: mumbaiport.gov.in moved to a new website (a JavaScript app); its old tender pages and file links no longer answer with tenders'
+            : errors.length ? `Mumbai Port: ${errors.length} department page(s) failed — ${errors.slice(0, 3).join('; ')}` : null;
         if (errors.length) console.warn(`[Mumbai Port] ${this.lastError}`);
         return listings;
     }

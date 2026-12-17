@@ -106,8 +106,10 @@ function startScheduler() {
     // 10 minutes, one at a time — starred, assessed and priority tenders first (tenderReader.service.js)
     const reader = require('../services/tenderReader.service');
     // (15 Dec 2026: every 5 minutes, was 10 — every portal's tenders, those with no other details first)
+    // (READER_BATCH: tenders per 5 minutes, default 5 for the small free server — raise it on a bigger own server)
+    const readerBatch = Math.max(1, Math.min(50, Number(process.env.READER_BATCH) || 5));
     cron.schedule('*/5 * * * *', () => {
-        reader.warmUp({ limit: 5 }).catch((err) => console.error('[Reader] warm-up failed:', err.message));
+        reader.warmUp({ limit: readerBatch }).catch((err) => console.error('[Reader] warm-up failed:', err.message));
     });
     setTimeout(() => reader.warmUp({ limit: 5 }).catch(() => {}), 90 * 1000);
 

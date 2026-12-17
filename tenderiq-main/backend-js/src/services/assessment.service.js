@@ -292,7 +292,17 @@ async function getAssessment(tenderId) {
     const scopeSource = await require('./scopeExtract.service').cachedScope(tenderId).catch(() => null);
     if (scopeSource && scopeSource.status === 'found' && scopeSource.text) {
         auto.scope = scopeSource.text;
-        auto.scope_source = `The tender's “${scopeSource.file_name}” PDF${scopeSource.heading ? `, section “${scopeSource.heading.replace(/[:\s]+$/, '')}”` : ''}${scopeSource.truncated ? ' (first part — the full scope continues in that file)' : ''}`;
+        auto.scope_source = scopeSource.from_boq
+            ? `The tender's “${scopeSource.file_name}” — its bill of quantities (the items of work; the documents have no scope-of-work section)`
+            : scopeSource.name_of_work
+            ? `The tender's “${scopeSource.file_name}” — its “${scopeSource.heading}” box (the documents have no scope-of-work section; this is all they say about the work)`
+            : scopeSource.from_notice
+            ? `The tender's “${scopeSource.file_name}” — its own words on what is tendered (the documents have no scope-of-work section, e.g. a lease, charter or expression of interest)${scopeSource.ocr ? ' — read by OCR from a scanned page' : ''}`
+            : scopeSource.from_bid_document
+            ? "GeM's bid document — its items, quantities and technical specifications (the bid has no separate scope of work)"
+            : scopeSource.whole_file
+                ? `The tender's “${scopeSource.file_name}” PDF — the whole file (it is the scope; it has no scope heading)${scopeSource.truncated ? ', first part' : ''}${scopeSource.ocr ? ' — read by OCR from a scanned page: check names and figures against the PDF' : ''}`
+                : `The tender's “${scopeSource.file_name}” PDF${scopeSource.heading ? `, section “${scopeSource.heading.replace(/[:\s]+$/, '')}”` : ''}${scopeSource.truncated ? ' (first part — the full scope continues in that file)' : ''}${scopeSource.ocr ? ' — read by OCR from a scanned page: check names and figures against the PDF' : ''}`;
     } else if (scopeSource && scopeSource.status) {
         // The files were tried and no scope came out of them: the listing's title (or a piece of it,
         // "…Power Substa") is not a scope of work — the field stays empty and says why (scope_note)

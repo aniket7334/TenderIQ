@@ -88,8 +88,8 @@ async function readAhead(tenderId, { first = false } = {}) {
     if (queue.length > 40 && !first) return;
     try {
         await ensureColumn();
-        const [[t]] = await pool.query("SELECT tender_reading IS NOT NULL AND JSON_EXTRACT(tender_reading, '$.partial') IS NULL AS has_full FROM tenders WHERE id = ?", [tenderId]);
-        if (!t || t.has_full) return;
+        const [[t]] = await pool.query('SELECT tender_reading FROM tenders WHERE id = ?', [tenderId]);
+        if (!t || isCurrent(t.tender_reading)) return;
     } catch { return; }
     if (first) queue.unshift(tenderId); else queue.push(tenderId);
     if (queueBusy) return;
@@ -116,12 +116,14 @@ async function warmUp({ limit = 3 } = {}) {
     const [rows] = await pool.query(
         `SELECT t.id FROM tenders t LEFT JOIN tender_sources s ON s.id = t.source_id
           WHERE t.submission_end_date > NOW()
-            AND (t.tender_reading IS NULL OR JSON_EXTRACT(t.tender_reading, '$.partial') IS NOT NULL)
+            AND (t.tender_reading IS NULL OR JSON_EXTRACT(t.tender_reading, '$.partial') IS NOT NULL
+                 OR COALESCE(JSON_EXTRACT(t.tender_reading, '$.version'), 1) < ?
+                 OR (JSON_EXTRACT(t.tender_reading, '$.incomplete') IS NOT NULL AND COALESCE(JSON_EXTRACT(t.tender_reading, '$.attempts'), 1) < 3))
             AND EXISTS (SELECT 1 FROM tender_documents d WHERE d.tender_id = t.id AND (d.file_path LIKE '%.pdf%' OR d.file_type LIKE '%pdf%' OR d.file_path LIKE '%upload_nas%' OR d.file_path LIKE '%showbidDocument%'))
           ORDER BY t.is_shortlisted DESC,
                    EXISTS (SELECT 1 FROM tender_assessments a WHERE a.tender_id = t.id) DESC,
                    t.is_priority DESC, (COALESCE(s.adapter_type, '') <> 'gem') DESC, t.submission_end_date ASC
-          LIMIT ?`, [limit]);
+          LIMIT ?`, [READER_VERSION, limit]);
     for (const r of rows) readAhead(r.id).catch(() => {});
     return rows.length;
 }
@@ -385,9 +387,12 @@ function readPortals(text) {
 /*  Parts A / B / C: sections, laid out like the note                  */
 /* ------------------------------------------------------------------ */
 
-const H = (words) => new RegExp(`^(?:(\\d+(?:\\.\\d+)*)\\s*[.)]?\\s*|\\(?[ivx]{1,4}\\)\\s*|[A-Z][.)]\\s+)?(?:${words})\\b(.*)$`, 'i');
-const SCOPE_STRICT_H = H('(?:brief\\s+)?scope\\s+of\\s+(?:the\\s+)?(?:work|works|supply|services|contract|assignment)s?');
-const SCOPE_H = H('(?:brief\\s+)?scope\\s+of\\s+(?:the\\s+)?(?:work|works|supply|services|contract|assignment)s?|this\\s+work\\s+(?:essentially\\s+)?comprises(?:\\s+of)?(?:\\s+the\\s+following)?|(?:brief\\s+)?description\\s+of\\s+(?:the\\s+)?works?|nature\\s+of\\s+(?:the\\s+)?work');
+// (16 Dec 2026: also a lettered item mark in front — "(a) Scope of Work :")
+const H = (words) => new RegExp(`^(?:(\\d+(?:\\.\\d+)*)\\s*[.)]?\\s*|\\(?[ivx]{1,4}\\)\\s*|\\(?[a-h]\\)\\s*|[A-Z][.)]\\s+)?(?:${words})\\b(.*)$`, 'i');
+const SCOPE_STRICT_H = H('(?:the\\s+)?(?:(?:brief|detailed|detail|general|overall|broad|technical|proposed)\\s*)?scope\\s*of\\s*(?:the\\s*)?(?:work|works|supply|services|contract|assignment|job|consultancy)s?');
+const SCOPE_H = H('(?:the\\s+)?(?:(?:brief|detailed|detail|general|overall|broad|technical|proposed)\\s*)?scope\\s*of\\s*(?:the\\s*)?(?:work|works|supply|services|contract|assignment|job|consultancy)s?|this\\s+work\\s+(?:essentially\\s+)?comprises(?:\\s+of)?(?:\\s+the\\s+following)?|(?:brief\\s*)?description\\s*of\\s*(?:the\\s*)?(?:works?|services?|assignment|job)|nature\\s*of\\s*(?:the\\s*)?work|(?:brief\\s*)?work\\s*description|schedule\\s*of\\s*requirements?|terms\\s*of\\s*reference|details\\s*of\\s*(?:the\\s*)?work');
+// (16 Dec 2026: + "Brief Work Description", "Schedule of Requirements", "Terms of Reference", "Details of work" — used only when
+// the tender has no real "Scope of Work" heading)
 const SITE_H = H('site\\s+conditions?|site\\s+information|(?:location|details)\\s+of\\s+(?:the\\s+)?site');
 const QUAL_H = H('(?:minimum\\s+)?(?:pre[\\s-]*)?(?:qualification|qualifying|eligibility)\\s+(?:criteria|requirements?|conditions)(?:\\s+(?:of|for)\\s+(?:the\\s+)?(?:bidders?|tenderers?))?(?:\\s*\\((?:mqc|pqc|mec|pqr|qr)\\))?|minimum\\s+eligibility\\s+criteria|eligibility\\s+criteria');
 const COMMERCIAL = [
@@ -478,10 +483,11 @@ function sectionsFrom(files, { qualExtra = '' } = {}) {
     // A real "Scope of work" heading first; "Description of the works" / "Nature of work" only when there is
     // none (Deendayal's bid form starts "Description of the works: …" long before clause 5.12 "SCOPE OF WORK")
     const preferScope = (f) => (/scope|sow/i.test(f.name) ? 3 : /technical/i.test(f.name) ? 2 : 1);
-    const scope = find(SCOPE_STRICT_H, /^[A-Z]/, 5000, preferScope) || find(SCOPE_H, /^[A-Z]/, 5000, preferScope);
+    // (16 Dec 2026: up to 40,000 characters, was 5,000 — a scope file's job list runs over many pages)
+    const scope = find(SCOPE_STRICT_H, /^[A-Z]/, 40000, preferScope) || find(SCOPE_H, /^[A-Z]/, 40000, preferScope);
     if (scope) {
         const a = shape(scope.text, 'A');
-        parts.scope = { text: a.text, file_name: scope.file.name, file_url: scope.file.url, heading: scope.heading, truncated: scope.truncated };
+        parts.scope = { text: a.text, file_name: scope.file.name, file_url: scope.file.url, heading: scope.heading, truncated: scope.truncated, ...(scope.file.ocr ? { ocr: true } : {}) };
     }
     // A — site conditions: a field of its own (like A7 in the note)
     const site = find(SITE_H, /^[A-Z]/, 1500);
@@ -837,8 +843,150 @@ function sortQualification(qualText, allText, source, headNum) {
 /*  Reading the files                                                  */
 /* ------------------------------------------------------------------ */
 
+// Bumped when the reader learns more (16 Dec 2026: scope headings like "(a) Scope of Work :", "2. DETAILED SCOPE OF WORK",
+// "ScopeofWork", a list under the heading, whole scope files, GeM item lists): earlier readings are read again
+const READER_VERSION = 3; // 3: scanned PDFs read by OCR (17 Dec 2026)
+// Files the buyer named as the scope itself
+const SCOPE_FILE = /scope|\bsow\b|specification|\bspecs?\b|requirement|details?\s+of\s+(?:the\s+)?work|terms\s+of\s+reference|\btor\b|work\s+description/i;
+/** A whole scope file as text: page numbers and blank runs out */
+function cleanWholeFile(text) {
+    return String(text || '').replace(/\r/g, '').split('\n').filter((l) => !S.PAGE_FOOTER.test(l) && !/^\s*\d{1,3}\s*\/\s*\d{1,3}\s*$/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+/** How much real text a file has: not page marks, web / file addresses or image names */
+function realText(text) {
+    return String(text || '').split('\n').filter((l) => !/file:\/\/|https?:\/\/|\.(?:jpe?g|png|gif|bmp|tiff?)\b|^\s*\d+\s*(?:of|\/)\s*\d+/i.test(l)).join('').replace(/\s/g, '').length;
+}
+
+/**
+ * GeM bid document → its items as the scope: "Item ( N pieces )", then the item's technical specifications
+ * ("As per GeM Category Specification" and the specification rows), up to the consignee table. Only what the bid
+ * document prints; nothing added.
+ */
+function gemItemsScope(bidText) {
+    const en = String(bidText || '').replace(/[^\x00-\x7F₹\n]+/g, ' ').replace(/[\x00-\x09\x0B-\x1F]/g, ' ');
+    const lines = en.split('\n').map((l) => l.replace(/\s+/g, ' ').trim());
+    const out = [];
+    const groups = [];
+    for (let i = 0; i < lines.length; i++) {
+        if (!/\/Technical Specifications$/i.test(lines[i])) continue;
+        // the item line just above ("Entry And Mid Level Desktop Computer ( 20 pieces )"), skipping "Bis Required…"
+        let item = '';
+        for (let k = i - 1; k >= Math.max(0, i - 4); k--) { if (/\(\s*[\d,.]+\s*[A-Za-z ]*\)\s*$/.test(lines[k])) { item = lines[k]; break; } }
+        const spec = [];
+        let perGem = false;
+        if (groups.reduce((n, g) => n + g.body.length, 0) > 12000) break;
+        for (let j = i + 1; j < lines.length && spec.length < 120; j++) {
+            // the PDF's stray marks in front of a label ("= V ' /Buyer", "Z Z /Specification", "U g U g /Additional Details")
+            let s = lines[j].replace(/^(?:\S{1,2}\s+){1,8}\/\s*/, '').replace(/^[*\s]*\/\s*/, '').trim();
+            if (/Consignees\/Reporting Officer|Technical Specifications$|Buyer Added Bid Specific|^Disclaimer/i.test(lines[j])) break;
+            if (/As per GeM Category Specification/i.test(s)) { perGem = true; continue; }
+            if (!s || /^(?:Specification|Name|Bid Requirement|\(Allowed Values\)|Values|Specification W W|Download|Buyer|Core|Addon\(s\)|Additional Details)$/i.test(s) || /^\d{1,3} \/ \d{1,3}$/.test(s)) continue;
+            if (/^(?:\S{1,2}\s+){2,}\S{0,2}$/.test(s)) continue; // only stray marks
+            spec.push(s);
+        }
+        // a label or value that runs over several lines is one row: a line that starts in lower case, with "(" or
+        // a digit continues the line above
+        const rows = [];
+        for (const s of spec) {
+            if (rows.length && (/^[a-z(]/.test(s) || /^[\d.,]+\s*(?:mm|cm|kg|gb|tb|%|\)|$)/i.test(s) || /[,&/-]$/.test(rows[rows.length - 1]))) rows[rows.length - 1] += ` ${s}`;
+            else rows.push(s);
+        }
+        const buyerSpec = rows.some((r) => /Specification Document/i.test(r));
+        const realRows = rows.filter((r) => !/Specification Document/i.test(r));
+        if (buyerSpec) out.buyerSpec = true;
+        const body = [...(perGem ? ['• As per GeM Category Specification'] : []), ...(buyerSpec ? ["• As per the buyer's specification document"] : []), ...realRows.map((x) => `• ${x}`)].join('\n');
+        // many items with no name of their own and the same text (a bid of 511 wells, each "as per the buyer's
+        // document"): one entry with the count, not 511 copies
+        const last = groups[groups.length - 1];
+        if (!item && last && !last.item && last.body === body) { last.count++; continue; }
+        if (item || realRows.length) groups.push({ item, body, count: 1 });
+    }
+    groups.forEach((g, k) => out.push(`A${k + 1}. ${g.item || (g.count > 1 ? `Items ${k + 1}… (${g.count} items with the same description)` : `Item ${k + 1}`)}\n${g.body}`));
+    return out.length ? { text: `Items and technical specifications as stated in GeM's bid document:\n${out.join('\n')}`, buyerSpec: !!out.buyerSpec } : null;
+}
+
+/** A full reading by the current reader, with every file downloaded (or tried 3 times) */
+function isCurrent(reading) {
+    let r = reading;
+    if (typeof r === 'string') { try { r = JSON.parse(r); } catch { return false; } }
+    if (!r || r.partial) return false;
+    if ((r.version || 1) < READER_VERSION) return false;
+    if (r.incomplete && (r.attempts || 1) < 3) return false;
+    return true;
+}
+
+// A sentence that says what is tendered: "invites (online) bids / tenders / quotations / EOI … for …", "proposes to lease …"
+const INVITES = /\b(?:hereby\s+)?(?:invites?|inviting|(?:are|is|being)\s+(?:hereby\s+)?invited|proposes?\s+to\s+(?:lease|allot|license|invite|let\s+out|engage|appoint|procure|award)|intends\s+to\s+(?:lease|allot|engage|appoint|procure)|requested\s+to\s+(?:quote|submit|send|furnish)|(?:please\s+)?quote\s+(?:your|the)\s+(?:lowest|best|competitive|rates?|prices?))\b/i;
+// (17 Dec 2026: + "quotations are invited for", "you are requested to quote …", "quote your lowest rates for")
+const TENDERED = /\b(?:bids?|e-?tenders?|tenders?|offers?|proposals?|quotations?|quotes?|rates?|prices?|expressions?\s+of\s+interest|eoi|applications?|lease|allot|license|rfp|rfq)\b/i;
+// where the notice stops describing the work and turns to dates, fees, eligibility, instructions
+const NOTICE_END = /^(?:\(?\d+[.)]?\s*|[a-z][.)]\s*)?(?:time\s*schedule|important\s+(?:dates|instructions)|key\s+dates|schedule\s+of\s+(?:tender|bid)|tender\s+schedule|critical\s+dates|eligibility|instructions|general\s+(?:terms|conditions|instructions)|terms\s+(?:and|&)\s+conditions|earnest\s+money|emd\b|tender\s+fee|cost\s+of\s+(?:tender|bid)|bid\s+security|submission\s+of|last\s+date|date\s+(?:and|&)\s+time|pre[\s-]?bid|contents?\b|table\s+of\s+contents|index\b)/i;
+/** The notice's paragraph on what is tendered, and what follows it until the dates / fees / eligibility begin */
+function noticeScope(orderedFiles) {
+    for (const f of orderedFiles) {
+        const lines = f.text.replace(/\r/g, '').split('\n');
+        for (let i = 0; i < Math.min(lines.length, 1500); i++) {
+            const here = clean(lines.slice(i, i + 3).join(' '));
+            const line = clean(lines[i]);
+            if (!INVITES.test(line) || !TENDERED.test(here.slice(0, 260)) || !/\bfor\b|lease|allot|licen[cs]e/i.test(here.slice(0, 300))) continue;
+            // "Notice Inviting Tender" as a title, "Officer inviting bids: …", "Inviting Authority": not the sentence
+            if (/^notice\s+inviting|inviting\s+authority|officer[\s-]+inviting/i.test(line) || line.length < 25) continue;
+            const body = [];
+            let chars = 0;
+            for (let j = i; j < lines.length && chars < 4000; j++) {
+                const s = clean(lines[j]);
+                if (j > i && body.join(' ').length > 150 && NOTICE_END.test(s)) break;
+                body.push(lines[j]);
+                chars += s.length;
+            }
+            const text = S.reflow(body).trim();
+            if (text.replace(/\s/g, '').length >= 80) return { file: f, text: `${text.slice(0, 4000)}${text.length > 4000 ? ' …' : ''}`, truncated: text.length > 4000 };
+        }
+    }
+    return null;
+}
+
+/** The notice's "Name of work" / "Description of work" box: the words after the label, up to the next label */
+const NAME_OF_WORK = /^\s*(?:\(?\d+[.)]?\s*|[a-z][.)]\s*)?((?:name|description|nature|details)\s+of\s+(?:the\s+)?(?:works?|assignment|services?|tender|job|project))\b\s*[:\-–]?\s*(.*)$/i;
+function nameOfWorkScope(orderedFiles) {
+    for (const f of orderedFiles) {
+        const lines = f.text.replace(/\r/g, '').split('\n');
+        for (let i = 0; i < Math.min(lines.length, 600); i++) {
+            // (17 Dec 2026: also an enquiry letter's subject line — "Sub: Construction of toilet blocks at New Port Colony")
+            // (also CPPP's printed "Tender Details": "Work DescriptionUndertaking Dredging at Haldia …", label and value run together)
+            const m = clean(lines[i]).match(NAME_OF_WORK) || (() => { const x = clean(lines[i]).match(/^\s*(work\s*description)\s*[:\-–]?\s*(\S.+)$/i); return x ? [x[0], 'Work Description', x[2]] : null; })() || (() => { const x = clean(lines[i]).match(/^\s*(sub(?:ject)?)\s*[:.\-–]\s*(.+)$/i); return x ? [x[0], 'Subject', x[2]] : null; })();
+            if (!m) continue;
+            const parts = [m[2]];
+            for (let j = i + 1; j < Math.min(lines.length, i + 15); j++) {
+                const s = clean(lines[j]);
+                if (!s) { if (parts.join(' ').length > 40) break; continue; }
+                if (/^(?:sir|madam|dear|ref\b|refi?\.|reference|to\b)/i.test(s)) break; // a letter's greeting / reference line
+                // the next field of CPPP's printed "Tender Details" ("Pre Qualification Details", "Independent External Monitor")
+                if (/^(?:pre\s*qualification|independent\s+external|show\s+tender|tender\s+value|product\s+category|sub\s*category|contract\s+type|bid\s+validity|period\s+of\s+work|location|pincode|pre\s*bid)\b/i.test(s)) break;
+                // the next label of the notice's table ("COST OF TENDER", "E.M.D. (Rs.)", "Estimated cost :")
+                if ((s === s.toUpperCase() && /[A-Z]{3}/.test(s) && s.split(' ').length <= 5 && !/[“"”]/.test(s) && parts.join(' ').length > 40) || /^(?:cost|estimated|e\.?m\.?d|earnest|tender\s+fee|period|time|date|last\s+date|completion)\b.{0,40}[:\-–]/i.test(s)) break;
+                parts.push(s);
+            }
+            const text = clean(parts.join(' ')).replace(/^TENDER\s+NO\.?\s*[^“"]{0,40}[–-]\s*/i, '')
+                // a letter's subject: up to " - Reg." ("… at NMP” — Extension of due dates - Reg. Ref …" → "… at NMP”")
+                .replace(/\s*[-–—]\s*reg(?:arding)?\.?(?:\s.*)?$/i, '')
+                .replace(/\s*[-–—]\s*(?:extension|corrigendum|addendum|amendment)\b.*$/i, '')
+                // a letter's subject ends "- Budgetary offer requested - Reg." / "– reg."
+                .replace(/\s*[-–]\s*(?:budgetary\s+(?:offer|quotation)s?\s+(?:requested|invited)\s*)?[-–]?\s*reg(?:arding)?\.?\s*$/i, '')
+                .replace(/\s*[-–]\s*(?:budgetary\s+(?:offer|quotation)s?\s+(?:requested|invited))\.?\s*$/i, '');
+            if (text.length >= 25 && /[a-z]{3,}\s+[a-z]{2,}\s+[a-z]{3,}/i.test(text)) return { file: f, text: text.slice(0, 1500), label: m[1] };
+        }
+    }
+    return null;
+}
+
+const BOQ_H = H('bill\\s*of\\s*quantit(?:y|ies)|schedule\\s*of\\s*quantit(?:y|ies)|description\\s*of\\s*items?');
+
 function readingRank(d) {
-    const n = String(d.file_name || '');
+    // the file's own name: some portals' files are all stored as "Tender notice — <file>" (16 Dec 2026)
+    const n = String(d.file_name || '').replace(/^\s*(?:tender\s*(?:notice|document)|nit|corrigendum)\s*[—–-]\s*/i, '');
+    if (/corrigend|addend|amendment|cppp\s*details|clarification/i.test(n)) return 10;
+    if (/scope|\bSOW\b/i.test(n)) return 97;
     if (/tender\s*details|\bNIT\b|notice\s*inviting|tender\s*notice/i.test(n)) return 95;
     if (/tender\s*document|tender\s*paper|bid\s*document|e-?tender/i.test(n)) return 85;
     if (/technical\s*(bid|specification)|specification|terms\s*of\s*reference|\bTOR\b/i.test(n)) return 75;
@@ -859,7 +1007,9 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
            FROM tenders t LEFT JOIN tender_sources s ON s.id = t.source_id WHERE t.id = ?`, [tenderId]);
     if (!t) return null;
     if (!force && t.tender_reading) {
-        try { const r = JSON.parse(t.tender_reading); if (quick || !r.partial) return r; } catch { /* read again */ }
+        // (a quick read may use any earlier reading; the full read redoes one made by an older reader or with files
+        // that could not be downloaded — 16 Dec 2026)
+        try { const r = JSON.parse(t.tender_reading); if (quick || isCurrent(r)) return r; } catch { /* read again */ }
     }
     const key = quick ? `${tenderId}#quick` : tenderId;
     if (inFlight.has(key)) return inFlight.get(key);
@@ -871,7 +1021,16 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
         const [docs] = await pool.query('SELECT file_name, file_path, file_type FROM tender_documents WHERE tender_id = ?', [tenderId]);
         // PDFs, and ZIP files (Deendayal and others put the tender's PDFs in a ZIP: they are unpacked and read)
         // (ZIPs are big and some portals are slow: they are opened only in the full read, in the background)
+        // (each address once: some portals list the same file twice — 16 Dec 2026, the 5 places went to repeats)
+        const seenPath = new Set();
         const candidates = docs.filter((d) => d.file_path && (S.isPdf(d) || (!quick && isZip(d))) && !S.SKIP.test(d.file_name || ''))
+            .filter((d) => {
+                // the same address, or the same file name (one port links each file from two addresses)
+                const k = d.file_path.replace(/[?#].*$/, '').toLowerCase();
+                const n = `name:${String(d.file_name || '').replace(/^\s*(?:tender\s*(?:notice|document)|nit|corrigendum)\s*[—–-]\s*/i, '').replace(/\s*\([^)]*own\s+website[^)]*\)\s*$/i, '').trim().toLowerCase()}`;
+                if (seenPath.has(k) || (n.length > 9 && seenPath.has(n))) return false;
+                seenPath.add(k); seenPath.add(n); return true;
+            })
             .sort((a, b) => readingRank(b) - readingRank(a)).slice(0, quick ? 3 : MAX_FILES);
         const files = [];
         const scanned = [];
@@ -907,10 +1066,28 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
             const it = items[k];
             setProgress(tenderId, { step: `Reading “${it.name.slice(0, 50)}” (${k + 1} of ${Math.min(items.length, limit)})`, done: k, total: Math.min(items.length, limit) });
             try {
-                const pdf = await require('pdf-parse')(it.buf, { max: quick ? 40 : MAX_PAGES });
+                const fileBuf = it.buf;
+                const pdf = await require('pdf-parse')(fileBuf, { max: quick ? 40 : MAX_PAGES });
                 it.buf = null; // free the file as soon as it is read
                 const text = pdf.text || '';
-                if (text.replace(/\s/g, '').length < 100 * Math.max(1, Math.min(pdf.numpages || 1, 3))) { scanned.push({ name: it.name, url: it.url, pages: pdf.numpages }); continue; }
+                // scanned (an image, no text) — but a short typed note of a few lines is text (16 Dec 2026: a 2-page
+                // "Buyer to mention scope of work" with 30 words was taken for a scan)
+                const solid = text.replace(/\s/g, '').length;
+                const words = (text.match(/[A-Za-z]{3,}/g) || []).length;
+                if (solid < 40 || (solid < 100 * Math.max(1, Math.min(pdf.numpages || 1, 3)) && words < 20)) {
+                    // OCR (17 Dec 2026, user's request): the page pictures are read as text — in the full read only (it takes
+                    // a few seconds a page); the quick read leaves it to the full read in the background
+                    if (!quick) {
+                        setProgress(tenderId, { step: `Reading the scanned “${it.name.slice(0, 50)}” (OCR)`, done: k, total: Math.min(items.length, limit) });
+                        const ocr = await require('./pdfOcr.service').ocrPdf(fileBuf, { label: `${t.reference_no}: ${it.name}` }).catch((e) => { console.log(`[OCR] ${t.reference_no}: ${it.name}: ${e.message}`); return null; });
+                        if (ocr && ocr.text.replace(/\s/g, '').length >= 100) {
+                            files.push({ name: it.name, url: it.url, pages: pdf.numpages, text: ocr.text, ocr: true, ...(ocr.truncated ? { ocr_pages: ocr.read } : {}), ...(it.inZip ? { in_zip: true } : {}) });
+                            continue;
+                        }
+                    }
+                    scanned.push({ name: it.name, url: it.url, pages: pdf.numpages });
+                    continue;
+                }
                 files.push({ name: it.name, url: it.url, pages: pdf.numpages, text, ...(it.inZip ? { in_zip: true } : {}) });
             } catch (e) { damaged.push(it.name); console.log(`[Reader] ${t.reference_no}: ${it.name}: ${e.message}`); }
         }
@@ -923,7 +1100,7 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
             try {
                 const p = await require('pdf-parse')(await S.download(bidDoc.file_path), { max: 30 });
                 gemBidText = String(p.text || '').replace(/[^\x00-\x7F₹\n]+/g, ' '); // (the Hindi half of each GeM label)
-            } catch (e) { console.log(`[Reader] ${t.reference_no}: GeM bid document: ${e.message}`); }
+            } catch (e) { unreachable++; console.log(`[Reader] ${t.reference_no}: GeM bid document: ${e.message}`); } // (counted: read again later — 17 Dec 2026)
         }
         setProgress(tenderId, { step: 'Sorting the scope, key facts and criteria', done: candidates.length, total: candidates.length });
 
@@ -938,7 +1115,11 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
             const running = new Set([...count].filter(([k, n]) => n >= pages && k.length <= 80 && /[A-Za-z]{3,}/.test(k) && (!/[.;:,]$/.test(k) || k === k.toUpperCase()) // (an ALL-CAPS header line may end with "NOS.")
                 && !/^(?:\(?[a-z0-9]{1,3}[.)]|[•●▪\-*–])\s/i.test(k)).map(([k]) => k));
             running.forEach((k) => runningLines.add(k));
-            if (running.size) f.text = ls.filter((l) => !running.has(clean(l))).join('\n');
+            // A section heading printed on every page ("(a) Scope of Work :" on each page of a GeM scope file) is a page
+            // header from its second page on, but its first appearance is where the section starts: that one is kept
+            // (16 Dec 2026 — the scope of such files was lost with the header)
+            const keepFirst = new Set([...running].filter((k) => S.HEADING.test(k) || /\b(?:eligibility|qualification|payment\s+terms?)\b/i.test(k)));
+            if (running.size) f.text = ls.filter((l) => { const k = clean(l); if (!running.has(k)) return true; if (keepFirst.has(k)) { keepFirst.delete(k); return true; } return false; }).join('\n');
         }
 
         // Facts: the first file (by rank) that states each one
@@ -949,7 +1130,9 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
             for (const [key, spec] of Object.entries(FACTS)) {
                 if (facts[key]) continue;
                 // GeM: the period and validity come from GeM's own bid document (an ATC's first "period" can be anything)
-                if (t.adapter_type === 'gem' && (key === 'contract_period' || key === 'offer_validity')) continue;
+                // (16 Dec 2026: the contract period from the files too — used only when the bid document states none,
+                // e.g. "3. DURATION OF CONTRACT - 12 Months" in a scope file; the bid document's own value comes first)
+                if (t.adapter_type === 'gem' && key === 'offer_validity') continue;
                 const v = readFact(lines, spec);
                 if (v) { facts[key] = v; factSource[key] = f.name; }
             }
@@ -963,6 +1146,36 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
         if (files.length || scanned.length) facts.document = [...files, ...scanned].map((f) => `${f.name}${f.pages ? ` — ${f.pages} page${f.pages === 1 ? '' : 's'}` : ''}`).join(' · ');
 
         const parts = files.length || gemBidText ? sectionsFrom(files, { qualExtra: gemBidText }) : {};
+        // No scope heading anywhere (16 Dec 2026, user's request — every tender's scope in the Assessment):
+        // 1. a file the buyer named as the scope ("Scope of Work", "SOW", "Specification", "Requirement" …): all of it
+        if (!parts.scope) {
+            // (the one with the most real text: a photo saved as PDF gives only its file name and a web address)
+            const named = files.filter((f) => SCOPE_FILE.test(f.name) && realText(f.text) >= 150).sort((a, b) => realText(b.text) - realText(a.text))[0];
+            if (named) {
+                const body = cleanWholeFile(named.text);
+                const cutAt = body.length > 40000 ? body.lastIndexOf('\n', 40000) : -1;
+                const a = shape(cutAt > 0 ? body.slice(0, cutAt) : body, 'A');
+                if (a.text.length >= 60) parts.scope = { text: a.text, file_name: named.name, file_url: named.url, heading: 'the whole file', truncated: cutAt > 0, whole_file: true, ...(named.ocr ? { ocr: true } : {}) };
+            }
+        }
+        // 2. GeM: the items, quantities and technical specifications in GeM's own bid document — also when another
+        // portal's tender carries GeM's bid document as one of its files (Deendayal: "GeM-Bidding-10239456 …pdf")
+        if (!parts.scope && !gemBidText) {
+            const g = files.find((f) => /Bid Details/i.test(f.text) && /Technical Specifications/i.test(f.text) && /GEM\/\d{4}\/[BR]\//.test(f.text));
+            if (g) gemBidText = g.text;
+        }
+        if (!parts.scope && gemBidText) {
+            const g = gemItemsScope(gemBidText);
+            // the bid document says the specification is in the buyer's own document ("Buyer Specification Document"):
+            // that file, whole (stored as "Buyer attachment" / "Specification …")
+            const buyerSpec = g && g.buyerSpec ? files.filter((f) => /buyer attachment|specification|spec\b|technical/i.test(f.name) && realText(f.text) >= 150).sort((a, b) => realText(b.text) - realText(a.text))[0] : null;
+            if (buyerSpec) {
+                const body = cleanWholeFile(buyerSpec.text);
+                const cutAt = body.length > 40000 ? body.lastIndexOf('\n', 40000) : -1;
+                const a = shape(cutAt > 0 ? body.slice(0, cutAt) : body, 'A');
+                parts.scope = { text: `${g.text}\n\nThe buyer's specification document (“${buyerSpec.name}”):\n${a.text}`, file_name: buyerSpec.name, file_url: buyerSpec.url, heading: 'the buyer\'s specification document', truncated: cutAt > 0, whole_file: true };
+            } else if (g && g.text) parts.scope = { text: g.text, file_name: 'GeM bid document', file_url: bidDoc && bidDoc.file_path, heading: 'items and technical specifications', truncated: false, from_bid_document: true };
+        }
         // GeM reverse auction: the RA document has no EMD / value / opening date — they are in the
         // original bid document (the same tender, before the auction), read with GeM's own layout
         let gemOriginal = null;
@@ -970,16 +1183,45 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
             const orig = docs.find((d) => /original bid document/i.test(d.file_name || '') && d.file_path);
             if (orig) {
                 try {
-                    const { details } = await require('./tenderDocuments.service').parseGemBidPdf(await S.download(orig.file_path));
+                    const { details, text: origText } = await require('./tenderDocuments.service').parseGemBidPdf(await S.download(orig.file_path));
                     delete details.pages;
                     if (Object.keys(details).length) gemOriginal = details;
-                } catch (e) { console.log(`[Reader] ${t.reference_no}: original bid document: ${e.message}`); }
+                    // reverse auction: its items and specifications are in the original bid document (16 Dec 2026)
+                    if (!parts.scope) {
+                        const g = gemItemsScope(origText);
+                        if (g && g.text) parts.scope = { text: g.text.replace("GeM's bid document", "GeM's original bid document (before the reverse auction)"), file_name: 'Original bid document', file_url: orig.file_path, heading: 'items and technical specifications', truncated: false, from_bid_document: true };
+                    }
+                } catch (e) { unreachable++; console.log(`[Reader] ${t.reference_no}: original bid document: ${e.message}`); }
+            }
+        }
+        // 3. Last: the notice's own words on what is tendered — "DPA invites Expression of Interest for Restoration …",
+        // "The Authority proposes to lease 6640 sq m …", "DCI invite bids online for chartering of DCI Dredge BH1 …" — for
+        // leases, charters, EOIs and quotations that have no scope-of-work section (17 Dec 2026)
+        if (!parts.scope && files.length) {
+            const n = noticeScope([...files].sort((a, b) => readingRank(b) - readingRank(a)));
+            if (n) parts.scope = { text: n.text, file_name: n.file.name, file_url: n.file.url, heading: 'what the notice invites bids for', truncated: n.truncated, from_notice: true, ...(n.file.ocr ? { ocr: true } : {}) };
+        }
+        // 4. The notice's "Name of work / Description of work" box ("NAME OF WORK — E-tender cum e-auction for allotment of
+        // plot for the purpose of production of salt on 15 years lease")
+        if (!parts.scope && files.length) {
+            const w = nameOfWorkScope([...files].sort((a, b) => readingRank(b) - readingRank(a)));
+            if (w) parts.scope = { text: w.text, file_name: w.file.name, file_url: w.file.url, heading: w.label, truncated: false, from_notice: true, name_of_work: true, ...(w.file.ocr ? { ocr: true } : {}) };
+        }
+        // 5. The bill of quantities' items of work, when that is all the tender gives ("BILL OF QUANTITIES — Description of
+        // Items: Mobilization of all equipment … dredgers …") — 17 Dec 2026
+        if (!parts.scope && files.length) {
+            for (const f of [...files].sort((a, b) => readingRank(b) - readingRank(a))) {
+                const sec = S.findSection(f.text, { heading: BOQ_H, start: /^[A-Z]/, maxChars: 6000 });
+                if (sec) { const a = shape(sec.text, 'A'); parts.scope = { text: a.text, file_name: f.name, file_url: f.url, heading: sec.heading, truncated: sec.truncated, from_boq: true, ...(f.ocr ? { ocr: true } : {}) }; break; }
             }
         }
         const reading = {
             read_at: new Date().toISOString(),
+            version: READER_VERSION,
+            // files that could not be downloaded (GeM's bot check, a slow portal): read again later, up to 3 times
+            ...(unreachable ? { incomplete: unreachable, attempts: ((() => { try { return JSON.parse(t.tender_reading || '{}').attempts || 0; } catch { return 0; } })()) + 1 } : {}),
             ...(quick ? { partial: true } : {}),
-            files: files.map((f) => ({ name: f.name, url: f.url, pages: f.pages, ...(f.in_zip ? { in_zip: true } : {}) })),
+            files: files.map((f) => ({ name: f.name, url: f.url, pages: f.pages, ...(f.in_zip ? { in_zip: true } : {}), ...(f.ocr ? { ocr: true } : {}), ...(f.ocr_pages ? { ocr_pages: f.ocr_pages } : {}) })),
             scanned, unreachable, facts, fact_source: factSource, parts,
             ...(zips.length ? { zips } : {}),
             ...(damaged.length ? { damaged } : {}),
@@ -996,9 +1238,30 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
         // several does not make the whole tender unreachable)
         else if (!files.length && !scanned.length && unreachable) scopeResult.status = 'unreachable';
         else scopeResult.status = 'not_found';
-        await S.save(tenderId, scopeResult);
+        // A file could not be downloaded this time and no scope came out, but an earlier reading had one: that
+        // scope stays (17 Dec 2026 — GeM's bot check made two bids lose a scope found before)
+        let prevReading = null;
+        try { prevReading = t.tender_reading ? JSON.parse(t.tender_reading) : null; } catch { prevReading = null; }
+        if (unreachable && !parts.scope && prevReading && prevReading.parts && prevReading.parts.scope) {
+            parts.scope = prevReading.parts.scope;
+            Object.assign(scopeResult, { status: 'found', ...parts.scope });
+        }
         if (scopeResult.status !== 'unreachable') {
+            await S.save(tenderId, scopeResult);
             await pool.query('UPDATE tenders SET tender_reading = ? WHERE id = ?', [JSON.stringify(reading), tenderId]);
+        } else {
+            // No file could be downloaded this time (a portal's link expired, GeM's bot check …) — 16 Dec 2026: what was
+            // read before stays (it used to be replaced by "unreachable", losing a scope already found). The earlier
+            // reading is marked as tried, so it is tried again later — at most 3 times — not every few minutes.
+            let prev = null;
+            try { prev = t.tender_reading ? JSON.parse(t.tender_reading) : null; } catch { prev = null; }
+            const attempts = ((prev && prev.attempts) || 0) + 1;
+            const kept = prev
+                ? { ...prev, incomplete: unreachable, attempts, ...(attempts >= 3 ? { version: READER_VERSION } : {}) }
+                : { ...reading, incomplete: unreachable, attempts };
+            await pool.query('UPDATE tenders SET tender_reading = ? WHERE id = ?', [JSON.stringify(kept), tenderId]);
+            const [[had]] = await pool.query("SELECT JSON_UNQUOTE(JSON_EXTRACT(scope_extract, '$.status')) AS st FROM tenders WHERE id = ?", [tenderId]);
+            if (!had || !had.st || had.st === 'unreachable') await S.save(tenderId, scopeResult);
         }
         console.log(`[Reader] ${t.reference_no}: ${files.length} file(s) read — facts: ${Object.keys(facts).join(', ') || 'none'}; parts: ${Object.keys(parts).join(', ') || 'none'}`);
         return reading;

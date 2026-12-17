@@ -1538,3 +1538,71 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
       - Shown at `GET /sources/gem-documents` (`gap_ms`, `paused_until`).
     - **Opened tenders first:** opening a GeM tender reads its bid document at once (`readGemBidNow`), ahead of the background queue, except during a back-off. Its full reading goes to the front of the reader's queue (`readAhead(id, { first: true })`).
     - Checked locally: with GeM showing its bot check, a run made one request, stopped, set a 10-minute wait and raised the pause to 9 s; a second run during the wait was refused without asking GeM.
+204. **Scope of work read for far more tenders (user's request, 16–17 Dec 2026):**
+    - **Reported tender** — GEM/2026/B/8381530 (Bokaro Steel Plant, machine-shop repairs). Its 22-page "Scope of Work" PDF was read, but no scope was found, for two reasons:
+      - "2. DETAILED SCOPE OF WORK" was not taken as a heading: only "Scope of Work" / "Brief Scope of Work" were.
+      - "(a) Scope of Work :" was not taken either, because of the "(a)".
+      - Now the whole scope is in Part A (17,635 characters, jobs 2.1–2.21), and the period comes from "3. DURATION OF CONTRACT - 12 Months".
+    - **Headings now found:**
+      - "Detailed / General / Overall / Broad / Technical Scope of …", also "… of Job"
+      - a lettered mark in front: "(a) Scope of Work"
+      - words run together by the PDF: "3.ScopeofWork" (Cochin)
+      - a heading followed by a short list rather than full sentences ("Scope of Work: / a. Weak acid cation / b. …")
+      - second choice, only when there is no real scope heading: "Brief Work Description", "Work description", "Schedule of Requirements", "Terms of Reference", "Description of the services / assignment", "Details of work"
+      - the same heading printed again at the top of every page is left out of the text
+      - a contents page with Roman-numeral sections ("VII …, VIII …, IX Annexures") is skipped
+    - **When there is no heading:**
+      1. A file the buyer named as the scope ("Scope of Work", "SOW", "Specification", "Requirement", "Terms of Reference" …) is used whole. If several are named, the one with the most real text is taken; a photo saved as PDF does not count.
+      2. GeM bids: the items, quantities and technical specifications from GeM's own bid document. Rows that run over several lines are joined, the PDF's stray marks are dropped, and identical unnamed items are folded into one with a count. When the bid document says "Buyer Specification Document", the buyer's attached specification file is used whole. A reverse auction takes them from its original bid document. A GeM bid document attached to another portal's tender (Deendayal) is used the same way.
+      - The Source line says where the scope came from: a section, the whole file, or GeM's bid document.
+    - **Files:**
+      - A file listed twice (same address or same name) is read once.
+      - Files are ranked by their own name. Some ports store every file as "Tender notice — …", so all ranked the same and the scope file could be left out.
+      - Corrigenda and "CPPP Details" go last; scope files go first.
+      - Scope is kept up to 40,000 characters (was 5,000).
+      - A short typed note (a few lines) is no longer taken for a scanned image.
+    - **Retries:** a download that fails (a portal link that expired, GeM's bot check) never erases what was read before. That reading is tried again later, at most 3 times.
+    - **Version:** readings carry `version` (now 2); older ones are read again in the background. The contract period may now come from a GeM bid's other files when the bid document states none.
+    - **Background reading:** `READER_BATCH` sets tenders per 5 minutes (default 5 for the free server; can be raised on an own server).
+    - **GeM's own bid document blocked** (bot check) while reading: now counted as a failed download, so the reading is tried again. A scope found by an earlier reading is kept when the new one cannot download everything. On 17 Dec two bids had lost theirs this way; 34 bids with a blocked GeM document were marked for a retry.
+    - **Checked locally on the 120 open tenders that had been read (17 Dec):**
+      - Of the 64 with no scope before, 29 now have one: sections, whole scope files, GeM item lists, buyer specification files.
+      - 54 of 56 that had one kept it.
+      - Still none:
+        - 19 port tenders with no scope-of-work section by their nature: land leases (Mumbai, New Mangalore, Cochin Willingdon Island, Deendayal LS-14), DCI dredger charters, expressions of interest and quotation forms.
+        - 12 GeM bids whose bid document GeM blocked during the check — they are read again automatically.
+        - 4 Mumbai Port tenders whose links no longer give the file.
+        - 2 scanned PDFs (need OCR, not installed).
+205. **OCR for scanned PDFs, and a scope for tenders with no scope section (user's request, 17 Dec 2026):**
+    - **OCR** (`pdfOcr.service.js`, tesseract.js 5 with English data from `@tesseract.js-data/eng` — installed, nothing downloaded at run time):
+      - The page pictures are taken straight out of the PDF: JPEG (DCTDecode), zip-compressed JPEG ([/FlateDecode /DCTDecode]) and raw pixels (FlateDecode, grey / RGB / black-and-white, PNG predictors) written as PNM images. No PDF renderer is needed.
+      - Pictures under 600 px (logos, stamps) are left out; fax / JBIG2 / JPEG 2000 pictures are skipped.
+      - One page at a time, one worker, at most `OCR_MAX_PAGES` (default 25) pages a file, and none while the server's memory is above 60% of its limit. Measured: about 3–5 s a page, about 160–180 MB while working.
+      - The tender reader OCRs a file with no text (scanned) in the full background read only; the quick read when the Assessment opens does not wait for it. The text is then used like any other file. Readings by OCR are marked, and the Source line says "read by OCR from a scanned page: check names and figures against the PDF". Reader version 3: earlier readings are read again.
+      - The old `textExtractor.js` stub (which never really OCR'd a PDF) is left as it was.
+    - **Scope headings:** also "The Broad Scope of the Works …" (a leading "The"), "Proposed Scope of Consultancy" and "Scope of Consultancy".
+    - **Last fallback — the notice's own words on what is tendered:** for leases, charters, EOIs and quotations, which have no scope-of-work section.
+      - It takes the paragraph with "invites bids / e-tenders / quotations / EOI for …", "… are invited for …", "proposes to lease …" or "you are requested to quote …", and what follows it, up to where dates, fees, eligibility or instructions begin (at most 4,000 characters).
+      - Source line: "its own words on what is tendered (the documents have no scope-of-work section …)".
+    - **Mumbai Port** (`mbptAdapter`): mumbaiport.gov.in has moved to a new website built as a JavaScript app. Every old tender page and file link now returns the app's empty page.
+      - The source had been finishing with "0 tenders" and no error. It now reports `PORTAL_CHANGED` ("New website (no public list)" on the Sources page).
+      - The new site loads its tenders from its own internal service, which is not used (internal-API rule).
+      - Its 6 open tenders keep what was read before, but their files cannot be fetched again.
+    - **More fallbacks, in this order** (each used only when nothing before it found a scope):
+      1. the scope section;
+      2. a scope-named file, used whole;
+      3. GeM's items and specifications;
+      4. the notice's "invites / are invited / proposes to lease / requested to quote …" paragraph;
+      5. the notice's "Name of work / Description of work / Work Description" box, or an enquiry letter's "Sub:" line ("… – Reg." and greeting lines left out);
+      6. the bill of quantities' items of work.
+      - The Source line says which one was used.
+    - **Lists are not headings:** a lettered or Roman-numbered "Scope of Work" followed by more short items or titles is an entry in a list of documents or clauses, not the section. Found on GEM/2026/B/8321960, whose real "5.0 SCOPE OF WORK/CONTRACT" is used again.
+    - **Undertaking:** a file named "Undertaking Dredging at …" is no longer skipped; only undertaking forms are.
+    - **Checked locally (17 Dec):** 134 of the 142 open tenders read so far have a scope in the Assessment (was 50).
+      - OCR read 23 scanned files.
+      - A regression run on the 56 that already had one: none lost; 3 now use a better section.
+      - Still none:
+        - 6 Mumbai Port tenders (its new website gives no files);
+        - 1 AP eProcurement tender (files need a sign-in);
+        - 1 Deendayal limited tender, whose item list is a scan too blurred to read.
+      - The other ~9,400 open tenders (almost all GeM bids) are read in the background, 5 every 5 minutes (`READER_BATCH`), or at once when someone opens one.

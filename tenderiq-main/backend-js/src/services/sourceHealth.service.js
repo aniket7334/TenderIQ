@@ -41,6 +41,7 @@ function explain(error) {
     if (/^MAINTENANCE:/.test(e)) return 'is under maintenance (the portal shows its own "Portal under maintenance" notice) — it will work again when the maintenance ends';
     if (/PORTAL DOWN/.test(e)) return 'is down on its side (it answers every page, even its home page, with "Problem in accessing the portal") — it will work again when the portal is back';
     if (/^STALE:/.test(e)) return `is read correctly, but the portal has stopped adding new tenders to it (${e.replace(/^STALE:\s*/, '').split(' — ')[0]}) — TenderIQ keeps reading it every run and adds new tenders as soon as they appear`;
+    if (/^PORTAL_CHANGED:/.test(e) && /JavaScript app/i.test(e)) return 'moved to a new website built as a JavaScript app: its old tender pages and file links return only an empty page, and the new site loads its tenders from its own internal service, which TenderIQ does not use — it cannot be read until the portal offers a public list again';
     if (/^PORTAL_CHANGED:/.test(e)) return 'moved to a new website: its tender list now needs a CAPTCHA, which TenderIQ does not bypass — it cannot be read automatically until the portal offers a public list again';
     if (/Cloudflare/i.test(e)) return 'refuses automated readers (Cloudflare bot check)';
     if (/GeM relay unreachable/i.test(e)) return 'cannot be reached: the GeM relay (Vercel, Mumbai) does not answer — check that the Vercel site is up and GEM_PROXY_URL / GEM_PROXY_KEY match on Render and Vercel';
@@ -66,6 +67,7 @@ function shortLabel(error) {
     if (/^MAINTENANCE:/.test(e)) return 'Portal under maintenance';
     if (/PORTAL DOWN/.test(e)) return 'Portal down on its side';
     if (/^STALE:/.test(e)) return 'List not updated by portal';
+    if (/^PORTAL_CHANGED:/.test(e) && /JavaScript app/i.test(e)) return 'New website (no public list)';
     if (/^PORTAL_CHANGED:/.test(e)) return 'New website (CAPTCHA)';
     if (/Cloudflare/i.test(e)) return 'Blocked by bot check';
     if (/GeM relay/i.test(e)) return 'GeM relay problem';
