@@ -1635,3 +1635,23 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
       - Admin on → a scanned page read (836 characters).
       - Analyst → 403.
       - The switch on the Sources page turns off and on again, with no page errors.
+208. **The scope of work is taken only from the scope file when there is one; OCR keeps tables (user's request, 17 Dec 2026):**
+    - **Reported:** GEM/2026/B/8391996 (Outsourcing services of reclamation stripping of Tank T-72 engine) showed GeM's item list as its scope ("A1. Engine (1) · As per the buyer's specification document · F F J J %V …").
+      - Its real scope is the buyer's "Scope of Work" PDF: a scanned one-page letter from 505 Army Base Workshop with a five-row table.
+      - On the live server OCR is off by default (step 207), so the scan was not read, and the GeM item-list fallback filled the field.
+    - **No stand-in text:** when the tender has a scope-named file that could not be read (a scan with OCR off or unreadable, or a failed download), none of the fallbacks run — GeM item list, notice paragraph, "Name of work" box, letter subject, bill of quantities.
+      - The Assessment says the scope is in that file (named, with its link) and, when OCR is off, that an admin can switch it on in Admin → Sources. The file is then read in the background.
+    - **OCR reads tables:**
+      - tesseract.js read each page as one block of text by default, which scrambled tables ("(c) Qty 10 Nos" came out as "©lQty ~~ J%Nes", and row (a) was lost). Now automatic page layout (PSM 3) with the spaces between columns kept.
+      - Column gaps become " | ". A cell's text wrapped onto the next line joins its row (only under a real table row, never a letter's To / Sub / Ref line). A table border read as ")" is dropped.
+    - **Signature:** a signature block at the end of a scope ("(Abhishek Kumar) Maj DGM (ERG) For Comdt & MD") is left out.
+    - **Result for this bid:**
+      > Technical Specifications of product as under:- / (a) | Nomenclature | Outsourcing Services of Reclamation Stripping of Tank T-72 Engine / (b) | Purpose | There is an urgent requirement … Qty x 20 Nos for timely completion and smooth overhaul of Tank T-72 Engine. / (c) | Qty | 10 Nos / (d) | Scope of Work | Outsourcing Services of Reclamation Stripping of Tank T-72 Engine (As Per Sample) / (e) | Safety | The bid item should be safe to be used without any risk to be operate.
+      - The same as the PDF; only the "1." before the first line is not read.
+    - **Checked:**
+      - With OCR off: no scope text, the note points to the scanned "Scope of Work" PDF.
+      - With OCR on: the table above.
+      - The OCR switch re-checked through the page: each click saved and matched the database.
+      - Re-read other OCR tenders: LS-16, Mazagon B-10/B-11 and RFQ-2877 unchanged. Road Division's EOI subject was briefly lost through over-joined lines and is fixed.
+    - **Reader version 4:** all readings are read again in the background, on the live server too.
+    - **On Render:** to get scanned scopes like this one, switch OCR on in Admin → Sources and watch the memory.

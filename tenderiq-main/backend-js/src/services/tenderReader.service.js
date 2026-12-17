@@ -847,7 +847,7 @@ function sortQualification(qualText, allText, source, headNum) {
 
 // Bumped when the reader learns more (16 Dec 2026: scope headings like "(a) Scope of Work :", "2. DETAILED SCOPE OF WORK",
 // "ScopeofWork", a list under the heading, whole scope files, GeM item lists): earlier readings are read again
-const READER_VERSION = 3; // 3: scanned PDFs read by OCR (17 Dec 2026)
+const READER_VERSION = 4; // 3: scanned PDFs read by OCR; 4: OCR keeps table layout, no stand-in text when the scope file is unread (17 Dec 2026)
 // Files the buyer named as the scope itself
 const SCOPE_FILE = /scope|\bsow\b|specification|\bspecs?\b|requirement|details?\s+of\s+(?:the\s+)?work|terms\s+of\s+reference|\btor\b|work\s+description/i;
 /** A whole scope file as text: page numbers and blank runs out */
@@ -1038,6 +1038,7 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
             .sort((a, b) => readingRank(b) - readingRank(a)).slice(0, quick ? 3 : MAX_FILES);
         const files = [];
         const scanned = [];
+        const failedNames = []; // files that could not be downloaded
         let ocrOff = false, ocrWasOff = false; // OCR switched off by the admin: scanned files read later
         const zips = []; // ZIP files and what was in them (for the page's note)
         const damaged = []; // PDFs that were downloaded but would not open
@@ -1057,7 +1058,7 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
         for (let k = 0; k < candidates.length; k++) {
             const d = candidates[k];
             const name = nameOf(d);
-            if (bufs[k].status === 'rejected') { unreachable++; console.log(`[Reader] ${t.reference_no}: ${name}: ${bufs[k].reason && bufs[k].reason.message}`); continue; }
+            if (bufs[k].status === 'rejected') { unreachable++; failedNames.push(name); console.log(`[Reader] ${t.reference_no}: ${name}: ${bufs[k].reason && bufs[k].reason.message}`); continue; }
             if (!isZip(d)) { items.push({ name, url: d.file_path, buf: bufs[k].value }); continue; }
             try {
                 const inside = await pdfsInZip(bufs[k].value, quick ? 2 : 4);
@@ -1165,13 +1166,23 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
                 if (a.text.length >= 60) parts.scope = { text: a.text, file_name: named.name, file_url: named.url, heading: 'the whole file', truncated: cutAt > 0, whole_file: true, ...(named.ocr ? { ocr: true } : {}) };
             }
         }
+        // The officer's signature at the end of a scope ("(Abhishek Kumar) Maj DGM (ERG) For Comdt & MD") is not the scope
+        if (parts.scope && parts.scope.text) {
+            parts.scope.text = parts.scope.text.replace(/\n+\s*\(\s*[A-Z][A-Za-z.]+(?:\s+[A-Z][A-Za-z.]+){1,3}\s*\)[^\n]{0,40}(?:\n[^\n]{0,40}){0,4}\s*$/, '').trim();
+        }
+        // The buyer gave a scope file but it could not be read (a scan with OCR off or unreadable, or a failed download):
+        // nothing else is put in its place — no item list, notice paragraph or other text that only looks like a scope.
+        // The Assessment says the scope is in that file and links to it (user's request, 17 Dec 2026: GEM/2026/B/8391996
+        // showed GeM's item list while its real scope was a scanned "Scope of Work" PDF)
+        const scopeFileUnread = parts.scope ? null
+            : (scanned.find((f) => SCOPE_FILE.test(f.name)) || (failedNames.find((n) => SCOPE_FILE.test(n)) ? { name: failedNames.find((n) => SCOPE_FILE.test(n)) } : null));
         // 2. GeM: the items, quantities and technical specifications in GeM's own bid document — also when another
         // portal's tender carries GeM's bid document as one of its files (Deendayal: "GeM-Bidding-10239456 …pdf")
-        if (!parts.scope && !gemBidText) {
+        if (!parts.scope && !scopeFileUnread && !gemBidText) {
             const g = files.find((f) => /Bid Details/i.test(f.text) && /Technical Specifications/i.test(f.text) && /GEM\/\d{4}\/[BR]\//.test(f.text));
             if (g) gemBidText = g.text;
         }
-        if (!parts.scope && gemBidText) {
+        if (!parts.scope && !scopeFileUnread && gemBidText) {
             const g = gemItemsScope(gemBidText);
             // the bid document says the specification is in the buyer's own document ("Buyer Specification Document"):
             // that file, whole (stored as "Buyer attachment" / "Specification …")
@@ -1194,7 +1205,7 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
                     delete details.pages;
                     if (Object.keys(details).length) gemOriginal = details;
                     // reverse auction: its items and specifications are in the original bid document (16 Dec 2026)
-                    if (!parts.scope) {
+                    if (!parts.scope && !scopeFileUnread) {
                         const g = gemItemsScope(origText);
                         if (g && g.text) parts.scope = { text: g.text.replace("GeM's bid document", "GeM's original bid document (before the reverse auction)"), file_name: 'Original bid document', file_url: orig.file_path, heading: 'items and technical specifications', truncated: false, from_bid_document: true };
                     }
@@ -1204,19 +1215,19 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
         // 3. Last: the notice's own words on what is tendered — "DPA invites Expression of Interest for Restoration …",
         // "The Authority proposes to lease 6640 sq m …", "DCI invite bids online for chartering of DCI Dredge BH1 …" — for
         // leases, charters, EOIs and quotations that have no scope-of-work section (17 Dec 2026)
-        if (!parts.scope && files.length) {
+        if (!parts.scope && !scopeFileUnread && files.length) {
             const n = noticeScope([...files].sort((a, b) => readingRank(b) - readingRank(a)));
             if (n) parts.scope = { text: n.text, file_name: n.file.name, file_url: n.file.url, heading: 'what the notice invites bids for', truncated: n.truncated, from_notice: true, ...(n.file.ocr ? { ocr: true } : {}) };
         }
         // 4. The notice's "Name of work / Description of work" box ("NAME OF WORK — E-tender cum e-auction for allotment of
         // plot for the purpose of production of salt on 15 years lease")
-        if (!parts.scope && files.length) {
+        if (!parts.scope && !scopeFileUnread && files.length) {
             const w = nameOfWorkScope([...files].sort((a, b) => readingRank(b) - readingRank(a)));
             if (w) parts.scope = { text: w.text, file_name: w.file.name, file_url: w.file.url, heading: w.label, truncated: false, from_notice: true, name_of_work: true, ...(w.file.ocr ? { ocr: true } : {}) };
         }
         // 5. The bill of quantities' items of work, when that is all the tender gives ("BILL OF QUANTITIES — Description of
         // Items: Mobilization of all equipment … dredgers …") — 17 Dec 2026
-        if (!parts.scope && files.length) {
+        if (!parts.scope && !scopeFileUnread && files.length) {
             for (const f of [...files].sort((a, b) => readingRank(b) - readingRank(a))) {
                 const sec = S.findSection(f.text, { heading: BOQ_H, start: /^[A-Z]/, maxChars: 6000 });
                 if (sec) { const a = shape(sec.text, 'A'); parts.scope = { text: a.text, file_name: f.name, file_url: f.url, heading: sec.heading, truncated: sec.truncated, from_boq: true, ...(f.ocr ? { ocr: true } : {}) }; break; }
@@ -1240,7 +1251,7 @@ async function readTender(tenderId, { force = false, quick = false } = {}) {
         // The scope note (status found / scanned / not_found / no_pdf) keeps working as before
         const scopeResult = { tried: candidates.map((d) => clean(d.file_name)), extracted_at: reading.read_at };
         if (parts.scope) Object.assign(scopeResult, { status: 'found', ...parts.scope });
-        else if (scanned.length) Object.assign(scopeResult, { status: 'scanned', file_name: scanned[0].name, file_url: scanned[0].url, pages: scanned[0].pages });
+        else if (scanned.length) { const sc = scanned.find((f) => SCOPE_FILE.test(f.name)) || scanned[0]; Object.assign(scopeResult, { status: 'scanned', file_name: sc.name, file_url: sc.url, pages: sc.pages, ...(ocrWasOff ? { ocr_off: true } : {}) }); }
         else if (!candidates.length) Object.assign(scopeResult, docs.length ? { status: 'not_found', tried: [], skipped: docs.map((d) => clean(d.file_name)).slice(0, 6) } : { status: 'no_pdf' });
         // "unreachable" only when nothing at all could be read (a damaged PDF inside a ZIP of
         // several does not make the whole tender unreachable)

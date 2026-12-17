@@ -383,7 +383,10 @@ function ScopeSourceNote({ scope, canEdit, onRead, differs, onUse }) {
   } else if (s.status === 'scanned') {
     tone = 'border-amber-200 bg-amber-50/70 text-amber-800';
     icon = <AlertTriangle className="h-3.5 w-3.5" />;
-    text = <>The tender’s <b>“{s.file_name}”</b> PDF is a scanned picture{s.pages ? ` (${s.pages} pages)` : ''}, so its text can’t be read. Open it and type the scope here.</>;
+    // (17 Dec 2026: the scope is in this file — nothing else is put in its place; OCR reads it once switched on)
+    text = s.ocr_off
+      ? <>The scope of work is in the tender’s <b>“{s.file_name}”</b> PDF, a scanned picture{s.pages ? ` (${s.pages} page${s.pages === 1 ? '' : 's'})` : ''}. OCR is switched off, so it hasn’t been read — an admin can switch it on in Admin → Sources, and the file is then read in the background. Until then, open it and type the scope here.</>
+      : <>The tender’s <b>“{s.file_name}”</b> PDF is a scanned picture{s.pages ? ` (${s.pages} pages)` : ''}, so its text can’t be read. Open it and type the scope here.</>;
   } else if (s.status === 'not_found') {
     text = s.tried?.length
       ? <>No “Scope of work” section found in the tender’s PDFs (checked: {s.tried.join(', ')}). Type it from the tender documents.</>

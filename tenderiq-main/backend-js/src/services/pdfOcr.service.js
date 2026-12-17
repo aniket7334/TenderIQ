@@ -105,6 +105,31 @@ function pageImages(buf) {
 /*  OCR                                                                 */
 /* ------------------------------------------------------------------ */
 
+/** OCR text tidied: a wide gap between columns becomes " | "; lines of one or two stray marks are dropped */
+function tidyOcr(text) {
+    return String(text || '').split('\n')
+        .map((l) => l.replace(/\s+$/, '').replace(/(\S)\s{3,}(?=\S)/g, '$1 | ').replace(/\|\s*\|/g, '|').replace(/^\s+/, ''))
+        // a table's left border read as ")" or "|" in front of a wrapped cell (") | Engine (As Per Sample)")
+        .map((l) => l.replace(/^[)\]|]\s*\|\s*/, ''))
+        .filter((l) => !/^\W{0,3}$|^\S{1,2}$/.test(l.trim()) || l.trim() === '')
+        // a table cell's text that wrapped onto the next line belongs to that row ("(d) | Scope of Work | … Tank T-72" +
+        // "Engine (As Per Sample)"), also across one blank line
+        .reduce((out, l) => {
+            const t = l.trim();
+            let k = out.length - 1;
+            while (k >= 0 && out[k].trim() === '' && out.length - 1 - k < 2) k--;
+            const prev = k >= 0 ? out[k] : '';
+            // (only under a real table row — "(d) | …" or two column gaps — and never a letter's "To / Sub / Ref / Sir" line)
+            const tableRow = /^\(?[a-z0-9]{1,3}[.)]\s*\|/i.test(prev.trim()) || (prev.match(/ \| /g) || []).length >= 2;
+            if (t && tableRow && !t.includes(' | ') && !/^\(?[a-z0-9]{1,3}[.)]/i.test(t) && !/^(?:sub(?:ject)?|to|ref|reference|sir|madam|dear|date|no\.)\b/i.test(t) && !/[.:;]$/.test(prev.trim()) && t.length < 90) {
+                out.length = k + 1;
+                out[k] = `${prev} ${t}`;
+            } else out.push(l);
+            return out;
+        }, [])
+        .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 let busy = Promise.resolve(); // one file at a time, whoever asks
 
 function memoryHigh() {
@@ -125,13 +150,17 @@ async function ocrPdf(buf, { maxPages = MAX_PAGES, label = 'PDF' } = {}) {
         if (!images.length) return null;
         const { createWorker } = require('tesseract.js');
         const worker = await createWorker('eng', 1, { langPath: LANG_PATH, cachePath: path.join(os.tmpdir(), 'tenderiq-ocr'), gzip: true, logger: () => {} });
+        // Automatic page layout (PSM 3) with the spaces between columns kept — tesseract.js reads a page as one block of
+        // text by default, which scrambled tables: "(c) Qty | 10 Nos" came out as "©lQty ~~ J%Nes" (17 Dec 2026, GeM
+        // bid 8391996's scanned Scope of Work). Columns are then joined with " | ", so a table row stays one readable line.
+        await worker.setParameters({ tessedit_pageseg_mode: '3', preserve_interword_spaces: '1' });
         const texts = [];
         const started = Date.now();
         try {
             for (let i = 0; i < Math.min(images.length, maxPages); i++) {
                 if (memoryHigh()) break;
                 const { data } = await worker.recognize(images[i].data);
-                texts.push(String(data.text || '').trim());
+                texts.push(tidyOcr(data.text));
                 images[i].data = null; // free the page as soon as it is read
             }
         } finally {

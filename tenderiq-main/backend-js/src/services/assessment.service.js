@@ -492,7 +492,7 @@ function scopeNote(s, reading) {
             ? ` ${reading.damaged.map((n) => `“${n.split(' › ').pop()}”`).join(', ')} could not be opened (damaged file).`
             : '');
     if (s.status === 'scanned') {
-        return `Not read automatically: the tender's “${s.file_name}” PDF is a scanned picture${s.pages ? ` (${s.pages} page${s.pages === 1 ? '' : 's'})` : ''}, so its text cannot be read.${zipNote}${missed} Open the file and type the scope here${s.file_url ? `: ${s.file_url}` : '.'}`;
+        return `Not read automatically: the tender's “${s.file_name}” PDF is a scanned picture${s.pages ? ` (${s.pages} page${s.pages === 1 ? '' : 's'})` : ''}, so its text cannot be read${s.ocr_off ? ' while OCR is switched off (an admin can switch it on in Admin → Sources; the file is then read in the background)' : ''}.${zipNote}${missed} Open the file and type the scope here${s.file_url ? `: ${s.file_url}` : '.'}`;
     }
     if (s.status === 'not_found') {
         return s.tried && s.tried.length
