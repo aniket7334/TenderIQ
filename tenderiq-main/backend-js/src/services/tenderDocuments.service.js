@@ -270,7 +270,14 @@ function moreGemDetails(rawText, base = {}) {
     return out;
 }
 
+/** GeM's bid document, parsed in the reader's thread (17 Dec 2026: kept the main thread busy 0.3 s+ per bid) */
 async function parseGemBidPdf(buffer) {
+    const R = require('./tenderReader.service');
+    if (require('worker_threads').isMainThread && R.useReaderThread()) return R.inReaderThread('parseGemBidPdf', buffer);
+    return parseGemBidPdfHere(buffer);
+}
+
+async function parseGemBidPdfHere(buffer) {
     const { text, numpages } = await pdfParse(buffer);
 
     // Buyer attachments are named in the text as "Label:1795507937.pdf"
@@ -665,4 +672,4 @@ async function gemReadProgress() {
     return { open_bids: Number(r.open_bids) || 0, read_bids: Number(r.read_bids) || 0, gap_ms: gapMs, paused_until: gemPausedUntil > Date.now() ? new Date(gemPausedUntil).toISOString() : null, last_run: gemReadStats };
 }
 
-module.exports = { getDocumentsBundle, parseGemBidPdf, gemDocumentUrl, fixGemRaLinks, documentFile, readGemBidsInBackground, gemReadProgress, readGemBidNow };
+module.exports = { getDocumentsBundle, parseGemBidPdf, parseGemBidPdfHere, gemDocumentUrl, fixGemRaLinks, documentFile, readGemBidsInBackground, gemReadProgress, readGemBidNow };

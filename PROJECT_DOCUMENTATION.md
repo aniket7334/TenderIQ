@@ -1655,3 +1655,19 @@ Other ideas: a visible "Priority" badge on tenders, a team-editable list of prio
       - Re-read other OCR tenders: LS-16, Mazagon B-10/B-11 and RFQ-2877 unchanged. Road Division's EOI subject was briefly lost through over-joined lines and is fixed.
     - **Reader version 4:** all readings are read again in the background, on the live server too.
     - **On Render:** to get scanned scopes like this one, switch OCR on in Admin → Sources and watch the memory.
+209. **Live server unresponsive and restarting after the 17 Dec deploy — the reader moved to a thread of its own (17 Dec 2026):**
+    - **Seen on the live site:** dashboard requests failing with 429 and 500, "timeout of 30000 ms exceeded", and "The TenderIQ server stopped without shutting down (… 153 MB of 512 MB)". Render answered 503 `hibernate-wake-error`, and even `/healthz` (which TenderIQ never rate-limits) returned 429 from Render's edge while the server was down.
+    - **Cause:** not memory. The tender reader (PDF text and section search) ran in the server's only thread.
+      - Measured on this computer: one large tender kept it busy for up to 5.7 s at a stretch (GEM/2026/B/8381530 5.7 s, Cochin T15 4.3 s, New Mangalore lease 2.1 s). On Render's small CPU share that is many times longer.
+      - Meanwhile nothing else was answered: pages timed out, Render's health check failed, and Render restarted the server; the 429 / 503 came from Render's edge during the restarts.
+      - The deploy made it much worse: reader versions 3 and 4 had every tender read again in the background.
+      - GeM bid PDFs (parsed by the background GeM reader) held the thread up to 0.3 s each here.
+    - **Fix:** `src/workers/readerThread.js` — a worker thread for reading tender documents (`readTender`) and parsing GeM bid documents (`parseGemBidPdf`).
+      - It has its own database pool (3 connections), its own memory limit (192 MB), and no start options (a worker thread refuses `--max-old-space-size`).
+      - Progress ("Downloaded 2 of 5 files") is passed back to the main server. If the thread stops, its jobs fail with a clear reason and the next reading starts it again.
+      - `READER_THREAD=0` reads in the main thread as before.
+    - **Measured after the fix:**
+      - The main thread is never blocked longer than 16–20 ms while the same five tenders are read and the 13 GeM bid PDFs are parsed. Results unchanged (all 13 bid documents give their fields; scopes found as before).
+      - Through the running server, "Read again" on GEM/2026/B/8381530: `/healthz` answered 1,157 checks during the read, the slowest in 57 ms, with no restart.
+      - Also tested with Render's start options (`node --max-old-space-size=340`).
+    - **Until deployed:** leave Render's Health Check Path empty (a long block then only slows the server, it does not restart it).

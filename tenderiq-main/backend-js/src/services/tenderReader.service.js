@@ -21,7 +21,13 @@ const MAX_PAGES = 300;
 const inFlight = new Map();
 // What the reader is doing for each tender, for the page ("Downloaded 2 of 5 files"); also the last failure
 const progress = new Map();
-const setProgress = (id, p) => progress.set(id, { ...(progress.get(id) || {}), state: 'reading', ...p, at: Date.now() });
+const { isMainThread, parentPort, Worker } = require('worker_threads');
+// (in the reader's own thread, progress goes to the main server, which answers the page's "Downloaded 2 of 5 files")
+const setProgress = (id, p) => {
+    const v = { ...(progress.get(id) || {}), state: 'reading', ...p, at: Date.now() };
+    progress.set(id, v);
+    if (!isMainThread && parentPort) parentPort.postMessage({ type: 'progress', id, p: v });
+};
 
 /* ZIP files of tender documents (8 Dec 2026) */
 const isZip = (d) => /\.zip(?:[?#]|$)/i.test(d.file_path || '') || /\.zip\b/i.test(d.file_name || '') || /zip/i.test(d.file_type || '');
@@ -1004,7 +1010,7 @@ function readingRank(d) {
  * the small server; saved with partial: true and followed by the full read in the background
  * (readAhead). The full read: up to 5 files, 300 pages each.
  */
-async function readTender(tenderId, { force = false, quick = false } = {}) {
+async function readTenderHere(tenderId, { force = false, quick = false } = {}) {
     await ensureColumn();
     const [[t]] = await pool.query(
         `SELECT t.id, t.reference_no, t.tender_reading, t.docs_fetched_at, s.adapter_type
@@ -1298,4 +1304,66 @@ async function cachedReading(tenderId) {
     try { return t && t.tender_reading ? JSON.parse(t.tender_reading) : null; } catch { return null; }
 }
 
-module.exports = { readTender, readStatus, readAhead, warmUp, cachedReading, readFact, FACTS, shape, sectionsFrom, sortQualification, sentencesOf, ensureColumn, pdfsInZip };
+/*
+ * The reader runs in a thread of its own (17 Dec 2026). Reading a large tender PDF and searching its text kept the
+ * server's only thread busy for up to 6 s at a time on a fast computer — many times longer on Render's small free
+ * server — so nothing else was answered meanwhile: pages timed out after 30 s, Render's 5-second health check failed
+ * and Render restarted the server again and again (429 / 503 while it restarted). In its own thread the reader can be
+ * slow without holding up sign-ins and pages. READER_THREAD=0 reads in the main thread (as before).
+ */
+let thread = null;
+let jobSeq = 0;
+const jobs = new Map();
+const useThread = isMainThread && process.env.READER_THREAD !== '0';
+function startThread() {
+    thread = new Worker(require('path').join(__dirname, '../workers/readerThread.js'), {
+        // its own small database pool, and a memory limit of its own (the free server has 512 MB in all)
+        env: { ...process.env, DB_CONNECTION_LIMIT: '3' },
+        // (no start options: a worker thread refuses memory options such as Render's --max-old-space-size=340)
+        execArgv: [],
+        resourceLimits: { maxOldGenerationSizeMb: 192 },
+    });
+    thread.on('message', (m) => {
+        if (m.type === 'progress') { progress.set(m.id, m.p); return; }
+        const j = jobs.get(m.job);
+        if (!j) return;
+        jobs.delete(m.job);
+        if (m.ok) j.resolve(m.result); else j.reject(new Error(m.error));
+    });
+    thread.on('error', (e) => console.error('[Reader] reader thread failed:', e.message));
+    thread.on('exit', (code) => {
+        if (code) console.warn(`[Reader] reader thread stopped (code ${code}) — started again with the next reading`);
+        thread = null;
+        for (const [, j] of jobs) j.reject(new Error('the reader stopped (it is started again for the next reading)'));
+        jobs.clear();
+    });
+}
+/** Other heavy work done in the reader's thread: { task: 'parseGemBidPdf', payload: Buffer } → its result */
+function inReaderThread(task, payload) {
+    if (!thread) startThread();
+    const job = ++jobSeq;
+    return new Promise((resolve, reject) => {
+        jobs.set(job, { resolve, reject });
+        thread.postMessage({ job, task, payload });
+    });
+}
+/** Read a tender's documents (see readTenderHere) — in the reader's thread */
+async function readTender(tenderId, opts = {}) {
+    if (!useThread) return readTenderHere(tenderId, opts);
+    const key = opts.quick ? `${tenderId}#quick` : tenderId;
+    if (inFlight.has(key)) return inFlight.get(key);
+    if (opts.quick && inFlight.has(tenderId)) return inFlight.get(tenderId); // the full read is already on
+    if (!thread) startThread();
+    const job = ++jobSeq;
+    const run = new Promise((resolve, reject) => {
+        jobs.set(job, { resolve, reject });
+        thread.postMessage({ job, tenderId, opts });
+    }).then((r) => { progress.delete(tenderId); return r; }, (e) => {
+        progress.set(tenderId, { state: 'failed', error: e.message, at: Date.now() });
+        throw e;
+    }).finally(() => inFlight.delete(key));
+    inFlight.set(key, run);
+    return run;
+}
+
+module.exports = { readTender, readTenderHere, inReaderThread, useReaderThread: () => useThread, readStatus, readAhead, warmUp, cachedReading, readFact, FACTS, shape, sectionsFrom, sortQualification, sentencesOf, ensureColumn, pdfsInZip };
